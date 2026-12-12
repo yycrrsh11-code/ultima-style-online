@@ -1,0 +1,68 @@
+name: Import PVFX Foundry
+on:
+  push:
+    paths:
+      - '.github/workflows/import-pvfx.yml'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Download freely available CC0 archive
+        run: |
+          set -euo pipefail
+          mkdir -p downloads verified
+          npm exec --yes --package=itchio-downloader@1.3.0 -- itchio-downloader --url https://nerijs.itch.io/pvfx-foundry --downloadDirectory downloads --retries 2
+          python - <<'PY'
+          import pathlib, zipfile, hashlib, json, shutil
+          expected='22e1dd22b2d938d932d9197a835768ec56bbd627b0df641761cf10970693ee91'
+          for p in pathlib.Path('downloads').rglob('*.zip'):
+              with zipfile.ZipFile(p) as z:
+                  if 'pack.json' not in z.namelist(): continue
+                  meta=json.loads(z.read('pack.json'))
+                  if meta.get('version')!='1.3.0': continue
+                  h=hashlib.sha256()
+                  for n in sorted(n for n in z.namelist() if not n.endswith('/')):
+                      h.update(n.encode()+b'\0'+hashlib.sha256(z.read(n)).digest())
+                  if h.hexdigest()!=expected:
+                      print('Downloaded version 1.3.0 differs from supplied archive:',h.hexdigest())
+                      continue
+                  shutil.copyfile(p,'verified/pvfx-foundry-thirteen-spritesheets.zip')
+                  print('Verified identical file names and contents to original attachment.')
+                  break
+          else:
+              raise SystemExit('No exact content match; not publishing.')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-pvfx
+          path: verified/pvfx-foundry-thirteen-spritesheets.zip
+          if-no-files-found: error
+  publish:
+    needs: download
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-pvfx
+          path: verified
+      - name: Verify and publish original-equivalent archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import zipfile,hashlib
+          with zipfile.ZipFile('verified/pvfx-foundry-thirteen-spritesheets.zip') as z:
+              h=hashlib.sha256()
+              for n in sorted(n for n in z.namelist() if not n.endswith('/')):
+                  h.update(n.encode()+b'\0'+hashlib.sha256(z.read(n)).digest())
+              assert h.hexdigest()=='22e1dd22b2d938d932d9197a835768ec56bbd627b0df641761cf10970693ee91'
+          PY
+          gh release upload upstream-assets-v1 verified/pvfx-foundry-thirteen-spritesheets.zip --clobber
