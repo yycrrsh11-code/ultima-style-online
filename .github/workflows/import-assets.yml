@@ -1,0 +1,31 @@
+name: Import original public asset archives
+on:
+  push:
+    paths:
+      - '.github/workflows/import-assets.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download exact upstream revisions
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p archives
+          curl --fail --location --retry 3 https://codeload.github.com/themanaworld/evol-client-data/zip/00c5719808872ca7dc6459fb7c45a1f1ac2ea183 -o archives/evol-client-data-master.zip
+          curl --fail --location --retry 3 https://codeload.github.com/themanaworld/tmwa-client-data/zip/fe76a0ca87ba41034c4aba4faa3e13650d57c540 -o archives/tmwa-client-data-master.zip
+          curl --fail --location --retry 3 https://codeload.github.com/themanaworld/evol-media/zip/5e5c2093a0e4e60e5b7e68730bcf9089749a0446 -o archives/evol-media-master.zip
+          for f in archives/*.zip; do unzip -tq "$f"; done
+      - name: Publish upstream archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if ! gh release view upstream-assets-v1 >/dev/null 2>&1; then
+            gh release create upstream-assets-v1 --title "Upstream RPG asset archives" --notes "Three exact upstream Git revisions. Archive directory names may differ from the original master downloads. Original license files retained. PVFX Foundry is not included."
+          fi
+          gh release upload upstream-assets-v1 archives/*.zip --clobber
