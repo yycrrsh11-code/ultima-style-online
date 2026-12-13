@@ -34,11 +34,15 @@ One-command install from the VPS after this branch is pushed:
 curl -fsSL https://raw.githubusercontent.com/yycrrsh11-code/ultima-style-online/servuo-production/deployment/servuo/install.sh | sudo bash
 ```
 
-For an already-installed VPS, use the separate resumable updater. It ignores
-install `.done` markers, backs up Saves/accounts and the previous binaries,
-stops the service, applies the latest patch, rebuilds without downloading game
-data, restores ownership, restarts the service, and verifies TCP 2593. Any
-failure restores the previous binaries and starts the old service again:
+For an already-installed VPS, use the separate resumable updater. It takes a
+non-blocking `/run/servuo-update.lock`, requests a graceful service stop first
+(the service's shutdown handler saves the world), and waits for confirmed
+termination before backing up Saves/accounts. It then validates both the world
+archive and a source/configuration archive with tar listing checks and SHA-256
+checksums. The latest patch is applied and rebuilt without downloading game
+data. Any failure restores the saved source/configuration and build artifacts,
+restores ownership, starts the previous service, and retains the backup for
+inspection:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/yycrrsh11-code/ultima-style-online/servuo-production/deployment/servuo/update.sh | sudo bash

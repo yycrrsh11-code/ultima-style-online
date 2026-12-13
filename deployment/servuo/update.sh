@@ -18,7 +18,19 @@ STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 UPDATE_DIR="$BACKUP_DIR/$STAMP"
 PREVIOUS_DIR="$UPDATE_DIR/previous-build"
 WORLD_ARCHIVE="$UPDATE_DIR/world-and-accounts.tar.gz"
+SOURCE_ARCHIVE="$UPDATE_DIR/source-and-config.tar.gz"
+CHECKSUMS="$UPDATE_DIR/SHA256SUMS"
+LOCK_FILE=/run/servuo-update.lock
 SUCCESS=0
+STOPPED=0
+BACKUP_READY=0
+
+# Keep the descriptor open for the whole process so two updates cannot overlap.
+exec 9>"$LOCK_FILE"
+if ! flock -n 9; then
+  echo 'Another ServUO update is already running; refusing a concurrent update.' >&2
+  exit 1
+fi
 
 test -d "$SERVUO_DIR" || { echo "Missing $SERVUO_DIR; refusing to reinstall." >&2; exit 1; }
 test -x "$DOTNET_DIR/dotnet" || { echo "Missing .NET at $DOTNET_DIR; refusing to alter the server." >&2; exit 1; }
@@ -31,28 +43,23 @@ OWNER_UID=$(stat -c '%u' "$SERVUO_DIR")
 OWNER_GID=$(stat -c '%g' "$SERVUO_DIR")
 install -d -m 0750 "$UPDATE_DIR" "$PREVIOUS_DIR"
 
-echo "Backing up Saves and account data to $WORLD_ARCHIVE"
-tar -czf "$WORLD_ARCHIVE" -C "$SERVUO_DIR" Saves Config/Accounts.cfg Config/Compiler.cfg Config/DataPath.cfg
-tar -tzf "$WORLD_ARCHIVE" >/dev/null
-
-shopt -s nullglob
-for artifact in "$SERVUO_DIR/ServUO.exe" "$SERVUO_DIR/Scripts.dll" "$SERVUO_DIR/Ultima.dll" \
-                "$SERVUO_DIR/System"*.dll "$SERVUO_DIR/ServUO.runtimeconfig.json" "$SERVUO_DIR/ServUO.exe.config"; do
-  cp -a "$artifact" "$PREVIOUS_DIR/"
-done
-test -f "$PREVIOUS_DIR/ServUO.exe" && test -f "$PREVIOUS_DIR/Scripts.dll"
-
 rollback() {
   local rc=$?
   if [[ "$SUCCESS" -ne 1 ]]; then
-    echo "Update failed; restoring the previous build (exit $rc)." >&2
+    echo "Update failed; restoring the previous source, configuration, and build (exit $rc)." >&2
+
+    if [[ "$BACKUP_READY" -eq 1 ]] && tar -tzf "$SOURCE_ARCHIVE" >/dev/null 2>&1; then
+      tar -xzf "$SOURCE_ARCHIVE" -C "$SERVUO_DIR"
+    fi
     for artifact in "$PREVIOUS_DIR"/*; do
       [[ -e "$artifact" ]] && cp -a "$artifact" "$SERVUO_DIR/"
     done
     chown -R "$OWNER_UID:$OWNER_GID" "$SERVUO_DIR"
     systemctl daemon-reload || true
-    systemctl start servuo.service || true
-    echo "Previous build restored. Backup retained at $UPDATE_DIR" >&2
+    if [[ "$STOPPED" -eq 1 ]]; then
+      systemctl start servuo.service || true
+    fi
+    echo "Previous state restored. Backup retained at $UPDATE_DIR" >&2
   fi
   exit "$rc"
 }
@@ -63,23 +70,47 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get install -y zlib1g zlib1g-dev libgdiplus
 ldconfig -p | grep -q 'libz.so.1'
 
-was_active=0
-if systemctl is-active --quiet servuo.service; then
-  was_active=1
-fi
-echo 'Stopping ServUO safely.'
+echo 'Requesting a graceful ServUO shutdown; this is the world-save point.'
 systemctl stop servuo.service || true
 for _ in {1..30}; do
-  systemctl is-active --quiet servuo.service || break
+  if ! systemctl is-active --quiet servuo.service; then
+    STOPPED=1
+    break
+  fi
   sleep 1
 done
-if systemctl is-active --quiet servuo.service; then
-  echo 'ServUO did not stop safely; restoring without changing the build.' >&2
+if [[ "$STOPPED" -ne 1 ]]; then
+  echo 'ServUO did not stop safely; no backup or update was attempted.' >&2
   exit 1
 fi
 
+echo "Confirmed ServUO is stopped; backing up Saves and account data to $WORLD_ARCHIVE"
+tar -czf "$WORLD_ARCHIVE" -C "$SERVUO_DIR" Saves Config/Accounts.cfg Config/Compiler.cfg Config/DataPath.cfg
+tar -tzf "$WORLD_ARCHIVE" >/dev/null
+
+SOURCE_ITEMS=(Config Server Scripts Ultima ServUO.sln)
+[[ -f "$SERVUO_DIR/ServUO.exe.config" ]] && SOURCE_ITEMS+=(ServUO.exe.config)
+[[ -f "$SERVUO_DIR/ServUO.runtimeconfig.json" ]] && SOURCE_ITEMS+=(ServUO.runtimeconfig.json)
+echo "Backing up source and configuration to $SOURCE_ARCHIVE"
+tar --exclude='Server/bin' --exclude='Server/obj' \
+    --exclude='Scripts/bin' --exclude='Scripts/obj' \
+    --exclude='Ultima/bin' --exclude='Ultima/obj' \
+    -czf "$SOURCE_ARCHIVE" -C "$SERVUO_DIR" "${SOURCE_ITEMS[@]}"
+tar -tzf "$SOURCE_ARCHIVE" >/dev/null
+
+shopt -s nullglob
+for artifact in "$SERVUO_DIR/ServUO.exe" "$SERVUO_DIR/Scripts.dll" "$SERVUO_DIR/Ultima.dll" \
+                "$SERVUO_DIR/System"*.dll "$SERVUO_DIR/ServUO.runtimeconfig.json" "$SERVUO_DIR/ServUO.exe.config"; do
+  cp -a "$artifact" "$PREVIOUS_DIR/"
+done
+test -f "$PREVIOUS_DIR/ServUO.exe" && test -f "$PREVIOUS_DIR/Scripts.dll"
+
+sha256sum "$WORLD_ARCHIVE" "$SOURCE_ARCHIVE" > "$CHECKSUMS"
+sha256sum -c "$CHECKSUMS"
+BACKUP_READY=1
+
 PATCHER=/tmp/servuo-apply-linux-patch-update.sh
-curl -fsSL "$RAW_BASE/apply-linux-patch.sh" -o "$PATCHER"
+curl --connect-timeout 15 --max-time 120 -fsSL "$RAW_BASE/apply-linux-patch.sh" -o "$PATCHER"
 chmod 700 "$PATCHER"
 "$PATCHER" "$SERVUO_DIR"
 
