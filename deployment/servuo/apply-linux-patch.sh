@@ -13,8 +13,10 @@ root = Path(os.environ['SERVUO_DIR'])
 def replace(path, old, new):
     p = root / path
     text = p.read_text()
+    if new in text:
+        return
     if old not in text:
-        raise SystemExit(f'expected source text not found: {path}')
+        raise SystemExit(f'expected source text not found: {path}: {old!r}')
     p.write_text(text.replace(old, new, 1))
 
 replace('Config/Accounts.cfg', 'AutoCreateAccounts=True', 'AutoCreateAccounts=False')
