@@ -47,7 +47,7 @@ check_resources() {
 install_packages() {
   export DEBIAN_FRONTEND=noninteractive
   apt-get update
-  apt-get install -y ca-certificates curl git python3 tar ufw util-linux libgdiplus
+  apt-get install -y ca-certificates curl git python3 tar ufw util-linux libgdiplus zlib1g zlib1g-dev
 }
 
 install_dotnet() {
@@ -107,6 +107,7 @@ JSON
   cp "$draw_dir/System.Private.Windows.GdiPlus.dll" "$SERVUO_DIR/"
   cp "$draw_dir/System.Private.Windows.Core.dll" "$SERVUO_DIR/"
   test -s "$SERVUO_DIR/System.Drawing.Common.dll"
+  ldconfig -p | grep -q 'libz.so.1' || { echo 'libz.so.1 is required for packet compression.' >&2; exit 1; }
 }
 
 configure_files() {

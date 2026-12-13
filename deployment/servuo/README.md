@@ -15,8 +15,18 @@ partial client data, builds, and Saves and resumes the first incomplete phase.
 The installer checks Ubuntu/x86_64, reports RAM and free disk, verifies .NET 11,
 copies the required `System.Drawing.Common` Linux dependencies, sets the public
 server address when discoverable, explicitly allows SSH 22 before enabling UFW,
-and validates each backup archive. Recovery is manual and guarded by
+installs and verifies `zlib1g`/`libz.so.1` for compressed login, world, and Gump
+packets, and validates each backup archive. Recovery is manual and guarded by
 `sudo /usr/local/sbin/servuo-restore-latest` while ServUO is stopped.
+
+The Linux patch explicitly binds zlib to `libz.so.1` and marshals
+`zlibVersion()` through `IntPtr`; this avoids the .NET 11/Linux invalid-pointer
+failure observed when the native version string was returned directly. Login
+sets packet compression after acceptance, while disposed sessions clear the
+mobile, account, Gump, menu, hue-picker, and send queues. The server's
+`Entered World` log is therefore not treated as proof that the client rendered
+the world; compressed packet ABI and the actual client transition must be
+tested separately.
 
 One-command install from the VPS after this branch is pushed:
 
