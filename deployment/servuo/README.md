@@ -34,6 +34,16 @@ One-command install from the VPS after this branch is pushed:
 curl -fsSL https://raw.githubusercontent.com/yycrrsh11-code/ultima-style-online/servuo-production/deployment/servuo/install.sh | sudo bash
 ```
 
+For an already-installed VPS, use the separate resumable updater. It ignores
+install `.done` markers, backs up Saves/accounts and the previous binaries,
+stops the service, applies the latest patch, rebuilds without downloading game
+data, restores ownership, restarts the service, and verifies TCP 2593. Any
+failure restores the previous binaries and starts the old service again:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/yycrrsh11-code/ultima-style-online/servuo-production/deployment/servuo/update.sh | sudo bash
+```
+
 After installation, run the printed private administrator bootstrap command,
 log in with MobileUO, use `CreateWorld`, save, and verify Imbuing, salvage,
 and Runic Reforging before opening the shard to users.
