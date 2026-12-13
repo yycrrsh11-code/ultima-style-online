@@ -1,0 +1,124 @@
+name: Build server clients
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'client-v*'
+
+permissions:
+  contents: write
+
+env:
+  MOBILEUO_COMMIT: 14e40366d7a6cae314a5f06d116aa586139f8d72
+  UNITY_VERSION: 6000.3.8f1
+  SERVER_NAME: Ultima Style Online
+  SERVER_ADDRESS: 210.204.157.145
+  SERVER_PORT: '2593'
+  FILE_SERVER_ADDRESS: 210.204.157.145
+  FILE_SERVER_PORT: '8080'
+  CLIENT_VERSION: 7.0.118.46
+  CLIENT_PACKAGE_ID: com.yycrrsh11.ultimastyleonline
+  CLIENT_PRODUCT_NAME: Ultima Style Online Community
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout pinned MobileUO source
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none https://github.com/MobileUO/MobileUO.git MobileUO
+          git -C MobileUO fetch --depth 1 origin "$MOBILEUO_COMMIT"
+          git -C MobileUO checkout --detach "$MOBILEUO_COMMIT"
+      - name: Prepare server configuration and build entry point
+        run: bash client/prepare-client.sh MobileUO
+      - name: Restore Android signing keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_KEYSTORE_BASE64"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > MobileUO/server.keystore
+          chmod 600 MobileUO/server.keystore
+      - name: Build signed APK with Unity
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          ANDROID_KEYSTORE_PATH: /github/workspace/MobileUO/server.keystore
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_ALIAS_PASSWORD: ${{ secrets.ANDROID_KEY_ALIAS_PASSWORD }}
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
+        with:
+          projectPath: MobileUO
+          unityVersion: ${{ env.UNITY_VERSION }}
+          targetPlatform: Android
+          versioning: None
+          customParameters: -GITHUB_BUILD_NUMBER ${{ github.run_number }} -BUILD_ENV Production -executeMethod ServerBuild.BuildAndroid
+      - name: Verify and hash APK
+        run: |
+          set -euo pipefail
+          test -s MobileUO/dist/UltimaStyleOnline.apk
+          sha256sum MobileUO/dist/UltimaStyleOnline.apk | tee MobileUO/dist/UltimaStyleOnline.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ultima-style-online-android-${{ github.run_number }}
+          path: MobileUO/dist/UltimaStyleOnline.apk*
+          if-no-files-found: error
+
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout pinned MobileUO source
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none https://github.com/MobileUO/MobileUO.git MobileUO
+          git -C MobileUO fetch --depth 1 origin "$MOBILEUO_COMMIT"
+          git -C MobileUO checkout --detach "$MOBILEUO_COMMIT"
+      - name: Prepare server configuration and build entry point
+        run: bash client/prepare-client.sh MobileUO
+      - name: Build Windows client with Unity
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+        with:
+          projectPath: MobileUO
+          unityVersion: ${{ env.UNITY_VERSION }}
+          targetPlatform: StandaloneWindows64
+          versioning: None
+          customParameters: -GITHUB_BUILD_NUMBER ${{ github.run_number }} -BUILD_ENV Production -executeMethod ServerBuild.BuildWindows
+      - name: Package Windows client
+        run: |
+          set -euo pipefail
+          test -s MobileUO/dist/UltimaStyleOnline.exe
+          cd MobileUO/dist
+          zip -r UltimaStyleOnline-Windows.zip UltimaStyleOnline.exe
+          sha256sum UltimaStyleOnline-Windows.zip > UltimaStyleOnline-Windows.zip.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ultima-style-online-windows-${{ github.run_number }}
+          path: MobileUO/dist/UltimaStyleOnline-Windows.zip*
+          if-no-files-found: error
+  release:
+    if: startsWith(github.ref, 'refs/tags/client-v')
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ultima-style-online-*
+          path: release-assets
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true
