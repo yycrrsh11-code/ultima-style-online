@@ -13,34 +13,12 @@ MonoBehaviour:
   m_Name: SupportedServerConfigurations
   m_EditorClassIdentifier: 
   ServerConfigurations:
-  - Name: Renaissance (supported)
-    UoServerUrl: login.uorenaissance.com
+  - Name: Ultima Style Online
+    UoServerUrl: 210.204.157.145
     UoServerPort: 2593
-    FileDownloadServerUrl: uorenaissance.com
-    FileDownloadServerPort: 80
-    ClientVersion: 5.0.8.3
-    UseEncryption: 0
-    ClientPathForUnityEditor: 
-    AllFilesDownloaded: 0
-    PreferExternalStorage: 0
-    SupportedServer: 1
-  - Name: UOAlive (supported)
-    UoServerUrl: login.uoalive.com
-    UoServerPort: 2593
-    FileDownloadServerUrl: mobile.uoalive.com/uoalive_v1.zip
-    FileDownloadServerPort: 80
-    ClientVersion: 7.0.99.1
-    UseEncryption: 0
-    ClientPathForUnityEditor: 
-    AllFilesDownloaded: 0
-    PreferExternalStorage: 0
-    SupportedServer: 1
-  - Name: Unchained
-    UoServerUrl: 74.91.116.240
-    UoServerPort: 2593
-    FileDownloadServerUrl: patchuo.b-cdn.net/MobileUO.zip
-    FileDownloadServerPort: 80
-    ClientVersion: 7.0.10.3
+    FileDownloadServerUrl: 210.204.157.145
+    FileDownloadServerPort: 8080
+    ClientVersion: 7.0.118.46
     UseEncryption: 0
     ClientPathForUnityEditor: 
     AllFilesDownloaded: 0
