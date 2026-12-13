@@ -73,6 +73,7 @@ prepare_source() {
   chmod 700 "$patcher"
   "$patcher" "$SERVUO_DIR"
   test -f "$SERVUO_DIR/Scripts/Commands/CreateWorld.cs"
+  test -s "$SERVUO_DIR/Scripts/Custom/DungeonTravel.cs"
 }
 
 prepare_client() {

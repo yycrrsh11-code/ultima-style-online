@@ -89,4 +89,11 @@ if 'System.Drawing.Common' not in text:
     p.write_text(text)
 PY
 
+# Install only project-owned source additions. This fetches code, never game
+# data, Saves, credentials, or private configuration.
+CUSTOM_URL="${SERVUO_CUSTOM_SOURCE_URL:-https://raw.githubusercontent.com/yycrrsh11-code/ultima-style-online/servuo-production/deployment/servuo/custom/DungeonTravel.cs}"
+install -d "$SERVUO_DIR/Scripts/Custom"
+curl --connect-timeout 15 --max-time 120 -fsSL "$CUSTOM_URL" -o "$SERVUO_DIR/Scripts/Custom/DungeonTravel.cs"
+test -s "$SERVUO_DIR/Scripts/Custom/DungeonTravel.cs"
+
 echo "ServUO Linux compatibility patch applied to $SERVUO_DIR"
