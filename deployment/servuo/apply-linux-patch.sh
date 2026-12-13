@@ -13,9 +13,9 @@ root = Path(os.environ['SERVUO_DIR'])
 def replace(path, old, new):
     p = root / path
     text = p.read_text()
-    if new in text:
-        return
     if old not in text:
+        if new in text:
+            return
         raise SystemExit(f'expected source text not found: {path}: {old!r}')
     p.write_text(text.replace(old, new, 1))
 

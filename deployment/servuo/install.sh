@@ -54,12 +54,12 @@ install_dotnet() {
   install -d -m 0755 "$DOTNET_DIR"
   local version=''
   [[ -x "$DOTNET_DIR/dotnet" ]] && version=$("$DOTNET_DIR/dotnet" --version 2>/dev/null || true)
-  if [[ ! "$version" =~ ^11\\. ]]; then
+  if [[ ! "$version" =~ ^11[.] ]]; then
     curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
     bash /tmp/dotnet-install.sh --channel 11.0 --install-dir "$DOTNET_DIR" --no-path
   fi
   "$DOTNET_DIR/dotnet" --info | sed -n '1,24p'
-  [[ "$("$DOTNET_DIR/dotnet" --version)" =~ ^11\\. ]] || { echo '.NET 11 is required.' >&2; exit 1; }
+  [[ "$("$DOTNET_DIR/dotnet" --version)" =~ ^11[.] ]] || { echo '.NET 11 is required.' >&2; exit 1; }
 }
 
 prepare_source() {
