@@ -83,11 +83,11 @@ public class OptionEnumView : MonoBehaviour
             var index = enumValues.IndexOf(intPreference.CurrentValue);
             if (index > -1)
             {
-                text = enumNames[index].Replace("_", "");
+                text = KoreanUiText.EnumValue(enumNames[index].Replace("_", ""));
             }
             else
             {
-                text = "Invalid";
+                text = "잘못된 값";
                 Debug.LogWarning($"Could not find valid enum value for {intPreference.CurrentValue}");
             }
         }

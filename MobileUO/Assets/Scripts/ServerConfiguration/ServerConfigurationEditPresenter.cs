@@ -129,17 +129,17 @@ public class ServerConfigurationEditPresenter : MonoBehaviour
     private Coroutine showErrorCoroutine;
     private Vector3 saveButtonOriginalLocalPosition;
 
-    private const string deleteButtonConfirmText = "Click again to Delete!";
+    private const string deleteButtonConfirmText = "한 번 더 누르면 삭제됩니다!";
     private const float deleteButtonRevertDuration = 2f;
 
-    private const string importServerFilesButtonSuccessText = "Successfully imported!";
+    private const string importServerFilesButtonSuccessText = "가져오기가 완료되었습니다!";
     private const float importServerFilesButtonSuccessTextDuration = 5f;
     private int importServerFilesButtonClickCount;
     private float importServerFilesButtonClickTime;
     private string importServerFilesButtonOriginalText;
     private Color importServerFilesButtonOriginalColor;
 
-    private const string importCharacterProfilesFilesButtonSuccessText = "Successfully imported!";
+    private const string importCharacterProfilesFilesButtonSuccessText = "가져오기가 완료되었습니다!";
     private const float importCharacterProfilesFilesButtonSuccessTextDuration = 5f;
     private int importCharacterProfilesFilesButtonClickCount;
     private float importCharacterProfilesFilesButtonClickTime;
@@ -526,7 +526,7 @@ public class ServerConfigurationEditPresenter : MonoBehaviour
         }, new string[] { "application/zip", "public.zip-archive" });
     }
 
-    private const string importingText = "Importing... Please wait...";
+    private const string importingText = "가져오는 중입니다... 잠시만 기다려 주세요.";
     private bool isImporting;
 
     private async void RunImportAsync(Button clickedButton, Text buttonText, System.Action restoreButton, System.Func<System.IProgress<int>, Task> importWork)
@@ -555,7 +555,7 @@ public class ServerConfigurationEditPresenter : MonoBehaviour
         // Created on the main thread, so its callback also runs on the main thread
         var progress = new Progress<int>((percent) =>
         {
-            buttonText.text = $"Importing... {percent}%";
+            buttonText.text = $"가져오는 중... {percent}%";
         });
 
         try
@@ -619,7 +619,7 @@ public class ServerConfigurationEditPresenter : MonoBehaviour
 
                 ZipExtractor.ExtractToDirectory(zipPath, tempPath, progress);
             });
-            importServerFilesButtonText.text = "Finishing...";
+            importServerFilesButtonText.text = "마무리 중...";
 
             config.AllFilesDownloaded = false;
             ServerConfigurationModel.SaveServerConfigurations();

@@ -1,0 +1,1556 @@
+<?xml version='1.0' encoding='utf-8'?>
+<root xmlns:ns1="urn:schemas-microsoft-com:xml-msdata" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+
+  <xs:schema id="root">
+    <xs:import namespace="http://www.w3.org/XML/1998/namespace" />
+    <xs:element name="root" ns1:IsDataSet="true">
+      <xs:complexType>
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="metadata">
+            <xs:complexType>
+              <xs:sequence>
+                <xs:element name="value" type="xsd:string" minOccurs="0" />
+              </xs:sequence>
+              <xs:attribute name="name" use="required" type="xsd:string" />
+              <xs:attribute name="type" type="xsd:string" />
+              <xs:attribute name="mimetype" type="xsd:string" />
+              <xs:attribute ref="xml:space" />
+            </xs:complexType>
+          </xs:element>
+          <xs:element name="assembly">
+            <xs:complexType>
+              <xs:attribute name="alias" type="xsd:string" />
+              <xs:attribute name="name" type="xsd:string" />
+            </xs:complexType>
+          </xs:element>
+          <xs:element name="data">
+            <xs:complexType>
+              <xs:sequence>
+                <xs:element name="value" type="xsd:string" minOccurs="0" ns1:Ordinal="1" />
+                <xs:element name="comment" type="xsd:string" minOccurs="0" ns1:Ordinal="2" />
+              </xs:sequence>
+              <xs:attribute name="name" type="xsd:string" use="required" ns1:Ordinal="1" />
+              <xs:attribute name="type" type="xsd:string" ns1:Ordinal="3" />
+              <xs:attribute name="mimetype" type="xsd:string" ns1:Ordinal="4" />
+              <xs:attribute ref="xml:space" />
+            </xs:complexType>
+          </xs:element>
+          <xs:element name="resheader">
+            <xs:complexType>
+              <xs:sequence>
+                <xs:element name="value" type="xsd:string" minOccurs="0" ns1:Ordinal="1" />
+              </xs:sequence>
+              <xs:attribute name="name" type="xsd:string" use="required" />
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+      </xs:complexType>
+    </xs:element>
+  </xs:schema>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="CombatSpells" xml:space="preserve">
+    <value>전투 마법</value>
+  </data>
+  <data name="Containers" xml:space="preserve">
+    <value>가방</value>
+  </data>
+  <data name="Counters" xml:space="preserve">
+    <value>아이템 카운터</value>
+  </data>
+  <data name="Experimental" xml:space="preserve">
+    <value>실험 기능</value>
+  </data>
+  <data name="Fonts" xml:space="preserve">
+    <value>글꼴</value>
+  </data>
+  <data name="General" xml:space="preserve">
+    <value>일반</value>
+  </data>
+  <data name="InfoBar" xml:space="preserve">
+    <value>정보 표시줄</value>
+  </data>
+  <data name="Macros" xml:space="preserve">
+    <value>매크로</value>
+  </data>
+  <data name="Sound" xml:space="preserve">
+    <value>소리</value>
+  </data>
+  <data name="Speech" xml:space="preserve">
+    <value>대화</value>
+  </data>
+  <data name="Tooltip" xml:space="preserve">
+    <value>도움말 풍선</value>
+  </data>
+  <data name="Video" xml:space="preserve">
+    <value>화면</value>
+  </data>
+  <data name="AltCloseGumps" xml:space="preserve">
+    <value>고정된 창을 닫으려면 Alt 키를 누른 채 마우스 오른쪽 버튼을 누르세요.</value>
+  </data>
+  <data name="AltMoveGumps" xml:space="preserve">
+    <value>창을 옮기려면 Alt 키를 누르세요.</value>
+  </data>
+  <data name="AlwaysRun" xml:space="preserve">
+    <value>항상 달리기</value>
+  </data>
+  <data name="AlwaysRunHidden" xml:space="preserve">
+    <value>은신 중이 아닐 때</value>
+  </data>
+  <data name="AutoOpenCorpses" xml:space="preserve">
+    <value>시체 자동 열기</value>
+  </data>
+  <data name="AutoOpenDoors" xml:space="preserve">
+    <value>문 자동 열기</value>
+  </data>
+  <data name="CircleTransType_Full" xml:space="preserve">
+    <value>전체</value>
+  </data>
+  <data name="CircleTransType_Gradient" xml:space="preserve">
+    <value>그라데이션</value>
+  </data>
+  <data name="ClickCloseAllGumps" xml:space="preserve">
+    <value>그룹을 마우스 오른쪽 버튼으로 눌러 고정된 창 모두 닫기</value>
+  </data>
+  <data name="CorpseOpt_Both" xml:space="preserve">
+    <value>모두</value>
+  </data>
+  <data name="CorpseOpt_None" xml:space="preserve">
+    <value>없음</value>
+  </data>
+  <data name="CorpseOpt_NotHid" xml:space="preserve">
+    <value>은신 중이 아님</value>
+  </data>
+  <data name="CorpseOpt_NotTar" xml:space="preserve">
+    <value>대상이 아님</value>
+  </data>
+  <data name="DisableMenu" xml:space="preserve">
+    <value>메뉴 표시줄 사용 안 함</value>
+  </data>
+  <data name="DragHumanoidsOnly" xml:space="preserve">
+    <value>인간형만 선택</value>
+  </data>
+  <data name="EnableCircleTrans" xml:space="preserve">
+    <value>원형 투명도 사용</value>
+  </data>
+  <data name="EnableDragHPBars" xml:space="preserve">
+    <value>드래그로 생명력 막대 열기</value>
+  </data>
+  <data name="EnablePathfinding" xml:space="preserve">
+    <value>경로 찾기 사용</value>
+  </data>
+  <data name="FPSInactive" xml:space="preserve">
+    <value>게임 비활성화 시 프레임 제한</value>
+  </data>
+  <data name="GridLoot_Both" xml:space="preserve">
+    <value>모두</value>
+  </data>
+  <data name="GridLoot_GridOnly" xml:space="preserve">
+    <value>격자 전리품만</value>
+  </data>
+  <data name="GridLoot_None" xml:space="preserve">
+    <value>사용 안 함</value>
+  </data>
+  <data name="HideRoofTiles" xml:space="preserve">
+    <value>지붕 숨기기</value>
+  </data>
+  <data name="HideVegetation" xml:space="preserve">
+    <value>식생 숨기기</value>
+  </data>
+  <data name="HighlighState" xml:space="preserve">
+    <value>상태별 강조 표시(중독, 피격, 마비)</value>
+  </data>
+  <data name="HighlightObjects" xml:space="preserve">
+    <value>게임 대상 강조 표시</value>
+  </data>
+  <data name="HPFields_Normal" xml:space="preserve">
+    <value>일반 필드</value>
+  </data>
+  <data name="HPFields_Static" xml:space="preserve">
+    <value>고정 필드</value>
+  </data>
+  <data name="HPFields_Tile" xml:space="preserve">
+    <value>타일 필드</value>
+  </data>
+  <data name="HPShow_Always" xml:space="preserve">
+    <value>항상</value>
+  </data>
+  <data name="HPShow_Less" xml:space="preserve">
+    <value>생명력 100% 미만</value>
+  </data>
+  <data name="HPShow_Smart" xml:space="preserve">
+    <value>상황에 따라</value>
+  </data>
+  <data name="HPType_MobileDead" xml:space="preserve">
+    <value>대상이 사망함</value>
+  </data>
+  <data name="HPType_MobileOOR" xml:space="preserve">
+    <value>대상이 범위 밖에 있음</value>
+  </data>
+  <data name="HPType_None" xml:space="preserve">
+    <value>없음</value>
+  </data>
+  <data name="HP_Both" xml:space="preserve">
+    <value>모두</value>
+  </data>
+  <data name="HP_Line" xml:space="preserve">
+    <value>막대</value>
+  </data>
+  <data name="HP_Percentage" xml:space="preserve">
+    <value>백분율</value>
+  </data>
+  <data name="InvulColor" xml:space="preserve">
+    <value>무적 색상</value>
+  </data>
+  <data name="KeyMod_Ctrl" xml:space="preserve">
+    <value>Ctrl</value>
+  </data>
+  <data name="KeyMod_None" xml:space="preserve">
+    <value>없음</value>
+  </data>
+  <data name="KeyMod_Shift" xml:space="preserve">
+    <value>Shift</value>
+  </data>
+  <data name="MarkCaveTiles" xml:space="preserve">
+    <value>동굴 타일 표시</value>
+  </data>
+  <data name="ObjAlphaFading" xml:space="preserve">
+    <value>대상 투명도 조절</value>
+  </data>
+  <data name="OutOfRangeColor" xml:space="preserve">
+    <value>범위 밖 대상 색상 없음</value>
+  </data>
+  <data name="ParalyzedColor" xml:space="preserve">
+    <value>마비 상태 색상</value>
+  </data>
+  <data name="PoisonedColor" xml:space="preserve">
+    <value>중독 상태 색상</value>
+  </data>
+  <data name="SallosEasyGrab" xml:space="preserve">
+    <value>Sallos 방식으로 쉽게 줍기</value>
+  </data>
+  <data name="SaveHPBarsOnLogout" xml:space="preserve">
+    <value>로그아웃할 때 생명력 막대 저장</value>
+  </data>
+  <data name="ShiftContext" xml:space="preserve">
+    <value>Shift 키로 메뉴 열기</value>
+  </data>
+  <data name="ShiftPathfinding" xml:space="preserve">
+    <value>Shift 키로 경로 찾기</value>
+  </data>
+  <data name="ShiftStack" xml:space="preserve">
+    <value>Shift 키를 누르고 아이템 나누기</value>
+  </data>
+  <data name="ShowGumpPartyInv" xml:space="preserve">
+    <value>파티 초대 창 표시</value>
+  </data>
+  <data name="ShowHousesContent" xml:space="preserve">
+    <value>집 내부 표시</value>
+  </data>
+  <data name="ShowHP" xml:space="preserve">
+    <value>생명력 표시</value>
+  </data>
+  <data name="ShowIncCorpses" xml:space="preserve">
+    <value>새로 나타난 시체 표시</value>
+  </data>
+  <data name="ShowIncMobiles" xml:space="preserve">
+    <value>새로 나타난 캐릭터 표시</value>
+  </data>
+  <data name="ShowTarRangeIndic" xml:space="preserve">
+    <value>대상 거리 표시</value>
+  </data>
+  <data name="SkipEmptyCorpses" xml:space="preserve">
+    <value>빈 시체 건너뛰기</value>
+  </data>
+  <data name="SmoothBoat" xml:space="preserve">
+    <value>배 움직임 부드럽게</value>
+  </data>
+  <data name="SmoothDoors" xml:space="preserve">
+    <value>문 움직임 부드럽게</value>
+  </data>
+  <data name="StandardSkillGump" xml:space="preserve">
+    <value>기본 기술 창 사용</value>
+  </data>
+  <data name="TabCombat" xml:space="preserve">
+    <value>Tab 키로 전투 모드 전환</value>
+  </data>
+  <data name="TextAlphaFading" xml:space="preserve">
+    <value>문자 투명도 조절</value>
+  </data>
+  <data name="TreesStumps" xml:space="preserve">
+    <value>나무를 그루터기로 표시</value>
+  </data>
+  <data name="UseBlackBackgr" xml:space="preserve">
+    <value>불투명 배경 사용</value>
+  </data>
+  <data name="UseCustomHPBars" xml:space="preserve">
+    <value>사용자 지정 생명력 창 사용</value>
+  </data>
+  <data name="CircleTransType" xml:space="preserve">
+    <value>투명도 방식:</value>
+  </data>
+  <data name="CloseHPGumpWhen" xml:space="preserve">
+    <value>생명력 창 닫기 조건:</value>
+  </data>
+  <data name="CorpseOpenOptions" xml:space="preserve">
+    <value>시체 열기 조건:</value>
+  </data>
+  <data name="CorpseOpenRange" xml:space="preserve">
+    <value>시체 열기 거리:</value>
+  </data>
+  <data name="DragKey" xml:space="preserve">
+    <value>생명력 막대 선택 보조 키</value>
+  </data>
+  <data name="FPS" xml:space="preserve">
+    <value>- 프레임:</value>
+  </data>
+  <data name="GridLoot" xml:space="preserve">
+    <value>격자 전리품</value>
+  </data>
+  <data name="HPFields" xml:space="preserve">
+    <value>필드:</value>
+  </data>
+  <data name="HP_Mode" xml:space="preserve">
+    <value>방식:</value>
+  </data>
+  <data name="ShopGumpSize" xml:space="preserve">
+    <value>상점 창 크기(60 단위):</value>
+  </data>
+  <data name="Sounds" xml:space="preserve">
+    <value>효과음</value>
+  </data>
+  <data name="Music" xml:space="preserve">
+    <value>음악</value>
+  </data>
+  <data name="LoginMusic" xml:space="preserve">
+    <value>로그인 음악</value>
+  </data>
+  <data name="PlayFootsteps" xml:space="preserve">
+    <value>발걸음 소리 재생</value>
+  </data>
+  <data name="CombatMusic" xml:space="preserve">
+    <value>전투 음악</value>
+  </data>
+  <data name="ReproduceSoundsAndMusic" xml:space="preserve">
+    <value>ClassicUO가 비활성화된 동안에도 소리와 음악 재생</value>
+  </data>
+  <data name="BorderlessWindow" xml:space="preserve">
+    <value>테두리 없는 창</value>
+  </data>
+  <data name="AlwaysUseFullsizeGameWindow" xml:space="preserve">
+    <value>항상 게임 창을 전체 크기로 표시</value>
+  </data>
+  <data name="LockGameWindowMovingResizing" xml:space="preserve">
+    <value>게임 창 이동 및 크기 조절 잠금</value>
+  </data>
+  <data name="GamePlayWindowSize" xml:space="preserve">
+    <value>게임 창 크기:</value>
+  </data>
+  <data name="GamePlayWindowPosition" xml:space="preserve">
+    <value>게임 창 위치:</value>
+  </data>
+  <data name="DefaultZoom" xml:space="preserve">
+    <value>기본 확대/축소:</value>
+  </data>
+  <data name="EnableMouseWheelForZoom" xml:space="preserve">
+    <value>게임 화면 확대/축소에 마우스 휠 사용(Ctrl + 휠)</value>
+  </data>
+  <data name="ReleasingCtrlRestoresScale" xml:space="preserve">
+    <value>Ctrl 키를 놓으면 확대 비율 복원</value>
+  </data>
+  <data name="EnableDeathScreen" xml:space="preserve">
+    <value>사망 화면 사용</value>
+  </data>
+  <data name="BlackWhiteModeForDeadPlayer" xml:space="preserve">
+    <value>사망 시 흑백 화면</value>
+  </data>
+  <data name="UseOldStatusGump" xml:space="preserve">
+    <value>이전 상태 창 사용</value>
+  </data>
+  <data name="Brighlight" xml:space="preserve">
+    <value>- 밝기:</value>
+  </data>
+  <data name="AlternativeLights" xml:space="preserve">
+    <value>대체 조명</value>
+  </data>
+  <data name="SetsLightLevelToMax" xml:space="preserve">
+    <value>조명을 유지하면서 화면 밝기를 최대로 설정</value>
+  </data>
+  <data name="LightLevel" xml:space="preserve">
+    <value>조명 밝기</value>
+  </data>
+  <data name="DarkNights" xml:space="preserve">
+    <value>어두운 밤</value>
+  </data>
+  <data name="UseColoredLights" xml:space="preserve">
+    <value>색상 조명 사용</value>
+  </data>
+  <data name="Shadows" xml:space="preserve">
+    <value>그림자</value>
+  </data>
+  <data name="AuraUnderFeet" xml:space="preserve">
+    <value>발밑 오라</value>
+  </data>
+  <data name="AuraType_None" xml:space="preserve">
+    <value>없음</value>
+  </data>
+  <data name="AuraType_Warmode" xml:space="preserve">
+    <value>전투 모드</value>
+  </data>
+  <data name="AuraType_CtrlShift" xml:space="preserve">
+    <value>Ctrl + Shift</value>
+  </data>
+  <data name="AuraType_Always" xml:space="preserve">
+    <value>항상</value>
+  </data>
+  <data name="CustomColorAuraForPartyMembers" xml:space="preserve">
+    <value>파티원 오라 색상 지정</value>
+  </data>
+  <data name="RunMouseInASeparateThread" xml:space="preserve">
+    <value>마우스 입력을 별도 스레드에서 처리</value>
+  </data>
+  <data name="AuraOnMouseTarget" xml:space="preserve">
+    <value>마우스로 가리킨 대상에 오라 표시</value>
+  </data>
+  <data name="AnimatedWaterEffect" xml:space="preserve">
+    <value>물 애니메이션 효과</value>
+  </data>
+  <data name="UseXBREffectBETA" xml:space="preserve">
+    <value>xBR 효과 사용 [베타]</value>
+  </data>
+  <data name="HideChatGradient" xml:space="preserve">
+    <value>채팅 그라데이션 숨기기</value>
+  </data>
+  <data name="NewMacro" xml:space="preserve">
+    <value>새 매크로</value>
+  </data>
+  <data name="MacroName" xml:space="preserve">
+    <value>매크로 이름:</value>
+  </data>
+  <data name="DeleteMacro" xml:space="preserve">
+    <value>매크로 삭제</value>
+  </data>
+  <data name="MacroDeleteConfirmation" xml:space="preserve">
+    <value>삭제하시겠습니까?</value>
+  </data>
+  <data name="UseTooltip" xml:space="preserve">
+    <value>도움말 풍선 사용</value>
+  </data>
+  <data name="DelayBeforeDisplay" xml:space="preserve">
+    <value>표시 지연:</value>
+  </data>
+  <data name="TooltipZoom" xml:space="preserve">
+    <value>도움말 풍선 확대/축소:</value>
+  </data>
+  <data name="TooltipBackgroundOpacity" xml:space="preserve">
+    <value>도움말 풍선 배경 투명도:</value>
+  </data>
+  <data name="TooltipFont" xml:space="preserve">
+    <value>도움말 글꼴:</value>
+  </data>
+  <data name="TooltipFontHue" xml:space="preserve">
+    <value>도움말 글자 색상</value>
+  </data>
+  <data name="TooltipFontSelect" xml:space="preserve">
+    <value>도움말 글꼴 선택</value>
+  </data>
+  <data name="OverrideGameFont" xml:space="preserve">
+    <value>게임 글꼴 덮어쓰기</value>
+  </data>
+  <data name="ASCII" xml:space="preserve">
+    <value>ASCII</value>
+  </data>
+  <data name="Unicode" xml:space="preserve">
+    <value>유니코드</value>
+  </data>
+  <data name="ForceUnicodeInJournal" xml:space="preserve">
+    <value>기록에 유니코드 강제 사용</value>
+  </data>
+  <data name="SpeechFont" xml:space="preserve">
+    <value>대화 글꼴:</value>
+  </data>
+  <data name="ThatSClassicUO" xml:space="preserve">
+    <value>ClassicUO입니다!</value>
+  </data>
+  <data name="ScaleSpeechDelay" xml:space="preserve">
+    <value>대화 표시 시간 조정</value>
+  </data>
+  <data name="SaveJournalToFileInGameFolder" xml:space="preserve">
+    <value>게임 폴더에 기록 저장</value>
+  </data>
+  <data name="ActiveChatWhenPressingEnter" xml:space="preserve">
+    <value>Enter 키를 누르면 채팅 입력</value>
+  </data>
+  <data name="UseAdditionalButtonsToActivateChat" xml:space="preserve">
+    <value>다음 키로 채팅 입력 시작: ! ; : / \ , . [ | -</value>
+  </data>
+  <data name="UseShiftEnterToSendMessage" xml:space="preserve">
+    <value>Shift+Enter로 채팅을 닫지 않고 메시지 전송</value>
+  </data>
+  <data name="RandomizeSpeechHues" xml:space="preserve">
+    <value>대화 색상을 무작위로 지정</value>
+  </data>
+  <data name="SpeechColor" xml:space="preserve">
+    <value>대화 색상</value>
+  </data>
+  <data name="EmoteColor" xml:space="preserve">
+    <value>감정 표현 색상</value>
+  </data>
+  <data name="YellColor" xml:space="preserve">
+    <value>외치기 색상</value>
+  </data>
+  <data name="WhisperColor" xml:space="preserve">
+    <value>귓속말 색상</value>
+  </data>
+  <data name="PartyMessageColor" xml:space="preserve">
+    <value>파티 메시지 색상</value>
+  </data>
+  <data name="GuildMessageColor" xml:space="preserve">
+    <value>길드 메시지 색상</value>
+  </data>
+  <data name="AllianceMessageColor" xml:space="preserve">
+    <value>연합 메시지 색상</value>
+  </data>
+  <data name="ChatMessageColor" xml:space="preserve">
+    <value>채팅 메시지 색상</value>
+  </data>
+  <data name="QueryAttack" xml:space="preserve">
+    <value>공격 전에 확인</value>
+  </data>
+  <data name="QueryBeneficialActs_Tooltip" xml:space="preserve">
+    <value>범죄가 될 수 있는 이로운 행동 전에 확인</value>
+  </data>
+  <data name="QueryBeneficialActs" xml:space="preserve">
+    <value>살인자, 범죄자, 회색 이름(괴물/동물)에게 이로운 행동을 하기 전에 확인</value>
+  </data>
+  <data name="EnableOverheadSpellFormat" xml:space="preserve">
+    <value>머리 위 주문 이름 표시</value>
+  </data>
+  <data name="EnableOverheadSpellHue" xml:space="preserve">
+    <value>머리 위 주문 색상 사용</value>
+  </data>
+  <data name="UIButtonsSingleClick" xml:space="preserve">
+    <value>화면 버튼 한 번 눌러 선택</value>
+  </data>
+  <data name="ShowBuffDuration" xml:space="preserve">
+    <value>강화 효과 지속 시간 표시</value>
+  </data>
+  <data name="InnocentColor" xml:space="preserve">
+    <value>무고한 대상 색상</value>
+  </data>
+  <data name="FriendColor" xml:space="preserve">
+    <value>친구 색상</value>
+  </data>
+  <data name="CriminalColor" xml:space="preserve">
+    <value>범죄자 색상</value>
+  </data>
+  <data name="CanAttackColor" xml:space="preserve">
+    <value>공격 가능한 대상 색상</value>
+  </data>
+  <data name="MurdererColor" xml:space="preserve">
+    <value>살인자 색상</value>
+  </data>
+  <data name="EnemyColor" xml:space="preserve">
+    <value>적 색상</value>
+  </data>
+  <data name="BeneficSpellHue" xml:space="preserve">
+    <value>이로운 주문 색상</value>
+  </data>
+  <data name="HarmfulSpellHue" xml:space="preserve">
+    <value>해로운 주문 색상</value>
+  </data>
+  <data name="NeutralSpellHue" xml:space="preserve">
+    <value>중립 주문 색상</value>
+  </data>
+  <data name="SpellOverheadFormat" xml:space="preserve">
+    <value>머리 위 주문 형식: ({power}=주문 구호, {spell}=주문 이름)</value>
+  </data>
+  <data name="EnableCounters" xml:space="preserve">
+    <value>아이템 카운터 사용</value>
+  </data>
+  <data name="HighlightOnUse" xml:space="preserve">
+    <value>사용할 때 강조 표시</value>
+  </data>
+  <data name="EnableAbbreviatedAmountCountrs" xml:space="preserve">
+    <value>수량이 다음 값 이상이면 축약 표시</value>
+  </data>
+  <data name="HighlightRedWhenBelow" xml:space="preserve">
+    <value>수량이 다음 값보다 적으면 빨간색으로 표시</value>
+  </data>
+  <data name="CounterLayout" xml:space="preserve">
+    <value>카운터 배치:</value>
+  </data>
+  <data name="CellSize" xml:space="preserve">
+    <value>칸 크기:</value>
+  </data>
+  <data name="DisableDefaultUOHotkeys" xml:space="preserve">
+    <value>기본 UO 단축키 사용 안 함</value>
+  </data>
+  <data name="DisableArrowsPlayerMovement" xml:space="preserve">
+    <value>방향키와 숫자 키패드 이동 사용 안 함</value>
+  </data>
+  <data name="DisableTab" xml:space="preserve">
+    <value>Tab 키 전투 모드 전환 사용 안 함</value>
+  </data>
+  <data name="DisableMessageHistory" xml:space="preserve">
+    <value>Ctrl+Q/W 메시지 기록 사용 안 함</value>
+  </data>
+  <data name="DisableClickAutomove" xml:space="preserve">
+    <value>마우스 좌우 버튼 동시 클릭 이동 사용 안 함</value>
+  </data>
+  <data name="ShowInfoBar" xml:space="preserve">
+    <value>정보 표시줄 보기</value>
+  </data>
+  <data name="DataHighlightType" xml:space="preserve">
+    <value>정보 강조 방식:</value>
+  </data>
+  <data name="TextColor" xml:space="preserve">
+    <value>글자 색상</value>
+  </data>
+  <data name="ColoredBars" xml:space="preserve">
+    <value>색상 막대</value>
+  </data>
+  <data name="AddItem" xml:space="preserve">
+    <value>+ 아이템 추가</value>
+  </data>
+  <data name="Label" xml:space="preserve">
+    <value>레이블</value>
+  </data>
+  <data name="Color" xml:space="preserve">
+    <value>색상</value>
+  </data>
+  <data name="Data" xml:space="preserve">
+    <value>정보</value>
+  </data>
+  <data name="ContainerScale" xml:space="preserve">
+    <value>- 가방 크기:</value>
+  </data>
+  <data name="ScaleItemsInsideContainers" xml:space="preserve">
+    <value>가방 안 아이템 크기 조정</value>
+  </data>
+  <data name="UseLargeContainersGump" xml:space="preserve">
+    <value>큰 가방 창 사용</value>
+  </data>
+  <data name="DoubleClickLootContainers" xml:space="preserve">
+    <value>두 번 눌러 가방 안 아이템 줍기</value>
+  </data>
+  <data name="RelativeDragAndDropContainers" xml:space="preserve">
+    <value>가방 안에서 상대 위치를 유지하며 아이템 옮기기</value>
+  </data>
+  <data name="OverrideContainerGumpLocation" xml:space="preserve">
+    <value>가방 창 위치 직접 설정</value>
+  </data>
+  <data name="ContLoc_NearContainerPosition" xml:space="preserve">
+    <value>가방 옆</value>
+  </data>
+  <data name="ContLoc_TopRight" xml:space="preserve">
+    <value>오른쪽 위</value>
+  </data>
+  <data name="ContLoc_LastDraggedPosition" xml:space="preserve">
+    <value>마지막으로 옮긴 위치</value>
+  </data>
+  <data name="ContLoc_RememberEveryContainer" xml:space="preserve">
+    <value>가방마다 위치 저장</value>
+  </data>
+  <data name="RebuildContainers" xml:space="preserve">
+    <value>containers.txt 다시 만들기</value>
+  </data>
+  <data name="SpellFormat_Default" xml:space="preserve">
+    <value>{power} [{spell}]</value>
+  </data>
+  <data name="PartyAuraColor" xml:space="preserve">
+    <value>파티 오라 색상</value>
+  </data>
+  <data name="Counter_Rows" xml:space="preserve">
+    <value>행:</value>
+  </data>
+  <data name="Counter_Columns" xml:space="preserve">
+    <value>열:</value>
+  </data>
+  <data name="NoCityFound" xml:space="preserve">
+    <value>도시 정보를 받지 못했습니다. 도시 목록을 확인하세요.</value>
+  </data>
+  <data name="PermanentlyDelete0" xml:space="preserve">
+    <value>캐릭터 '{0}'을(를) 영구 삭제할까요?</value>
+  </data>
+  <data name="Password" xml:space="preserve">
+    <value>비밀번호</value>
+  </data>
+  <data name="Account" xml:space="preserve">
+    <value>계정 이름</value>
+  </data>
+  <data name="LoginToUO" xml:space="preserve">
+    <value>Ultima Online 로그인</value>
+  </data>
+  <data name="CUOVersion0" xml:space="preserve">
+    <value>ClassicUO 버전 {0}</value>
+  </data>
+  <data name="Autologin" xml:space="preserve">
+    <value>자동 로그인</value>
+  </data>
+  <data name="SaveAccount" xml:space="preserve">
+    <value>계정 정보 저장</value>
+  </data>
+  <data name="By" xml:space="preserve">
+    <value>제작:</value>
+  </data>
+  <data name="BookPage0TooManyLines1Lost" xml:space="preserve">
+    <value>책 {0}쪽에 줄이 너무 많습니다. 초과한 {1}줄은 표시되지 않습니다.</value>
+  </data>
+  <data name="BookPage0LineTooLong1" xml:space="preserve">
+    <value>책 {0}쪽의 한 줄이 너무 깁니다. 길이 {1}, 최대 79바이트입니다. 일부 내용이 잘릴 수 있습니다.</value>
+  </data>
+  <data name="TimeLeft" xml:space="preserve">
+    <value>{0} / 남은 시간: {1:00}:{2:00}:{3:00}</value>
+  </data>
+  <data name="Span0Hours" xml:space="preserve">
+    <value>+{0}시간</value>
+  </data>
+  <data name="DateTime" xml:space="preserve">
+    <value>날짜/시간</value>
+  </data>
+  <data name="Author" xml:space="preserve">
+    <value>작성자:</value>
+  </data>
+  <data name="Date" xml:space="preserve">
+    <value>날짜:</value>
+  </data>
+  <data name="RE" xml:space="preserve">
+    <value>답장: </value>
+  </data>
+  <data name="Index" xml:space="preserve">
+    <value>색인</value>
+  </data>
+  <data name="PrimaryAbilityIcon" xml:space="preserve">
+    <value>주 기술 아이콘</value>
+  </data>
+  <data name="SecondaryAbilityIcon" xml:space="preserve">
+    <value>보조 기술 아이콘</value>
+  </data>
+  <data name="IndexOutOfbounds" xml:space="preserve">
+    <value>카운터 항목을 읽는 중 인덱스 범위를 벗어났습니다.</value>
+  </data>
+  <data name="Title" xml:space="preserve">
+    <value>제목:</value>
+  </data>
+  <data name="UseObject" xml:space="preserve">
+    <value>사용(두 번 누르기)</value>
+  </data>
+  <data name="Remove" xml:space="preserve">
+    <value>제거</value>
+  </data>
+  <data name="Selected0" xml:space="preserve">
+    <value>- 선택: {0}</value>
+  </data>
+  <data name="Static0Height1Flags2Alpha3" xml:space="preserve">
+    <value>고정 타일(0x{0:X4}) 높이: {1} 속성: {2} 투명도: {3}</value>
+  </data>
+  <data name="GameEffect" xml:space="preserve">
+    <value>게임 효과</value>
+  </data>
+  <data name="TextOverheadType0Hue1" xml:space="preserve">
+    <value>머리 위 문자 형식: {0} 색상: 0x{1:X4}</value>
+  </data>
+  <data name="Land0Flags1" xml:space="preserve">
+    <value>지형(0x{0:X4}) 속성: {1}</value>
+  </data>
+  <data name="SetLootBag" xml:space="preserve">
+    <value>전리품 가방 지정</value>
+  </data>
+  <data name="Prev" xml:space="preserve">
+    <value>이전</value>
+  </data>
+  <data name="Next" xml:space="preserve">
+    <value>다음</value>
+  </data>
+  <data name="TargetContainerToGrabItemsInto" xml:space="preserve">
+    <value>아이템을 주울 가방을 선택하세요.</value>
+  </data>
+  <data name="CorpseIsEmpty" xml:space="preserve">
+    <value>[격자 전리품] 시체가 비어 있습니다!</value>
+  </data>
+  <data name="Self" xml:space="preserve">
+    <value>[* 나 *]</value>
+  </data>
+  <data name="Walls" xml:space="preserve">
+    <value>벽</value>
+  </data>
+  <data name="Doors" xml:space="preserve">
+    <value>문</value>
+  </data>
+  <data name="Floors" xml:space="preserve">
+    <value>바닥</value>
+  </data>
+  <data name="Stairs" xml:space="preserve">
+    <value>계단</value>
+  </data>
+  <data name="Roofs" xml:space="preserve">
+    <value>지붕</value>
+  </data>
+  <data name="Miscellaneous" xml:space="preserve">
+    <value>기타</value>
+  </data>
+  <data name="SystemMenu" xml:space="preserve">
+    <value>시스템 메뉴</value>
+  </data>
+  <data name="Cost" xml:space="preserve">
+    <value>비용</value>
+  </data>
+  <data name="Erase" xml:space="preserve">
+    <value>지우기</value>
+  </data>
+  <data name="EyedropperTool" xml:space="preserve">
+    <value>색상 추출 도구</value>
+  </data>
+  <data name="Store0Visibility" xml:space="preserve">
+    <value>이야기 {0} 표시 여부</value>
+  </data>
+  <data name="GoToStory0" xml:space="preserve">
+    <value>이야기 {0}(으)로 이동</value>
+  </data>
+  <data name="PreviousPage" xml:space="preserve">
+    <value>이전 페이지</value>
+  </data>
+  <data name="NextPage" xml:space="preserve">
+    <value>다음 페이지</value>
+  </data>
+  <data name="ToCustomHouseManagerCategory" xml:space="preserve">
+    <value>사용자 지정 집 관리 분류로 이동</value>
+  </data>
+  <data name="WindowToggle" xml:space="preserve">
+    <value>창 전환</value>
+  </data>
+  <data name="LowerRoofPlacementLevel" xml:space="preserve">
+    <value>지붕 배치 높이 낮추기</value>
+  </data>
+  <data name="RaiseRoofPlacementLevel" xml:space="preserve">
+    <value>지붕 배치 높이 높이기</value>
+  </data>
+  <data name="Backup" xml:space="preserve">
+    <value>백업</value>
+  </data>
+  <data name="StoreDesignInProgress" xml:space="preserve">
+    <value>현재 설계를 임시 저장합니다. 설계를 확정하지 않습니다.</value>
+  </data>
+  <data name="RestoreYourDesign" xml:space="preserve">
+    <value>이전에 백업한 설계를 복원합니다.</value>
+  </data>
+  <data name="Restore" xml:space="preserve">
+    <value>복원</value>
+  </data>
+  <data name="Sync" xml:space="preserve">
+    <value>동기화</value>
+  </data>
+  <data name="SynchronizeDesignStateWithServer" xml:space="preserve">
+    <value>설계 상태를 서버와 동기화합니다.</value>
+  </data>
+  <data name="Clear" xml:space="preserve">
+    <value>초기화</value>
+  </data>
+  <data name="ClearAllChanges" xml:space="preserve">
+    <value>현재 설계의 모든 변경을 지우고 빈 바닥으로 되돌립니다.</value>
+  </data>
+  <data name="Commit" xml:space="preserve">
+    <value>확정</value>
+  </data>
+  <data name="SaveExistingChanges" xml:space="preserve">
+    <value>변경 내용을 저장하고 설계를 확정합니다.</value>
+  </data>
+  <data name="Revert" xml:space="preserve">
+    <value>되돌리기</value>
+  </data>
+  <data name="RevertYourDesign" xml:space="preserve">
+    <value>현재 설계를 마지막으로 확정한 상태로 되돌립니다.</value>
+  </data>
+  <data name="ObjectInformation" xml:space="preserve">
+    <value>대상 정보</value>
+  </data>
+  <data name="Dump" xml:space="preserve">
+    <value>덤프</value>
+  </data>
+  <data name="DarkMode" xml:space="preserve">
+    <value>어두운 테마</value>
+  </data>
+  <data name="All" xml:space="preserve">
+    <value>모두</value>
+  </data>
+  <data name="MobilesOnly" xml:space="preserve">
+    <value>캐릭터만</value>
+  </data>
+  <data name="ItemsOnly" xml:space="preserve">
+    <value>아이템만</value>
+  </data>
+  <data name="MobilesAndCorpsesOnly" xml:space="preserve">
+    <value>캐릭터와 시체만</value>
+  </data>
+  <data name="Tell" xml:space="preserve">
+    <value>귓속말</value>
+  </data>
+  <data name="Kick" xml:space="preserve">
+    <value>내보내기</value>
+  </data>
+  <data name="PartyManifest" xml:space="preserve">
+    <value>파티 명단</value>
+  </data>
+  <data name="SendThePartyAMessage" xml:space="preserve">
+    <value>파티에 메시지 보내기</value>
+  </data>
+  <data name="PartyCanLootMe" xml:space="preserve">
+    <value>파티원이 내 시체를 전리품으로 획득 가능</value>
+  </data>
+  <data name="PartyCannotLootMe" xml:space="preserve">
+    <value>파티원이 내 시체를 전리품으로 획득 불가</value>
+  </data>
+  <data name="LeaveTheParty" xml:space="preserve">
+    <value>파티 나가기</value>
+  </data>
+  <data name="DisbandTheParty" xml:space="preserve">
+    <value>파티 해산</value>
+  </data>
+  <data name="AddNewMember" xml:space="preserve">
+    <value>새 파티원 추가</value>
+  </data>
+  <data name="YouAreNotInAParty" xml:space="preserve">
+    <value>파티에 참여하고 있지 않습니다.</value>
+  </data>
+  <data name="ThereIsNoOneInThatPartySlot" xml:space="preserve">
+    <value>해당 파티 칸에 플레이어가 없습니다.</value>
+  </data>
+  <data name="Accept" xml:space="preserve">
+    <value>수락</value>
+  </data>
+  <data name="Decline" xml:space="preserve">
+    <value>거절</value>
+  </data>
+  <data name="P0HasInvitedYouToParty" xml:space="preserve">
+    <value>{0} 님이 파티에 초대했습니다.</value>
+  </data>
+  <data name="NoName" xml:space="preserve">
+    <value>이름 없음</value>
+  </data>
+  <data name="Passive" xml:space="preserve">
+    <value>지속 효과</value>
+  </data>
+  <data name="Item0Price1" xml:space="preserve">
+    <value>{0} - {1} 골드</value>
+  </data>
+  <data name="Name" xml:space="preserve">
+    <value>이름:</value>
+  </data>
+  <data name="Real" xml:space="preserve">
+    <value>실제</value>
+  </data>
+  <data name="Base" xml:space="preserve">
+    <value>기본</value>
+  </data>
+  <data name="Cap" xml:space="preserve">
+    <value>최대</value>
+  </data>
+  <data name="Total" xml:space="preserve">
+    <value>합계: </value>
+  </data>
+  <data name="TithingPointsAvailable" xml:space="preserve">
+    <value>기부 점수 / 사용 가능:</value>
+  </data>
+  <data name="Abilities" xml:space="preserve">
+    <value>능력</value>
+  </data>
+  <data name="Activated" xml:space="preserve">
+    <value>활성화됨</value>
+  </data>
+  <data name="Reagents" xml:space="preserve">
+    <value>시약:</value>
+  </data>
+  <data name="Upkeep0Mana1MinSkill2" xml:space="preserve">
+    <value>유지 비용: {0} / 마나 소모: {1} / 최소 기술: {2}</value>
+  </data>
+  <data name="ManaCost0MinSkill1" xml:space="preserve">
+    <value>마나 소모: {0} / 최소 기술: {1}</value>
+  </data>
+  <data name="ShowReal" xml:space="preserve">
+    <value>- 실제 수치 표시</value>
+  </data>
+  <data name="ShowCaps" xml:space="preserve">
+    <value>- 최대 수치 표시</value>
+  </data>
+  <data name="NewGroup" xml:space="preserve">
+    <value>새 그룹</value>
+  </data>
+  <data name="Female" xml:space="preserve">
+    <value>여성</value>
+  </data>
+  <data name="Male" xml:space="preserve">
+    <value>남성</value>
+  </data>
+  <data name="Buffs" xml:space="preserve">
+    <value>강화 효과</value>
+  </data>
+  <data name="Whisper" xml:space="preserve">
+    <value>[귓속말]: </value>
+  </data>
+  <data name="Emote" xml:space="preserve">
+    <value>[감정 표현]: </value>
+  </data>
+  <data name="Yell" xml:space="preserve">
+    <value>[외치기]: </value>
+  </data>
+  <data name="Party" xml:space="preserve">
+    <value>[파티]: </value>
+  </data>
+  <data name="Guild" xml:space="preserve">
+    <value>[길드]: </value>
+  </data>
+  <data name="Alliance" xml:space="preserve">
+    <value>[연합]: </value>
+  </data>
+  <data name="Command" xml:space="preserve">
+    <value>[명령]: </value>
+  </data>
+  <data name="UOAM" xml:space="preserve">
+    <value>[UOAM]: </value>
+  </data>
+  <data name="Chat" xml:space="preserve">
+    <value>채팅</value>
+  </data>
+  <data name="PartyName0Text1" xml:space="preserve">
+    <value>[파티][{0}]: {1}</value>
+  </data>
+  <data name="GuildName0Text1" xml:space="preserve">
+    <value>[길드][{0}]: {1}</value>
+  </data>
+  <data name="AllianceName0Text1" xml:space="preserve">
+    <value>[연합][{0}]: {1}</value>
+  </data>
+  <data name="Tell0" xml:space="preserve">
+    <value>[귓속말] [{0}]: </value>
+  </data>
+  <data name="TellEmpty" xml:space="preserve">
+    <value>[귓속말] []: </value>
+  </data>
+  <data name="YouAreNotPartyLeader" xml:space="preserve">
+    <value>파티장이 아닙니다.</value>
+  </data>
+  <data name="NoOneHasInvitedYouToBeInAParty" xml:space="preserve">
+    <value>파티 초대를 받지 않았습니다.</value>
+  </data>
+  <data name="NoteToSelf0" xml:space="preserve">
+    <value>메모: {0}</value>
+  </data>
+  <data name="Map" xml:space="preserve">
+    <value>지도</value>
+  </data>
+  <data name="Paperdoll" xml:space="preserve">
+    <value>종이 인형</value>
+  </data>
+  <data name="Inventory" xml:space="preserve">
+    <value>소지품</value>
+  </data>
+  <data name="Journal" xml:space="preserve">
+    <value>기록</value>
+  </data>
+  <data name="Help" xml:space="preserve">
+    <value>도움말</value>
+  </data>
+  <data name="WorldMap" xml:space="preserve">
+    <value>세계 지도</value>
+  </data>
+  <data name="Debug" xml:space="preserve">
+    <value>디버그</value>
+  </data>
+  <data name="NetStats" xml:space="preserve">
+    <value>네트워크 상태</value>
+  </data>
+  <data name="UOStore" xml:space="preserve">
+    <value>UO 상점</value>
+  </data>
+  <data name="GlobalChat" xml:space="preserve">
+    <value>전체 채팅</value>
+  </data>
+  <data name="Info" xml:space="preserve">
+    <value>&lt; 정보 &gt;</value>
+  </data>
+  <data name="TopBarGumpAlreadyExists" xml:space="preserve">
+    <value>상단 표시줄이 이미 열려 있습니다!</value>
+  </data>
+  <data name="ChatButtonPushedNotImplementedYet" xml:space="preserve">
+    <value>채팅 버튼 기능은 아직 구현되지 않았습니다.</value>
+  </data>
+  <data name="GlobalChatNotImplementedYet" xml:space="preserve">
+    <value>전체 채팅 기능은 아직 구현되지 않았습니다.</value>
+  </data>
+  <data name="ChooseName" xml:space="preserve">
+    <value>Ultima Online 채팅에서 사용할 이름을 정합니다. 이 이름은 이 샤드에서 고유하며 변경할 수 없습니다. 계정의 모든 캐릭터에 적용되고 공개되므로 계정 이름은 사용하지 마세요. 채팅 이름을 입력하세요:</value>
+  </data>
+  <data name="Channels" xml:space="preserve">
+    <value>채널</value>
+  </data>
+  <data name="YourCurrentChannel" xml:space="preserve">
+    <value>현재 채널:</value>
+  </data>
+  <data name="Join" xml:space="preserve">
+    <value>입장</value>
+  </data>
+  <data name="Leave" xml:space="preserve">
+    <value>나가기</value>
+  </data>
+  <data name="Create" xml:space="preserve">
+    <value>만들기</value>
+  </data>
+  <data name="CreateAChannel" xml:space="preserve">
+    <value>채널 만들기:</value>
+  </data>
+  <data name="WorldMapLoading" xml:space="preserve">
+    <value>세계 지도를 불러오는 중...</value>
+  </data>
+  <data name="ShowAllMarkers" xml:space="preserve">
+    <value>표식 모두 표시</value>
+  </data>
+  <data name="ShowMarkerNames" xml:space="preserve">
+    <value>표식 이름 표시</value>
+  </data>
+  <data name="ShowMarkerIcons" xml:space="preserve">
+    <value>표식 아이콘 표시</value>
+  </data>
+  <data name="FlipMap" xml:space="preserve">
+    <value>지도 뒤집기</value>
+  </data>
+  <data name="TopMost" xml:space="preserve">
+    <value>항상 위에 표시</value>
+  </data>
+  <data name="GotoLocation" xml:space="preserve">
+    <value>위치로 이동</value>
+  </data>
+  <data name="EnterLocation" xml:space="preserve">
+    <value>위치 입력</value>
+  </data>
+  <data name="InvalidLocation" xml:space="preserve">
+    <value>위치 형식이 올바르지 않습니다. 'X Y' 또는 '0°0'N,0°0'W' 형식으로 입력하세요.</value>
+  </data>
+  <data name="FreeView" xml:space="preserve">
+    <value>자유 시점</value>
+  </data>
+  <data name="ShowPartyMembers" xml:space="preserve">
+    <value>파티원 표시</value>
+  </data>
+  <data name="ShowMobiles" xml:space="preserve">
+    <value>캐릭터 표시</value>
+  </data>
+  <data name="ShowHousesBoats" xml:space="preserve">
+    <value>집과 배 표시</value>
+  </data>
+  <data name="ShowYourName" xml:space="preserve">
+    <value>내 이름 표시</value>
+  </data>
+  <data name="ShowYourHealthbar" xml:space="preserve">
+    <value>내 생명력 막대 표시</value>
+  </data>
+  <data name="ShowGroupName" xml:space="preserve">
+    <value>그룹 이름 표시</value>
+  </data>
+  <data name="ShowGroupHealthbar" xml:space="preserve">
+    <value>그룹 생명력 막대 표시</value>
+  </data>
+  <data name="ShowYourCoordinates" xml:space="preserve">
+    <value>내 좌표 표시</value>
+  </data>
+  <data name="SaveClose" xml:space="preserve">
+    <value>저장 후 닫기</value>
+  </data>
+  <data name="FontStyle" xml:space="preserve">
+    <value>글꼴 스타일</value>
+  </data>
+  <data name="Style0" xml:space="preserve">
+    <value>스타일 {0}</value>
+  </data>
+  <data name="MapMarkerOptions" xml:space="preserve">
+    <value>지도 표식 설정</value>
+  </data>
+  <data name="ReloadMarkers" xml:space="preserve">
+    <value>표식 다시 불러오기</value>
+  </data>
+  <data name="ShowHide0" xml:space="preserve">
+    <value>'{0}' 표시/숨기기</value>
+  </data>
+  <data name="NoMapFiles" xml:space="preserve">
+    <value>지도 파일이 없습니다.</value>
+  </data>
+  <data name="NamesHealthbars" xml:space="preserve">
+    <value>이름 및 생명력 막대</value>
+  </data>
+  <data name="WorldMapLoaded" xml:space="preserve">
+    <value>세계 지도를 불러왔습니다.</value>
+  </data>
+  <data name="LoadingWorldMapMarkers" xml:space="preserve">
+    <value>세계 지도 표식을 불러오는 중...</value>
+  </data>
+  <data name="WorldMapMarkersLoaded0" xml:space="preserve">
+    <value>세계 지도 표식 {0}개를 불러왔습니다.</value>
+  </data>
+  <data name="OutOfRange" xml:space="preserve">
+    <value>&lt;범위 밖&gt;</value>
+  </data>
+  <data name="ResizeGameWindow" xml:space="preserve">
+    <value>게임 창 크기 조절</value>
+  </data>
+  <data name="KeyCombinationAlreadyExists" xml:space="preserve">
+    <value>이미 사용 중인 키 조합입니다.</value>
+  </data>
+  <data name="Delete" xml:space="preserve">
+    <value>삭제</value>
+  </data>
+  <data name="CreateMacroButton" xml:space="preserve">
+    <value>+ 매크로 버튼 만들기</value>
+  </data>
+  <data name="Add" xml:space="preserve">
+    <value>추가</value>
+  </data>
+  <data name="ThisKeyCombinationAlreadyExists" xml:space="preserve">
+    <value>이 키 조합은 이미 사용 중입니다. 사용 중인 기능: {0}</value>
+  </data>
+  <data name="ImpossibleToDefineTheClientVersion0" xml:space="preserve">
+    <value>클라이언트 버전을 확인할 수 없습니다. / 클라이언트 버전: '{0}'</value>
+  </data>
+  <data name="SelectWhichShardToPlayOn" xml:space="preserve">
+    <value>접속할 샤드를 선택하세요:</value>
+  </data>
+  <data name="Latency" xml:space="preserve">
+    <value>지연 시간:</value>
+  </data>
+  <data name="PacketLoss" xml:space="preserve">
+    <value>패킷 손실:</value>
+  </data>
+  <data name="SortBy" xml:space="preserve">
+    <value>정렬 기준:</value>
+  </data>
+  <data name="Localisation" xml:space="preserve">
+    <value>언어</value>
+  </data>
+  <data name="ChangingLanguageNeedsRestartToTakeEffect" xml:space="preserve">
+    <value>언어를 변경하려면 게임을 다시 시작해야 합니다.</value>
+  </data>
+  <data name="Strength" xml:space="preserve">
+    <value>힘</value>
+  </data>
+  <data name="Dex" xml:space="preserve">
+    <value>민첩</value>
+  </data>
+  <data name="Intelligence" xml:space="preserve">
+    <value>지능</value>
+  </data>
+  <data name="Sex" xml:space="preserve">
+    <value>성별</value>
+  </data>
+  <data name="Armor" xml:space="preserve">
+    <value>방어도</value>
+  </data>
+  <data name="Stamina" xml:space="preserve">
+    <value>기력</value>
+  </data>
+  <data name="Gold" xml:space="preserve">
+    <value>골드</value>
+  </data>
+  <data name="HitChanceIncrease" xml:space="preserve">
+    <value>명중률 증가</value>
+  </data>
+  <data name="Dexterity" xml:space="preserve">
+    <value>민첩</value>
+  </data>
+  <data name="DefenseChanceIncrease" xml:space="preserve">
+    <value>방어 성공률 증가</value>
+  </data>
+  <data name="HitPoints" xml:space="preserve">
+    <value>생명력</value>
+  </data>
+  <data name="LowerManaCost" xml:space="preserve">
+    <value>마나 소모 감소</value>
+  </data>
+  <data name="MaximumStats" xml:space="preserve">
+    <value>능력치 총합</value>
+  </data>
+  <data name="Luck" xml:space="preserve">
+    <value>행운</value>
+  </data>
+  <data name="WeaponDamageIncrease" xml:space="preserve">
+    <value>무기 피해 증가</value>
+  </data>
+  <data name="SwingSpeedIncrease" xml:space="preserve">
+    <value>공격 속도 증가</value>
+  </data>
+  <data name="Damage" xml:space="preserve">
+    <value>피해량</value>
+  </data>
+  <data name="Followers" xml:space="preserve">
+    <value>추종자</value>
+  </data>
+  <data name="LowerReagentCost" xml:space="preserve">
+    <value>시약 소모 감소</value>
+  </data>
+  <data name="SpellDamageIncrease" xml:space="preserve">
+    <value>주문 피해 증가</value>
+  </data>
+  <data name="FasterCasting" xml:space="preserve">
+    <value>주문 시전 속도</value>
+  </data>
+  <data name="FasterCastRecovery" xml:space="preserve">
+    <value>시전 후 회복 속도</value>
+  </data>
+  <data name="PhysicalResistance" xml:space="preserve">
+    <value>물리 저항</value>
+  </data>
+  <data name="FireResistance" xml:space="preserve">
+    <value>화염 저항</value>
+  </data>
+  <data name="ColdResistance" xml:space="preserve">
+    <value>냉기 저항</value>
+  </data>
+  <data name="PoisonResistance" xml:space="preserve">
+    <value>독 저항</value>
+  </data>
+  <data name="EnergyResistance" xml:space="preserve">
+    <value>에너지 저항</value>
+  </data>
+  <data name="MaxStats" xml:space="preserve">
+    <value>능력치 최대값</value>
+  </data>
+  <data name="Minimize" xml:space="preserve">
+    <value>최소화</value>
+  </data>
+  <data name="HideScreenshotStoredInMessage" xml:space="preserve">
+    <value>스크린샷 저장 알림 숨기기</value>
+  </data>
+  <data name="AnisotropicClamp" xml:space="preserve">
+    <value>비등방성 제한</value>
+  </data>
+  <data name="FilterType" xml:space="preserve">
+    <value>필터 방식 [시험 중]:</value>
+  </data>
+  <data name="FilterTypeFormatON" xml:space="preserve">
+    <value>{0} [{1}]</value>
+  </data>
+  <data name="LinearClamp" xml:space="preserve">
+    <value>선형 제한</value>
+  </data>
+  <data name="OFF" xml:space="preserve">
+    <value>끔</value>
+  </data>
+  <data name="ON" xml:space="preserve">
+    <value>켬</value>
+  </data>
+  <data name="HighlightContainerWhenSelected" xml:space="preserve">
+    <value>가방 창 위에 마우스를 두면 강조 표시</value>
+  </data>
+  <data name="YouMustHaveThreeUniqueSkillsChosen" xml:space="preserve">
+    <value>서로 다른 기술을 세 개 선택해야 합니다!</value>
+  </data>
+  <data name="ShowSkillsChangedMessageBy" xml:space="preserve">
+    <value>기술 변동 알림 단위(0.1 단위)</value>
+  </data>
+  <data name="ShowStatsChangedMessage" xml:space="preserve">
+    <value>능력치 변동 알림</value>
+  </data>
+  <data name="ShadowStatics" xml:space="preserve">
+    <value>나무와 바위 그림자 표시</value>
+  </data>
+  <data name="BackpackStyle" xml:space="preserve">
+    <value>캐릭터 배낭 모양 선택</value>
+  </data>
+  <data name="BackpackStyle_Default" xml:space="preserve">
+    <value>기본</value>
+  </data>
+  <data name="BackpackStyle_Suede" xml:space="preserve">
+    <value>스웨이드</value>
+  </data>
+  <data name="BackpackStyle_PolarBear" xml:space="preserve">
+    <value>북극곰 가죽</value>
+  </data>
+  <data name="BackpackStyle_GhoulSkin" xml:space="preserve">
+    <value>구울 가죽</value>
+  </data>
+  <data name="ResetGroups" xml:space="preserve">
+    <value>그룹 초기화</value>
+  </data>
+  <data name="TerrainShadowsLevel" xml:space="preserve">
+    <value>지형 그림자 단계:</value>
+  </data>
+  <data name="IgnoreGuildMessages" xml:space="preserve">
+    <value>길드 채팅 숨기기</value>
+  </data>
+  <data name="IgnoreAllianceMessages" xml:space="preserve">
+    <value>연합 채팅 숨기기</value>
+  </data>
+  <data name="OpenMacroSettings" xml:space="preserve">
+    <value>매크로 설정 열기</value>
+  </data>
+  <data name="EnableFastSpellsAssign" xml:space="preserve">
+    <value>주문 빠른 지정 사용(Ctrl + Alt)</value>
+  </data>
+  <data name="HighlightInvulnerable" xml:space="preserve">
+    <value>무적 대상 강조 표시</value>
+  </data>
+  <data name="HighlightParalyzed" xml:space="preserve">
+    <value>마비 대상 강조 표시</value>
+  </data>
+  <data name="HighlightPoisoned" xml:space="preserve">
+    <value>중독 대상 강조 표시</value>
+  </data>
+  <data name="AddMarkerOnPlayer" xml:space="preserve">
+    <value>플레이어 위치에 표식 추가</value>
+  </data>
+  <data name="EnterMarkerName" xml:space="preserve">
+    <value>표식 이름</value>
+  </data>
+  <data name="InvalidMarkerName" xml:space="preserve">
+    <value>표식 이름이 올바르지 않습니다.</value>
+  </data>
+  <data name="AddToIgnoreListExist" xml:space="preserve">
+    <value>캐릭터 {0}은(는) 이미 목록에 있습니다.</value>
+  </data>
+  <data name="AddToIgnoreListNotMobile" xml:space="preserve">
+    <value>플레이어가 아닙니다.</value>
+  </data>
+  <data name="AddToIgnoreListSuccess" xml:space="preserve">
+    <value>{0} 님을 차단 목록에 추가했습니다.</value>
+  </data>
+  <data name="IgnoreListAddButton" xml:space="preserve">
+    <value>차단 목록에 추가</value>
+  </data>
+  <data name="IgnoreListManager" xml:space="preserve">
+    <value>차단 목록</value>
+  </data>
+  <data name="IgnoreListName" xml:space="preserve">
+    <value>캐릭터 이름</value>
+  </data>
+  <data name="AddMarker" xml:space="preserve">
+    <value>표식 추가</value>
+  </data>
+  <data name="Cancel" xml:space="preserve">
+    <value>취소</value>
+  </data>
+  <data name="CreateMarker" xml:space="preserve">
+    <value>만들기</value>
+  </data>
+  <data name="Edit" xml:space="preserve">
+    <value>편집</value>
+  </data>
+  <data name="EditMarker" xml:space="preserve">
+    <value>표식 편집</value>
+  </data>
+  <data name="MarkerColor" xml:space="preserve">
+    <value>색상</value>
+  </data>
+  <data name="MarkerDefName" xml:space="preserve">
+    <value>표식 이름</value>
+  </data>
+  <data name="MarkerGoTo" xml:space="preserve">
+    <value>이동</value>
+  </data>
+  <data name="MarkerIcon" xml:space="preserve">
+    <value>아이콘</value>
+  </data>
+  <data name="MarkerName" xml:space="preserve">
+    <value>이름</value>
+  </data>
+  <data name="MarkerSearch" xml:space="preserve">
+    <value>검색:</value>
+  </data>
+  <data name="MarkersManager" xml:space="preserve">
+    <value>표식 관리</value>
+  </data>
+  <data name="MarkerX" xml:space="preserve">
+    <value>X 좌표</value>
+  </data>
+  <data name="MarkerY" xml:space="preserve">
+    <value>Y 좌표</value>
+  </data>
+  <data name="DragSelectAnchoredHB" xml:space="preserve">
+    <value>고정 생명력 막대</value>
+  </data>
+  <data name="DragSelectStartingPosX" xml:space="preserve">
+    <value>생명력 막대 시작 X 좌표</value>
+  </data>
+  <data name="DragSelectStartingPosY" xml:space="preserve">
+    <value>생명력 막대 시작 Y 좌표</value>
+  </data>
+  <data name="MapZoneFileName" xml:space="preserve">
+    <value>'{0}' 표시/숨기기</value>
+  </data>
+  <data name="MapZoneNone" xml:space="preserve">
+    <value>&lt;없음&gt;</value>
+  </data>
+  <data name="MapZoneOptions" xml:space="preserve">
+    <value>격자 및 구역 설정</value>
+  </data>
+  <data name="MapZoneReload" xml:space="preserve">
+    <value>지도 구역 다시 불러오기</value>
+  </data>
+  <data name="MapZoneFileLoaded" xml:space="preserve">
+    <value>지도 구역을 불러왔습니다: '{0}'</value>
+  </data>
+  <data name="GridIfZoomed" xml:space="preserve">
+    <value>확대할 때 8x8 격자 표시/숨기기</value>
+  </data>
+  <data name="ShowMouseCoordinates" xml:space="preserve">
+    <value>마우스 좌표 표시</value>
+  </data>
+  <data name="AllowPositionalTargeting" xml:space="preserve">
+    <value>좌표로 대상 지정 허용</value>
+  </data>
+  <data name="LightLevelType" xml:space="preserve">
+    <value>조명 설정 방식</value>
+  </data>
+  <data name="LightLevelTypeAbsolute" xml:space="preserve">
+    <value>고정값</value>
+  </data>
+  <data name="LightLevelTypeMinimum" xml:space="preserve">
+    <value>최솟값</value>
+  </data>
+  <data name="HueContainerGumps" xml:space="preserve">
+    <value>아이템 색상으로 가방 창 색칠</value>
+  </data>
+  <data name="ResetMapsCache" xml:space="preserve">
+    <value>지도 캐시 초기화</value>
+  </data>
+  <data name="NewTargetSystem" xml:space="preserve">
+    <value>새 대상 지정 방식 사용</value>
+  </data>
+  <data name="ShowSextantCoordinates" xml:space="preserve">
+    <value>육분의 좌표 표시</value>
+  </data>
+  <data name="WorldMapChangeMap0" xml:space="preserve">
+    <value>지도 {0}</value>
+  </data>
+  <data name="StatusGumpBarMutuallyExclusive" xml:space="preserve">
+    <value>상태 창과 생명력 막대는 동시에 사용할 수 없습니다.</value>
+  </data>
+  <data name="StatusGumpOpenBar" xml:space="preserve">
+    <value>생명력 막대 열기</value>
+  </data>
+  <data name="DragHostileOnly" xml:space="preserve">
+    <value>적대 대상만 선택</value>
+  </data>
+  <data name="ShowDPSWithDamage" xml:space="preserve">
+    <value>피해량과 함께 초당 피해량 표시</value>
+  </data>
+  <data name="SetAsNewDefault" xml:space="preserve">
+    <value>새 사용자에게 현재 설정 적용</value>
+  </data>
+  <data name="UseAlternateJournal" xml:space="preserve">
+    <value>대체 기록 창 사용</value>
+  </data>
+  <data name="StayActive" xml:space="preserve">
+    <value>활성 상태 유지</value>
+  </data>
+  <data name="DoubleClickForGridLoot" xml:space="preserve">
+    <value>격자 전리품 창에서 두 번 눌러 획득</value>
+  </data>
+</root>

@@ -10,6 +10,11 @@
       "ClassicUO.Resources/1.0.0": {
         "runtime": {
           "ClassicUO.Resources.dll": {}
+        },
+        "resources": {
+          "ko-KR/ClassicUO.Resources.resources.dll": {
+            "locale": "ko-KR"
+          }
         }
       }
     }

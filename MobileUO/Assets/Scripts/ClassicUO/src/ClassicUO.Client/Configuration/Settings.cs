@@ -50,6 +50,9 @@ namespace ClassicUO.Configuration
 
         [JsonPropertyName("lang")] public string Language { get; set; } = "";
 
+        // MobileUO: UI localization is independent of the language sent to the shard.
+        [JsonPropertyName("ui_language")] public string UiLanguage { get; set; } = "ko-KR";
+
         [JsonPropertyName("lastservernum")] public ushort LastServerNum { get; set; } = 1;
 
         [JsonPropertyName("last_server_name")] public string LastServerName { get; set; } = string.Empty;

@@ -3,6 +3,8 @@
   "password": "",
   "ip": "",
   "port": 2593,
+  "lang": "KOR",
+  "ui_language": "ko-KR",
   "ultimaonlinedirectory": "",
   "cliloc": "Cliloc.enu",
   "lastservernum": 1,

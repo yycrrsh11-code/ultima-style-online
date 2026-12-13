@@ -271,7 +271,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: No
+  m_Text: 아니요
 --- !u!222 &12816705
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -350,7 +350,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Need Help? Read the Wiki!
+  m_Text: 도움이 필요하신가요? 위키를 확인하세요!
 --- !u!222 &32237428
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -993,11 +993,11 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: 'You are not connected to a WiFi network.
+  m_Text: 'Wi-Fi에 연결되어 있지 않습니다.
 
 
-    Do you want to continue
-    downloading files?'
+    모바일 데이터로 파일을
+    계속 다운로드할까요?'
 --- !u!222 &174846672
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -1303,7 +1303,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Error
+  m_Text: 오류
 --- !u!222 &246111738
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -1382,7 +1382,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Mark files as downloaded
+  m_Text: 파일을 다운로드 완료로 표시
 --- !u!222 &254352403
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -1634,7 +1634,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: New Custom Configuration
+  m_Text: 새 서버 설정
 --- !u!222 &290421534
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -1947,7 +1947,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Edit
+  m_Text: 편집
 --- !u!222 &308304513
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -2231,7 +2231,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Save
+  m_Text: 저장
 --- !u!222 &341356683
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -2460,7 +2460,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Validation error
+  m_Text: 입력값 오류
 --- !u!222 &429605177
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -2539,7 +2539,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Config Name
+  m_Text: 설정 이름
 --- !u!222 &432041733
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -2947,7 +2947,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Use External Storage
+  m_Text: 외부 저장소 사용
 --- !u!222 &488535442
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -3531,7 +3531,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: 'Version: 0'
+  m_Text: '버전: 0'
 --- !u!222 &526071062
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -4098,7 +4098,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Getting list of files to download...
+  m_Text: 다운로드할 파일 목록을 가져오는 중...
 --- !u!222 &655983220
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -4775,7 +4775,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Cancel
+  m_Text: 취소
 --- !u!222 &763948302
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -4933,7 +4933,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: AutoDetect
+  m_Text: 자동 감지
 --- !u!222 &785650285
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -5088,7 +5088,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Error
+  m_Text: 오류
 --- !u!222 &828048583
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -5798,7 +5798,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Supported Servers
+  m_Text: 지원 서버
 --- !u!222 &949632953
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -6214,7 +6214,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Quit
+  m_Text: 종료
 --- !u!222 &1006540982
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -7043,7 +7043,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Customize Joystick
+  m_Text: 조이스틱 설정
 --- !u!222 &1117869215
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -7863,7 +7863,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Yes
+  m_Text: 예
 --- !u!222 &1383078623
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -8063,7 +8063,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Back
+  m_Text: 뒤로
 --- !u!222 &1389178401
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -8142,7 +8142,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Delete Server Configuration
+  m_Text: 서버 설정 삭제
 --- !u!222 &1390038251
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -8221,7 +8221,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Show Console
+  m_Text: 콘솔 표시
 --- !u!222 &1390083257
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -8300,7 +8300,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Back
+  m_Text: 뒤로
 --- !u!222 &1398327583
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -8504,7 +8504,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Join the community!
+  m_Text: 커뮤니티 참여하기!
 --- !u!222 &1443729796
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -8585,7 +8585,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: New Text
+  m_Text: 새 텍스트
 --- !u!222 &1444154629
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -8873,7 +8873,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Login
+  m_Text: 로그인
 --- !u!222 &1493695876
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -9060,7 +9060,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Back
+  m_Text: 뒤로
 --- !u!222 &1523753574
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -9430,7 +9430,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Import Character Profiles
+  m_Text: 캐릭터 프로필 가져오기
 --- !u!222 &1572150730
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -9863,7 +9863,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: "Export Character Profiles\r"
+  m_Text: "캐릭터 프로필 내보내기\r"
 --- !u!222 &1630126129
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -10307,7 +10307,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Import Server Files (.zip)
+  m_Text: 서버 파일 가져오기 (.zip)
 --- !u!222 &1716982460
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -11133,7 +11133,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Click here to open the configuration documentation
+  m_Text: 서버 설정 안내 열기
 --- !u!222 &1881977929
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -11250,7 +11250,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Delete Server Files
+  m_Text: 서버 파일 삭제
 --- !u!222 &1894749215
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -12972,7 +12972,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Use Encryption
+  m_Text: 암호화 사용
 --- !u!224 &4049281944424608742
 RectTransform:
   m_ObjectHideFlags: 0

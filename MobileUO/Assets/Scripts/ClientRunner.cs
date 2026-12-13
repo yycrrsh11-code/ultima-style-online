@@ -14,6 +14,7 @@ using Newtonsoft.Json;
 using PreferenceEnums;
 using SDL2;
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using UnityEngine;
@@ -313,6 +314,27 @@ public class ClientRunner : MonoBehaviour
 	    else
 	    {
 		    Settings.GlobalSettings = JsonConvert.DeserializeObject<Settings>(Resources.Load<TextAsset>("settings").text);
+	    }
+
+	    // Keep translated UI resources separate from the shard's four-byte language setting.
+	    var uiLanguage = string.IsNullOrWhiteSpace(Settings.GlobalSettings.UiLanguage)
+		    ? "ko-KR"
+		    : Settings.GlobalSettings.UiLanguage;
+	    try
+	    {
+		    CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(uiLanguage);
+		    CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.CurrentUICulture;
+	    }
+	    catch (CultureNotFoundException)
+	    {
+		    CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("ko-KR");
+		    CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.CurrentUICulture;
+	    }
+
+	    // Existing installations with no language selected receive Korean client data.
+	    if (string.IsNullOrWhiteSpace(Settings.GlobalSettings.Language))
+	    {
+		    Settings.GlobalSettings.Language = "KOR";
 	    }
 
 	    Settings.GlobalSettings.IP = config.UoServerUrl;

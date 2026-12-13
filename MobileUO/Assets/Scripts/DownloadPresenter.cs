@@ -53,13 +53,13 @@ public class DownloadPresenter : MonoBehaviour
     private void OnDisable()
     {
         backOrCancelButton.onClick.RemoveAllListeners();
-        counterText.text = "Getting list of files to download...";
+            counterText.text = "다운로드할 파일 목록을 가져오는 중...";
     }
 
     public void ShowError(string error)
     {
         backOrCancelButton.gameObject.SetActive(true);
-        backOrCancelButtonText.text = "Back";
+        backOrCancelButtonText.text = "뒤로";
         errorText.text = error;
         errorText.gameObject.SetActive(true);
     }
@@ -68,7 +68,7 @@ public class DownloadPresenter : MonoBehaviour
     {
         if (counterText != null)
         {
-            counterText.text = $"Files downloaded: {numberOfFilesDownloaded}/{numberOfFilesToDownload}";
+            counterText.text = $"다운로드 파일: {numberOfFilesDownloaded}/{numberOfFilesToDownload}";
         }
     }
 
@@ -94,7 +94,7 @@ public class DownloadPresenter : MonoBehaviour
         });
         filesScrollView.SetActive(true);
         backOrCancelButton.gameObject.SetActive(true);
-        backOrCancelButtonText.text = "Cancel";
+        backOrCancelButtonText.text = "취소";
     }
 
     public void ClearFileList()

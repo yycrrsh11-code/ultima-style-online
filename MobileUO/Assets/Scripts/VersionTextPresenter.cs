@@ -5,9 +5,9 @@ public class VersionTextPresenter : MonoBehaviour
 {
     [SerializeField]
     private Text text;
-    
+
     private void Awake()
     {
-        text.text = "Version: " + Application.version;
+        text.text = "버전: " + Application.version;
     }
 }
