@@ -695,7 +695,8 @@ namespace Assistant
 
         internal void SendMessage(int hue, string text)
         {
-            Engine.Instance.SendToClient(new UnicodeMessage(0xFFFFFFFF, -1, MessageType.Regular, hue, 3, "ENU", "System", text));
+            text = KoreanAssistantText.Translate(text);
+            Engine.Instance.SendToClient(new UnicodeMessage(0xFFFFFFFF, -1, MessageType.Regular, hue, 3, KoreanAssistantText.MessageLanguage(text), "System", text));
         }
 
         internal void SendMessage(MsgLevel lvl, string format, params object[] args)
@@ -740,9 +741,10 @@ namespace Assistant
         {
             if (text.Length > 0)
             {
+                text = KoreanAssistantText.Translate(text);
                 int hue = GetColorCode(lvl);
 
-                Engine.Instance.SendToClient(new UnicodeMessage(0xFFFFFFFF, -1, MessageType.Regular, hue, 3, "ENU", "System", text));
+                Engine.Instance.SendToClient(new UnicodeMessage(0xFFFFFFFF, -1, MessageType.Regular, hue, 3, KoreanAssistantText.MessageLanguage(text), "System", text));
             }
         }
 
