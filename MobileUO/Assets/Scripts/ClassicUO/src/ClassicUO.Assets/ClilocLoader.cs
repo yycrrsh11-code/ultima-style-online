@@ -1,6 +1,7 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.IO;
+using ClassicUO.Configuration;
 using ClassicUO.Utility;
 using ClassicUO.Utility.Logging;
 using System;
@@ -29,7 +30,8 @@ namespace ClassicUO.Assets
                 lang = "enu";
             }
 
-            _useKoreanOverrides = string.Equals(lang, "KOR", StringComparison.OrdinalIgnoreCase);
+            _useKoreanOverrides = string.Equals(lang, "KOR", StringComparison.OrdinalIgnoreCase)
+                || (Settings.GlobalSettings.UiLanguage ?? string.Empty).StartsWith("ko", StringComparison.OrdinalIgnoreCase);
             _cliloc = $"Cliloc.{lang}";
             Log.Trace($"searching for: '{_cliloc}'");
 
@@ -68,7 +70,35 @@ namespace ClassicUO.Assets
 
             if (_useKoreanOverrides)
             {
+                ApplyKoreanGlossary();
                 ApplyKoreanOverrides();
+            }
+        }
+
+        private void ApplyKoreanGlossary()
+        {
+            UnityEngine.TextAsset asset = UnityEngine.Resources.Load<UnityEngine.TextAsset>(
+                "Localization/ko-KR/glossary"
+            );
+
+            if (asset == null || string.IsNullOrWhiteSpace(asset.text))
+            {
+                return;
+            }
+
+            Dictionary<string, string> glossary = JsonSerializer.Deserialize<Dictionary<string, string>>(asset.text);
+            if (glossary == null)
+            {
+                return;
+            }
+
+            List<int> ids = new List<int>(_entries.Keys);
+            foreach (int id in ids)
+            {
+                if (glossary.TryGetValue(_entries[id], out string translation) && !string.IsNullOrWhiteSpace(translation))
+                {
+                    _entries[id] = string.Intern(translation);
+                }
             }
         }
 

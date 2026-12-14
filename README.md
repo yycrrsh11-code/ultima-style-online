@@ -30,11 +30,13 @@ dotnet build MobileUO/ClassicUO.Resources/ClassicUO.Resources.csproj --configura
 ```
 
 The game data language defaults to `KOR`; licensed Korean client data is used
-when available. The client also supports an ID-preserving Korean override layer at
-`MobileUO/Assets/Resources/Localization/ko-KR/cliloc-overrides.json` and a
-compact Korean Unicode font table generated from the bundled UI font. The
-Noto-derived font is renamed as required by the SIL Open Font License; its
-license is in `MobileUO/Assets/Resources/Fonts/OFL-Noto.txt`.
+when available. `ClilocLoader` applies the project glossary to matching English
+entries and then applies ID-preserving overrides from
+`MobileUO/Assets/Resources/Localization/ko-KR/cliloc-overrides.json`. The
+ClassicUO renderer loads the bundled Unicode table as a per-glyph fallback, so
+existing client Unicode fonts remain intact. The Noto-derived font is renamed
+as required by the SIL Open Font License; its license is in
+`MobileUO/Assets/Resources/Fonts/OFL-Noto.txt`.
 
 To extract a translation template from an installed client file, keep the
 output outside the repository and run:
@@ -45,10 +47,24 @@ python3 MobileUO/Tools/cliloc_catalog.py /path/to/your/Cliloc.enu --translations
 ```
 
 The template contains source English, stable Cliloc IDs, and blank translation
-fields. The audit checks missing or unchanged strings, unknown IDs, and Cliloc
-argument placeholders. The bundled override file is currently an empty
-starting catalog; proprietary client data is not bundled. The parser and audit
-tests run with `python3 -m unittest discover -s MobileUO/Tools`.
+fields. Run the Korean localization audit with:
+
+```sh
+python3 MobileUO/Tools/korean_localization_audit.py
+python3 MobileUO/Tools/korean_localization_audit.py --cliloc-source /path/to/your/Cliloc.enu
+```
+
+The audit checks resource coverage, placeholders, duplicate and missing Cliloc
+IDs, exact glossary matches, and characters missing from the bundled renderer
+font. The current checked UI catalogs contain 660 keys: 651 translated, 9
+intentionally unchanged, and none missing. No Cliloc source data is bundled, so
+whole-Cliloc coverage remains unmeasured until a locally owned source file is
+provided to the audit. The parser and audit tests run with
+`python3 -m unittest discover -s MobileUO/Tools`.
+
+Android IME composition and UTF-8 Unicode chat send/receive paths are present in
+the client source, but have not been verified on a physical Android device in
+this workspace.
 
 This branch contains the upstream client project only. It does not change or
 configure an operational game server.

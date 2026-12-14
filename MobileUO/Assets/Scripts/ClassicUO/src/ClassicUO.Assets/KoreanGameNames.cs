@@ -9,14 +9,14 @@ namespace ClassicUO.Assets
         {
             ["Alchemy"] = "연금술", ["Anatomy"] = "해부학", ["Animal Lore"] = "동물학",
             ["Item Identification"] = "아이템 감정", ["ItemID"] = "아이템 감정", ["Arms Lore"] = "무기 지식",
-            ["Parrying"] = "방어", ["Begging"] = "구걸", ["Blacksmithy"] = "대장장이",
-            ["Bowcraft"] = "궁술", ["Peacemaking"] = "평화 연주", ["Camping"] = "야영",
+            ["Parrying"] = "방어술", ["Begging"] = "구걸", ["Blacksmithy"] = "대장기술",
+            ["Bowcraft"] = "궁술", ["Peacemaking"] = "진정", ["Camping"] = "야영",
             ["Carpentry"] = "목공", ["Cartography"] = "지도 제작", ["Cooking"] = "요리",
-            ["Detecting Hidden"] = "은신 감지", ["Discordance"] = "불협화음", ["Evaluating Intelligence"] = "지능 감정",
+            ["Detecting Hidden"] = "은신 감지", ["Discordance"] = "불협화음", ["Evaluating Intelligence"] = "지능 평가",
             ["Healing"] = "치료", ["Fishing"] = "낚시", ["Forensic Evaluation"] = "법의학",
             ["Herding"] = "목축", ["Hiding"] = "숨기", ["Provocation"] = "도발",
             ["Inscription"] = "필경", ["Lockpicking"] = "자물쇠 따기", ["Magery"] = "마법",
-            ["Resisting Spells"] = "마법 저항", ["Tactics"] = "전술", ["Snooping"] = "염탐",
+            ["Resisting Spells"] = "마법저항", ["Tactics"] = "전술", ["Snooping"] = "염탐",
             ["Musicianship"] = "음악", ["Poisoning"] = "독술", ["Archery"] = "궁술",
             ["Spirit Speak"] = "영혼 대화", ["Stealing"] = "훔치기", ["Tailoring"] = "재봉",
             ["Animal Taming"] = "동물 조련", ["Taste Identification"] = "맛 감별", ["Tinkering"] = "기계 공학",
@@ -25,8 +25,8 @@ namespace ClassicUO.Assets
             ["Lumberjacking"] = "벌목", ["Mining"] = "채광", ["Meditation"] = "명상",
             ["Stealth"] = "은신", ["Remove Trap"] = "함정 해제", ["Necromancy"] = "강령술",
             ["Focus"] = "집중", ["Chivalry"] = "기사도", ["Bushido"] = "무사도",
-            ["Ninjitsu"] = "인술", ["Spellweaving"] = "주문 엮기",
-            ["Mysticism"] = "신비술", ["Imbuing"] = "마법 부여", ["Throwing"] = "투척"
+            ["Ninjitsu"] = "인술", ["Spellweaving"] = "주문직조",
+            ["Mysticism"] = "신비술", ["Imbuing"] = "임뷰잉", ["Throwing"] = "투척"
         };
 
         private static readonly Dictionary<string, string> Spells = new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase)

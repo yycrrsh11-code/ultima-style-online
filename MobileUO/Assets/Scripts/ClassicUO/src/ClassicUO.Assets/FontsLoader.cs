@@ -1,6 +1,7 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.IO;
+using ClassicUO.Configuration;
 using ClassicUO.Utility;
 using ClassicUO.Utility.Collections;
 using ClassicUO.Utility.Logging;
@@ -79,6 +80,7 @@ namespace ClassicUO.Assets
         private FontCharacterData[,] _fontDataASCII;
         private FontCharacterDataUnicode[,] _fontDataUNICODE;
         private readonly UOFile[] _unicodeFontAddress = new UOFile[20];
+        private UOFile _koreanFallbackFont;
         private readonly long[] _unicodeFontSize = new long[20];
         private readonly Dictionary<ushort, WebLink> _webLinks = new Dictionary<ushort, WebLink>();
         private readonly int[] _offsetCharTable = { 2, 0, 2, 2, 0, 0, 2, 2, 0, 0 };
@@ -110,6 +112,8 @@ namespace ClassicUO.Assets
                     _unicodeFontAddress[i] = new UOFileMul(path);
                 }
             }
+
+            LoadKoreanFallbackFont();
 
             int fontHeaderSize = sizeof(FontHeader);
             FontCount = 0;
@@ -222,38 +226,117 @@ namespace ClassicUO.Assets
         public override void ClearResources()
         {
             _webLinks.Clear();
+            _koreanFallbackFont?.Dispose();
+            _koreanFallbackFont = null;
             //_instance = null;
+        }
+
+        private void LoadKoreanFallbackFont()
+        {
+            if (!string.Equals(Settings.GlobalSettings.Language, "KOR", StringComparison.OrdinalIgnoreCase)
+                && !(Settings.GlobalSettings.UiLanguage ?? string.Empty).StartsWith("ko", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            UnityEngine.TextAsset asset = UnityEngine.Resources.Load<UnityEngine.TextAsset>(
+                "Localization/Fonts/unifont-kor.mul"
+            );
+
+            byte[] fontBytes = asset == null ? null : asset.bytes;
+            if (fontBytes == null || fontBytes.Length == 0)
+            {
+                Log.Warn("Bundled Korean Unicode font table is unavailable.");
+                return;
+            }
+
+            try
+            {
+                string fontPath = Path.Combine(
+                    UnityEngine.Application.persistentDataPath,
+                    "Localization",
+                    "Fonts",
+                    "unifont-kor.mul"
+                );
+                string directory = Path.GetDirectoryName(fontPath);
+                Directory.CreateDirectory(directory);
+
+                bool needsWrite = !File.Exists(fontPath) || new FileInfo(fontPath).Length != fontBytes.Length;
+                if (!needsWrite)
+                {
+                    byte[] current = File.ReadAllBytes(fontPath);
+                    for (int i = 0; i < current.Length; i++)
+                    {
+                        if (current[i] != fontBytes[i])
+                        {
+                            needsWrite = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (needsWrite)
+                {
+                    string temporaryPath = fontPath + ".tmp";
+                    File.WriteAllBytes(temporaryPath, fontBytes);
+                    if (File.Exists(fontPath))
+                    {
+                        File.Delete(fontPath);
+                    }
+                    File.Move(temporaryPath, fontPath);
+                }
+
+                _koreanFallbackFont = new UOFileMul(fontPath);
+                Log.Trace("Loaded bundled Korean Unicode fallback font.");
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"Could not cache bundled Korean Unicode font: {ex.Message}");
+            }
         }
 
         private void LoadChar(byte font, int index)
         {
-            var file = _unicodeFontAddress[font];
+            ref var cc = ref _fontDataUNICODE[font, index];
 
-            if (file == null)
+            if (!TryLoadChar(_unicodeFontAddress[font], index, ref cc))
             {
-                return;
+                TryLoadChar(_koreanFallbackFont, index, ref cc);
             }
-            file.Seek(index * 4, SeekOrigin.Begin);
-            var lookup = file.ReadInt32();
+        }
 
-            if (lookup == 0)
+        private static bool TryLoadChar(UOFile file, int index, ref FontCharacterDataUnicode character)
+        {
+            if (file == null || index < 0 || index >= 0x10000 || index * 4L + 4 > file.Length)
             {
-                return;
+                return false;
+            }
+
+            file.Seek(index * 4L, SeekOrigin.Begin);
+            int lookup = file.ReadInt32();
+            if (lookup <= 0 || lookup + 4L > file.Length)
+            {
+                return false;
             }
 
             file.Seek(lookup, SeekOrigin.Begin);
 
-            ref var cc = ref _fontDataUNICODE[font, index];
+            character.OffsetX = file.ReadInt8();
+            character.OffsetY = file.ReadInt8();
+            character.Width = file.ReadInt8();
+            character.Height = file.ReadInt8();
 
-            cc.OffsetX = file.ReadInt8();
-            cc.OffsetY = file.ReadInt8();
-            cc.Width = file.ReadInt8();
-            cc.Height = file.ReadInt8();
-
-            if (cc.Width > 0 && cc.Height > 0)
+            if (character.Width > 0 && character.Height > 0)
             {
-                cc.Data = new byte[(((cc.Width - 1) / 8) + 1) * cc.Height];
-                file.Read(cc.Data);
+                int byteCount = (((character.Width - 1) / 8) + 1) * character.Height;
+                if (lookup + 4L + byteCount > file.Length)
+                {
+                    character = new FontCharacterDataUnicode();
+                    return false;
+                }
+
+                character.Data = new byte[byteCount];
+                file.Read(character.Data);
                 //Span<byte> scanline = stackalloc byte[((cc.Width - 1) / 8) + 1];
                 //file.Read(scanline);
 
@@ -282,11 +365,23 @@ namespace ClassicUO.Assets
                 //    }
                 //}
             }
+
+            return character.Data != null;
         }
 
         public bool UnicodeFontExists(byte font)
         {
-            return font < 20 && _unicodeFontAddress[font] != null;
+            if (font >= 20)
+            {
+                return false;
+            }
+
+            if (_unicodeFontAddress[font] != null)
+            {
+                return true;
+            }
+
+            return _koreanFallbackFont != null && (font == 0 || font == 1 || font == 3);
         }
 
         /// <summary> Get the index in ASCII fonts of a character. </summary>
