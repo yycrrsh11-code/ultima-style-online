@@ -264,3 +264,5 @@ Android에서 최초 로그인/캐릭터 선택/월드 진입, 캐릭터 변경 
 - Manifest generator Python compilation and CLI help passed. No real APK was available; no update manifest/release was produced.
 - `AndroidReleaseVersionCode.txt` is 76 from the integration branch. It has not been checked against the installed APK. Do not publish an updater release until the current installed versionCode and UltimaRelease certificate are confirmed.
 - Unity Editor, Android SDK/NDK, adb, aapt, apksigner, Gradle, and the registered Unity Cloud signing context are unavailable here. No Unity C# compilation, APK build, installation, or device test was performed.
+
+- GitHub merge checkpoint: `d00ae421d5d963e0984a6eea0a44521f12742f11` has the integrated client tree as first parent and reviewed `apk-update-integration` as an additional parent; the tree preserves newer automatic-hunt V2 files.
