@@ -213,4 +213,8 @@ install -d "$SERVUO_DIR/Scripts/Custom"
 curl --connect-timeout 15 --max-time 120 -fsSL "$CUSTOM_URL" -o "$SERVUO_DIR/Scripts/Custom/DungeonTravel.cs"
 test -s "$SERVUO_DIR/Scripts/Custom/DungeonTravel.cs"
 
+AUTO_HUNT_CUSTOM_URL="${SERVUO_AUTO_HUNT_SOURCE_URL:-https://raw.githubusercontent.com/yycrrsh11-code/ultima-style-online/servuo-production/deployment/servuo/custom/AutoHuntPets.cs}"
+curl --connect-timeout 15 --max-time 120 -fsSL "$AUTO_HUNT_CUSTOM_URL" -o "$SERVUO_DIR/Scripts/Custom/AutoHuntPets.cs"
+test -s "$SERVUO_DIR/Scripts/Custom/AutoHuntPets.cs"
+
 echo "ServUO Linux compatibility patch applied to $SERVUO_DIR"
