@@ -108,7 +108,7 @@ namespace ClassicUO.Game.UI.Gumps
 
             Add
             (
-                new Label(ResGumps.LocationExamples + "\n 1639, 1532\n 100o25'S,40o04'E\n 9 14'N 91 37'W", true, 0xFFFF, Width - 90, 0xFF)
+                new Label("좌표 예시" + "\n 1639, 1532\n 100o25'S,40o04'E\n 9 14'N 91 37'W", true, 0xFFFF, Width - 90, 0xFF)
                 {
                     X = _textBox.X - 6,
                     Y = _textBox.Y + 28,
