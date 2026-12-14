@@ -1,9 +1,14 @@
 import struct
+import json
+import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
-from cliloc_catalog import audit, load_translations, parse_cliloc
+from cliloc_catalog import audit, load_translations, main, parse_cliloc
 
 
 def make_cliloc(path: Path, entries):
@@ -28,8 +33,6 @@ class ClilocCatalogTests(unittest.TestCase):
         self.assertEqual(audit(entries, translated), ([], [200], [300]))
 
     def test_source_backed_template_loads_translation_field_without_losing_ids(self):
-        import json
-
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "ko-KR.json"
             path.write_text(
@@ -37,6 +40,34 @@ class ClilocCatalogTests(unittest.TestCase):
                 encoding="utf-8",
             )
             self.assertEqual(load_translations(path), {100: "안녕"})
+
+    def test_cli_writes_exact_coverage_counts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp) / "Cliloc.enu"
+            translations = Path(temp) / "translations.json"
+            report = Path(temp) / "coverage.json"
+            make_cliloc(source, [(100, "Strength"), (200, "Hello")])
+            translations.write_text(
+                json.dumps({"100": "힘", "200": "Hello"}), encoding="utf-8"
+            )
+            output = StringIO()
+            with patch.object(
+                sys,
+                "argv",
+                ["cliloc_catalog", str(source), "--translations", str(translations), "--report-json", str(report)],
+            ), redirect_stdout(output):
+                self.assertEqual(main(), 1)
+            self.assertIn("Coverage: 1/2 translated", output.getvalue())
+            self.assertEqual(
+                json.loads(report.read_text(encoding="utf-8")),
+                {
+                    "source_entries": 2,
+                    "translated_entries": 1,
+                    "missing_or_untranslated_entries": 1,
+                    "placeholder_mismatches": 0,
+                    "unknown_translation_ids": 0,
+                },
+            )
 
 
 if __name__ == "__main__":

@@ -119,6 +119,7 @@ def main() -> int:
     parser.add_argument("source", type=Path, help="user-owned Cliloc.enu or Cliloc.kor file")
     parser.add_argument("--template", type=Path, help="write a blank ID-preserving translation catalog")
     parser.add_argument("--translations", type=Path, help="translation JSON to audit")
+    parser.add_argument("--report-json", type=Path, help="write machine-readable coverage counts")
     args = parser.parse_args()
 
     entries = parse_cliloc(args.source)
@@ -143,6 +144,19 @@ def main() -> int:
     if args.translations:
         translations = load_translations(args.translations)
         missing, placeholder_errors, extra = audit(entries, translations)
+        translated_count = len(entries) - len(missing)
+        report = {
+            "source_entries": len(entries),
+            "translated_entries": translated_count,
+            "missing_or_untranslated_entries": len(missing),
+            "placeholder_mismatches": len(placeholder_errors),
+            "unknown_translation_ids": len(extra),
+        }
+        print(
+            "Coverage: "
+            f"{translated_count}/{len(entries)} translated; "
+            f"{len(missing)} missing or unchanged"
+        )
         print(f"Missing or untranslated: {len(missing)}")
         print(f"Placeholder mismatches: {len(placeholder_errors)}")
         print(f"Unknown IDs: {len(extra)}")
@@ -152,7 +166,15 @@ def main() -> int:
             print("First unknown IDs: " + ", ".join(map(str, extra[:50])))
         if placeholder_errors:
             print("First placeholder errors: " + ", ".join(map(str, placeholder_errors[:50])))
+        if args.report_json:
+            args.report_json.write_text(
+                json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            print(f"Wrote coverage report: {args.report_json}")
         return 1 if missing or placeholder_errors or extra else 0
+    if args.report_json:
+        parser.error("--report-json requires --translations")
     return 0
 
 
