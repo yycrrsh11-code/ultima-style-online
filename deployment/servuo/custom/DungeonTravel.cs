@@ -372,7 +372,7 @@ namespace Server.Custom
             int count = _page == 0 ? DungeonTravel.TownCount : DungeonTravel.Destinations.Count;
             _offset = Math.Max(0, Math.Min(offset, Math.Max(0, (count - 1) / PageSize) * PageSize));
             AddPage(0);
-            AddBackground(0, 0, 360, 326, 5054);
+            AddBackground(0, 0, 360, 366, 5054);
             AddLabel(20, 12, 1153, "순간이동");
             AddButton(20, 42, 4005, 4007, 1000, GumpButtonType.Reply, 0);
             AddLabel(55, 42, _page == 0 ? 63 : 1153, "마을");
@@ -394,17 +394,17 @@ namespace Server.Custom
                     AddLabel(55, y, 1153, String.Format("{0} / {1}", KoreanDungeonName(d.Name), d.Difficulty));
                     AddLabel(55, y + 19, 1153, String.Format("{0:N0} 골드 / {1}", d.Cost, FacetName(d.Map)));
                 }
-                y += 31;
+                y += 38;
             }
             if (_offset > 0)
             {
-                AddButton(20, 291, 4014, 4016, 1002, GumpButtonType.Reply, 0);
-                AddLabel(55, 291, 1153, "이전");
+                AddButton(20, 331, 4014, 4016, 1002, GumpButtonType.Reply, 0);
+                AddLabel(55, 331, 1153, "이전");
             }
             if (_offset + PageSize < count)
             {
-                AddButton(234, 291, 4005, 4007, 1003, GumpButtonType.Reply, 0);
-                AddLabel(269, 291, 1153, "다음");
+                AddButton(234, 331, 4005, 4007, 1003, GumpButtonType.Reply, 0);
+                AddLabel(269, 331, 1153, "다음");
             }
         }
 
@@ -449,6 +449,7 @@ namespace Server.Custom
         private readonly int _cost, _x, _y, _z;
         private readonly Map _map;
         private readonly Map _sourceMap;
+        private readonly DateTime _expiresAt;
 
         public DungeonTravelConfirmGump(PlayerMobile player, int page, int offset, int index) : base(40, 45)
         {
@@ -457,6 +458,7 @@ namespace Server.Custom
             _offset = offset;
             _index = index;
             _sourceMap = player.Map;
+            _expiresAt = DateTime.UtcNow.AddSeconds(30);
             if (page == 0)
             {
                 _name = DungeonTravel.GetTownName(index);
@@ -494,8 +496,14 @@ namespace Server.Custom
                 _player.SendGump(new DungeonTravelGump(_player, _page, _offset));
                 return;
             }
-            if (info.ButtonID != 1 || _player.Map != _sourceMap)
+            if (info.ButtonID != 1)
                 return;
+            if (_player.Map != _sourceMap || DateTime.UtcNow > _expiresAt)
+            {
+                _player.SendMessage(38, "이동 확인 시간이 지났거나 지역이 바뀌었습니다. 다시 선택해 주세요.");
+                _player.SendGump(new DungeonTravelGump(_player, _page, _offset));
+                return;
+            }
             if (_page == 0)
             {
                 DungeonTravel.TryTravelTown(_player, _index);
@@ -552,6 +560,7 @@ namespace Server.Custom
                 return;
 
             IList<DungeonDestination> destinations = DungeonTravel.Destinations;
+            var proposed = new List<DungeonDestination>(destinations.Count);
             for (int i = 0; i < destinations.Count; ++i)
             {
                 string name = GetText(info, 100 + i, destinations[i].Name);
@@ -560,19 +569,22 @@ namespace Server.Custom
                 int z = GetInt(info, 500 + i, destinations[i].Z);
                 int map = GetInt(info, 600 + i, destinations[i].Map == Map.Trammel ? 1 : 0);
 
-                if (String.IsNullOrWhiteSpace(name) || map < 0 || map > 1)
+                Map targetMap = map == 1 ? Map.Trammel : Map.Felucca;
+                if (String.IsNullOrWhiteSpace(name) || map < 0 || map > 1 || x < 0 || y < 0
+                    || x >= targetMap.Width || y >= targetMap.Height || z < -128 || z > 127
+                    || !targetMap.CanFit(new Point3D(x, y, z), 16, true, false))
                 {
                     player.SendMessage(38, "잘못된 던전 설정이 있어 저장하지 않았습니다.");
                     player.SendGump(new DungeonTravelAdminGump(player));
                     return;
                 }
 
-                destinations[i].Name = name.Trim();
-                destinations[i].X = x;
-                destinations[i].Y = y;
-                destinations[i].Z = z;
-                destinations[i].Map = map == 1 ? Map.Trammel : Map.Felucca;
+                proposed.Add(new DungeonDestination(name.Trim(), destinations[i].Cost, x, y, z, targetMap, destinations[i].Difficulty));
             }
+
+            // Apply only after every destination has passed validation.
+            for (int i = 0; i < proposed.Count; i++)
+                destinations[i] = proposed[i];
 
             DungeonTravel.Save();
             player.SendMessage(68, "던전 이동 설정을 저장했습니다.");
