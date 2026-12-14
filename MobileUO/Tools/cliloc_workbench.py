@@ -1,0 +1,412 @@
+#!/usr/bin/env python3
+"""Extract, batch, resume, merge, and audit user-owned Cliloc translation work."""
+
+from __future__ import annotations
+
+import argparse
+from collections import Counter, defaultdict
+import json
+from pathlib import Path
+import re
+import sys
+
+from cliloc_catalog import load_translations, parse_cliloc
+from korean_localization_audit import duplicate_cliloc_ids
+
+HANGUL = re.compile(r"[\uac00-\ud7a3]")
+PLACEHOLDERS = re.compile(r"~[^~]+~|\{[^{}]*\}|%(?:\d+\$)?[-+#0-9.]*[A-Za-z]|%\d+")
+HTML_TAG = re.compile(r"</?[A-Za-z][^>]*>")
+WORD = re.compile(r"[A-Za-z]+")
+IDENTIFIER = re.compile(r"^(?:0x[0-9a-f]+|[A-Z][A-Z0-9_]{2,}|[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9_-]+)+)$")
+
+PRIORITY_RULES = (
+    ("P0", re.compile(r"\b(item|weapon|armor|armour|shield|helm|boots|gloves|ring|amulet|property|attribute|hit chance|damage|monster|creature|npc|town|city|dungeon|combat|attack|defend|system message|you have been|you are)\b", re.I)),
+    ("P1", re.compile(r"\b(tame|taming|pet|animal lore|veterinary|mastery|imbu|soul forge|runic|power scroll|artifact|artefact|slayer|bard|spell mastery|special ability)\b", re.I)),
+    ("P2", re.compile(r"\b(craft|carpent|blacksmith|tailor|alchemy|fishing|mining|lumber|quest|vendor|shop|trade|expansion|gump|menu|recipe|harvest)\b", re.I)),
+)
+CATEGORY_RULES = (
+    ("combat_system_alert", re.compile(r"\b(you have been|you are|cannot|failed|error|warning|attacked|attack|hit|damage|combat|poison|paraly|resist|heal|mana|stamina|death|killed|slain|flee)\b", re.I)),
+    ("item_equipment", re.compile(r"\b(item|weapon|armor|armour|shield|helm|boots|gloves|ring|amulet|sword|bow|staff|armor|damage|resist|chance|property|attribute)\b", re.I)),
+    ("monster_npc", re.compile(r"\b(monster|creature|dragon|orc|goblin|npc|vendor|guard|tamer|pet|animal|creature)\b", re.I)),
+    ("place_dungeon", re.compile(r"\b(town|city|village|dungeon|cavern|forest|island|Britannia|Felucca|Trammel)\b", re.I)),
+    ("combat_system", re.compile(r"\b(attack|hit|damage|combat|poison|paraly|resist|heal|mana|stamina|death|killed|slain|flee|weapon)\b", re.I)),
+    ("pet_mastery_imbuing", re.compile(r"\b(tame|taming|pet|veterinary|mastery|imbu|soul forge|runic|power scroll|artifact|artefact|bard|spellweaving)\b", re.I)),
+    ("craft_trade_quest", re.compile(r"\b(craft|carpent|blacksmith|tailor|alchemy|fishing|mining|lumber|quest|vendor|shop|trade|recipe|harvest)\b", re.I)),
+    ("gump_menu", re.compile(r"\b(menu|gump|button|click|select|cancel|close|confirm|option|choose|continue)\b", re.I)),
+    ("magic_skill", re.compile(r"\b(spell|magic|magery|skill|cast|casting|mana|meditation|focus)\b", re.I)),
+)
+
+
+def load_glossary(path: Path) -> dict[str, str]:
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
+def placeholder_list(text: str) -> list[str]:
+    return sorted(PLACEHOLDERS.findall(text))
+
+
+def content_class(source: str) -> tuple[str, str | None]:
+    stripped = HTML_TAG.sub("", source)
+    stripped = PLACEHOLDERS.sub("", stripped).strip()
+    if not stripped:
+        return "format_only", "no user-facing text outside placeholders/tags"
+    if not any(char.isalpha() for char in stripped):
+        return "numeric_symbol", "numbers and punctuation only"
+    if IDENTIFIER.fullmatch(stripped):
+        return "internal_identifier", None
+    for category, pattern in CATEGORY_RULES:
+        if pattern.search(source):
+            return category, None
+    return "other_user_text", None
+
+
+def priority(source: str, category: str) -> str:
+    for level, pattern in PRIORITY_RULES:
+        if pattern.search(source):
+            return level
+    return "P3"
+
+
+def effective_existing(source: str, number: int, korean: dict[int, str], overlay: dict[int, str], glossary: dict[str, str]) -> str:
+    if number in overlay and HANGUL.search(overlay[number]):
+        return overlay[number]
+    raw = korean.get(number, "")
+    if HANGUL.search(raw):
+        return raw
+    if source in glossary and HANGUL.search(glossary[source]):
+        return glossary[source]
+    return raw
+
+
+def build_inventory(english: dict[int, str], korean: dict[int, str], overlay: dict[int, str], glossary: dict[str, str]):
+    raw_records = []
+    for number, source in sorted(english.items()):
+        existing = effective_existing(source, number, korean, overlay, glossary)
+        category, exclusion = content_class(source)
+        hangul_translation = bool(HANGUL.search(existing))
+        untranslated = not hangul_translation
+        excluded = exclusion is not None
+        existing_format_errors = format_errors(source, existing) if hangul_translation else []
+        raw_records.append({
+            "cliloc_id": number,
+            "english": source,
+            "existing_korean": korean.get(number, ""),
+            "effective_translation": existing,
+            "needs_translation": untranslated and not excluded,
+            "needs_repair": bool(existing_format_errors),
+            "translation_excluded": excluded,
+            "exclusion_reason": exclusion if excluded else "",
+            "content_class": category,
+            "content_category": category,
+            "requires_manual_review": category == "internal_identifier",
+            "priority": priority(source, category),
+            "placeholders": placeholder_list(source),
+            "html_tags": HTML_TAG.findall(source),
+            "line_breaks": source.count("\n"),
+            "format_errors": existing_format_errors,
+            "usage_status": "unknown_without_reference_index_or_runtime_trace",
+            "duplicate_of_id": None,
+            "same_source_as_id": None,
+            "translation_reused_from_id": None,
+            "reusable_translation": "",
+            "is_duplicate_string": False,
+        })
+
+    first_by_source: dict[str, int] = {}
+    reusable_translation_by_source: dict[str, tuple[int, str]] = {}
+    pending_by_source: dict[str, int] = {}
+    for record in raw_records:
+        source = record["english"]
+        if source in first_by_source:
+            record["same_source_as_id"] = first_by_source[source]
+            record["is_duplicate_string"] = True
+            record["content_class"] = "duplicate_string"
+        else:
+            first_by_source[source] = record["cliloc_id"]
+
+        if not HANGUL.search(record["effective_translation"]) and source in reusable_translation_by_source:
+            translated_id, translation = reusable_translation_by_source[source]
+            record["translation_reused_from_id"] = translated_id
+            record["reusable_translation"] = translation
+        elif HANGUL.search(record["effective_translation"]) and not record["format_errors"]:
+            reusable_translation_by_source.setdefault(source, (record["cliloc_id"], record["effective_translation"]))
+
+        if record["needs_translation"] or record["needs_repair"]:
+            if source in pending_by_source:
+                record["duplicate_of_id"] = pending_by_source[source]
+            else:
+                pending_by_source[source] = record["cliloc_id"]
+    return raw_records
+
+
+def write_jsonl(path: Path, records: list[dict]) -> None:
+    with path.open("w", encoding="utf-8", newline="\n") as stream:
+        for record in records:
+            stream.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
+
+
+def inventory_report(records: list[dict], english: dict[int, str], korean: dict[int, str], duplicate_enu: list[int], duplicate_kor: list[int]) -> dict:
+    counts = Counter(record["content_class"] for record in records)
+    content_counts = Counter(record["content_category"] for record in records)
+    untranslated = sum(1 for record in records if not HANGUL.search(record["effective_translation"]))
+    excluded = sum(record["translation_excluded"] for record in records)
+    target_ids = len(records) - excluded
+    translated_target_ids = sum(not record["translation_excluded"] and bool(HANGUL.search(record["effective_translation"]))
+                                for record in records)
+    work_ids = sum(record["needs_translation"] and record["duplicate_of_id"] is None
+                   and record["translation_reused_from_id"] is None for record in records)
+    reusable_ids = sum(record["translation_reused_from_id"] is not None for record in records)
+    repair_work_ids = sum(record["needs_repair"] and record["duplicate_of_id"] is None for record in records)
+    all_unique_targets = {record["english"] for record in records if not record["translation_excluded"]}
+    completed_unique_targets = {record["english"] for record in records
+                                if not record["translation_excluded"] and HANGUL.search(record["effective_translation"])}
+    return {
+        "english_entries": len(english),
+        "korean_source_entries": len(korean),
+        "korean_source_hangul_entries": sum(bool(HANGUL.search(value)) for value in korean.values()),
+        "english_state_entries": untranslated,
+        "translation_excluded_entries": excluded,
+        "existing_effective_hangul_translation_entries": len(english) - untranslated,
+        "actual_translation_target_entries": target_ids,
+        "actual_target_untranslated_entries": sum(record["needs_translation"] for record in records),
+        "translation_excluded_entries": excluded,
+        "completed_unique_translation_strings": len(completed_unique_targets),
+        "unique_translation_strings": len(all_unique_targets),
+        "unique_translation_work_items": work_ids,
+        "reusable_duplicate_translation_ids": reusable_ids,
+        "format_repair_work_items": repair_work_ids,
+        "format_errors_in_korean_source": sum(len(record["format_errors"]) for record in records),
+        "placeholder_errors_in_korean_source": sum("placeholder mismatch" in record["format_errors"] for record in records),
+        "html_tag_errors_in_korean_source": sum("HTML tag mismatch" in record["format_errors"] for record in records),
+        "line_break_errors_in_korean_source": sum("line break mismatch" in record["format_errors"] for record in records),
+        "usage_not_proven_count": len(records),
+        "translation_progress_percent": round(100 * len(completed_unique_targets) / len(all_unique_targets), 2)
+        if all_unique_targets else 100.0,
+        "counts_by_class": dict(sorted(counts.items())),
+        "counts_by_content_category": dict(sorted(content_counts.items())),
+        "duplicate_english_ids": len(duplicate_enu),
+        "duplicate_korean_ids": len(duplicate_kor),
+        "duplicate_string_id_count": sum(record["is_duplicate_string"] for record in records),
+        "last_completed_id": None,
+        "next_work_range": None,
+    }
+
+
+def command_extract(args) -> int:
+    english = parse_cliloc(args.cliloc_enu)
+    korean = parse_cliloc(args.cliloc_kor)
+    overlay = load_translations(args.overlay) if args.overlay.is_file() else {}
+    glossary = load_glossary(args.glossary)
+    records = build_inventory(english, korean, overlay, glossary)
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    write_jsonl(args.output_dir / "inventory.jsonl", records)
+    progress_path = args.output_dir / "progress.json"
+    previous_progress = json.loads(progress_path.read_text(encoding="utf-8")) if progress_path.is_file() else {}
+
+    eligible = [record for record in records
+                if record["translation_reused_from_id"] is not None
+                or (record["duplicate_of_id"] is None and (record["needs_repair"] or record["needs_translation"]))]
+    batch_size = args.batch_size
+    existing_numbers = [int(match.group(1)) for path in args.output_dir.glob("batch_*.jsonl")
+                        if (match := re.match(r"batch_(\d+)\.jsonl$", path.name))]
+    next_number = max(existing_numbers, default=0) + 1
+    if existing_numbers:
+        existing_ids = set()
+        for path in args.output_dir.glob("batch_*.jsonl"):
+            for line in path.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    existing_ids.add(json.loads(line)["cliloc_id"])
+        eligible = [record for record in eligible if record["cliloc_id"] not in existing_ids]
+
+    for offset in range(0, len(eligible), batch_size):
+        number = next_number + offset // batch_size
+        batch = eligible[offset:offset + batch_size]
+        for record in batch:
+            record["translation"] = record["reusable_translation"]
+            record["reused_translation"] = bool(record["reusable_translation"])
+        write_jsonl(args.output_dir / f"batch_{number:04d}.jsonl", batch)
+
+    report = inventory_report(records, english, korean,
+                              duplicate_cliloc_ids(args.cliloc_enu), duplicate_cliloc_ids(args.cliloc_kor))
+    inventory_by_id = {record["cliloc_id"]: record for record in records}
+    queued_pending_ids = []
+    ready_to_merge = 0
+    for queued in load_batches(args.output_dir):
+        number = queued["cliloc_id"]
+        row = inventory_by_id.get(number)
+        translation = str(queued.get("translation", "")).strip()
+        if translation and overlay.get(number) != translation:
+            ready_to_merge += 1
+        elif not translation and row and (row["needs_translation"] or row["needs_repair"]):
+            queued_pending_ids.append(number)
+    report["new_batch_records"] = len(eligible)
+    report["queued_untranslated_records"] = len(queued_pending_ids)
+    report["completed_batch_records_pending_merge"] = ready_to_merge
+    report["batch_size"] = batch_size
+    report["output_dir"] = str(args.output_dir)
+    report["last_completed_id"] = previous_progress.get("last_completed_id")
+    report["next_work_range"] = [min(queued_pending_ids), max(queued_pending_ids)] if queued_pending_ids else None
+    (args.output_dir / "progress.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0
+
+
+def load_batches(batch_dir: Path):
+    for path in sorted(batch_dir.glob("batch_*.jsonl")):
+        for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if line.strip():
+                record = json.loads(line)
+                record["_batch_file"] = path.name
+                record["_line_number"] = line_number
+                yield record
+
+
+def validate_translation(source: str, translation: str) -> list[str]:
+    errors = []
+    if not translation.strip():
+        errors.append("empty translation")
+    elif not HANGUL.search(translation):
+        errors.append("translation contains no Hangul")
+    errors.extend(format_errors(source, translation))
+    return errors
+
+
+def format_errors(source: str, translation: str) -> list[str]:
+    errors = []
+    if Counter(placeholder_list(source)) != Counter(placeholder_list(translation)):
+        errors.append("placeholder mismatch")
+    if Counter(HTML_TAG.findall(source)) != Counter(HTML_TAG.findall(translation)):
+        errors.append("HTML tag mismatch")
+    if source.count("\n") != translation.count("\n"):
+        errors.append("line break mismatch")
+    return errors
+
+
+def command_merge(args) -> int:
+    english = parse_cliloc(args.cliloc_enu)
+    all_records = list(load_batches(args.batch_dir))
+    batch_counts = Counter(record["cliloc_id"] for record in all_records)
+    duplicate_batch_ids = {number for number, count in batch_counts.items() if count > 1}
+    records_by_id = {record["cliloc_id"]: record for record in all_records if record["cliloc_id"] not in duplicate_batch_ids}
+    source_to_ids: dict[str, list[int]] = defaultdict(list)
+    for number, source in english.items():
+        source_to_ids[source].append(number)
+
+    translations = load_translations(args.overlay) if args.overlay.is_file() else {}
+    accepted = {}
+    rejected = [{"id": number, "reason": "duplicate ID appears in more than one batch record"}
+                for number in sorted(duplicate_batch_ids)]
+    for number, record in records_by_id.items():
+        translation = str(record.get("translation", "")).strip()
+        if not translation:
+            continue
+        if number not in english or english[number] != record.get("english"):
+            rejected.append({"id": number, "reason": "source ID/text no longer matches the English Cliloc"})
+            continue
+        errors = validate_translation(english[number], translation)
+        if errors:
+            rejected.append({"id": number, "reason": "; ".join(errors)})
+            continue
+        accepted[number] = translation
+
+    for number, translation in list(accepted.items()):
+        source = english[number]
+        for duplicate_id in source_to_ids[source]:
+            accepted.setdefault(duplicate_id, translation)
+    translations.update(accepted)
+    args.overlay.parent.mkdir(parents=True, exist_ok=True)
+    args.overlay.write_text(json.dumps({str(key): translations[key] for key in sorted(translations)},
+                                       ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    korean = parse_cliloc(args.cliloc_kor)
+    inventory = build_inventory(english, korean, translations, load_glossary(args.glossary))
+    report = inventory_report(inventory, english, korean,
+                              duplicate_cliloc_ids(args.cliloc_enu), duplicate_cliloc_ids(args.cliloc_kor))
+    progress = {
+        **report,
+        "new_translation_ids_accepted": len(accepted),
+        "translated_batch_records": len([record for record in records_by_id.values() if record.get("translation", "").strip()]),
+        "rejected_count": len(rejected),
+        "duplicate_batch_id_count": len(duplicate_batch_ids),
+        "rejected": rejected[:200],
+        "last_completed_id": max(accepted, default=None),
+        "remaining_unfilled_batch_records": sum(not record.get("translation", "").strip() for record in records_by_id.values()),
+    }
+    args.progress.write_text(json.dumps(progress, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(progress, ensure_ascii=False, indent=2))
+    return 1 if rejected else 0
+
+
+def command_audit(args) -> int:
+    english = parse_cliloc(args.cliloc_enu)
+    korean = parse_cliloc(args.cliloc_kor)
+    overlay = load_translations(args.overlay) if args.overlay.is_file() else {}
+    glossary = load_glossary(args.glossary)
+    records = build_inventory(english, korean, overlay, glossary)
+    report = inventory_report(records, english, korean,
+                              duplicate_cliloc_ids(args.cliloc_enu), duplicate_cliloc_ids(args.cliloc_kor))
+    overlay_mismatches = []
+    source_mismatches = []
+    effective_ids = 0
+    for number, source in english.items():
+        translation = effective_existing(source, number, korean, overlay, glossary)
+        if HANGUL.search(translation):
+            effective_ids += 1
+        if number in overlay and validate_translation(source, overlay[number]):
+            overlay_mismatches.append(number)
+        raw_korean = korean.get(number, "")
+        if HANGUL.search(raw_korean) and format_errors(source, raw_korean):
+            source_mismatches.append(number)
+    report.update({
+        "effective_translated_ids": effective_ids,
+        "effective_translation_rate_percent": round(100 * effective_ids / len(english), 2) if english else 0,
+        "actual_target_missing": sum(record["needs_translation"] for record in records),
+        "overlay_placeholder_or_markup_errors": len(overlay_mismatches),
+        "overlay_error_id_sample": overlay_mismatches[:100],
+        "korean_source_placeholder_or_markup_error_ids": len(source_mismatches),
+        "korean_source_error_id_sample": source_mismatches[:100],
+    })
+    args.report_json.parent.mkdir(parents=True, exist_ok=True)
+    args.report_json.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 1 if (report["actual_target_missing"] or overlay_mismatches or source_mismatches
+                 or report["duplicate_english_ids"] or report["duplicate_korean_ids"]) else 0
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--cliloc-enu", type=Path, required=True)
+    common.add_argument("--cliloc-kor", type=Path, required=True)
+    common.add_argument("--overlay", type=Path, default=Path(__file__).resolve().parents[1] / "Assets/Resources/Localization/ko-KR/cliloc-overrides.json")
+    common.add_argument("--glossary", type=Path, default=Path(__file__).resolve().parents[1] / "Assets/Resources/Localization/ko-KR/glossary.json")
+
+    extract = sub.add_parser("extract", parents=[common], help="create resumable batches and inventory")
+    extract.add_argument("--output-dir", type=Path, required=True)
+    extract.add_argument("--batch-size", type=int, choices=range(500, 1001), metavar="500..1000", default=500)
+    extract.set_defaults(run=command_extract)
+
+    merge = sub.add_parser("merge", parents=[common], help="validate completed batch translations and merge ID overlay")
+    merge.add_argument("--batch-dir", type=Path, required=True)
+    merge.add_argument("--progress", type=Path, required=True)
+    merge.set_defaults(run=command_merge)
+
+    audit = sub.add_parser("audit", parents=[common], help="report counts and strict overlay validation")
+    audit.add_argument("--report-json", type=Path, required=True)
+    audit.set_defaults(run=command_audit)
+    return parser
+
+
+def main() -> int:
+    args = build_parser().parse_args()
+    if args.command == "extract" and not 500 <= args.batch_size <= 1000:
+        raise ValueError("batch size must be between 500 and 1000")
+    return args.run(args)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        print(f"cliloc_workbench: {exc}", file=sys.stderr)
+        sys.exit(2)

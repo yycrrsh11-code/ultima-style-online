@@ -1,0 +1,175 @@
+import json
+from pathlib import Path
+import struct
+import tempfile
+import unittest
+from types import SimpleNamespace
+
+from cliloc_workbench import (
+    build_inventory,
+    command_extract,
+    command_merge,
+    inventory_report,
+    validate_translation,
+)
+from korean_localization_audit import duplicate_cliloc_ids
+from cliloc_catalog import parse_cliloc
+
+
+class ClilocWorkbenchTests(unittest.TestCase):
+    @staticmethod
+    def write_cliloc(path, rows):
+        data = bytearray(struct.pack("<IH", 0, 0))
+        for number, value in rows:
+            encoded = value.encode("utf-8")
+            data += struct.pack("<IBH", number, 0, len(encoded)) + encoded
+        path.write_bytes(data)
+
+    def test_inventory_categorizes_exclusions_placeholders_and_duplicates(self):
+        english = {1: "You hit the monster.", 2: "You hit the monster.",
+                   3: "123!", 4: "Name: ~1_NAME~", 5: "Animal Taming"}
+        korean = {5: "동물 조련"}
+        rows = build_inventory(english, korean, {}, {"Animal Taming": "동물 조련"})
+        self.assertTrue(rows[0]["needs_translation"])
+        self.assertEqual(rows[1]["duplicate_of_id"], 1)
+        self.assertTrue(rows[2]["translation_excluded"])
+        self.assertEqual(rows[2]["exclusion_reason"], "numbers and punctuation only")
+        self.assertEqual(rows[3]["placeholders"], ["~1_NAME~"])
+        self.assertFalse(rows[4]["needs_translation"])
+        report = inventory_report(rows, english, korean, [], [])
+        self.assertEqual(report["actual_translation_target_entries"], 4)
+        self.assertEqual(report["translation_excluded_entries"], 1)
+        self.assertEqual(report["unique_translation_work_items"], 2)
+
+    def test_translation_validation_preserves_variables_markup_and_newlines(self):
+        source = "<basefont color=#fff>Name: ~1_NAME~\n%2d"
+        valid = "<basefont color=#fff>이름: ~1_NAME~\n%2d"
+        invalid = "<basefont color=#fff>이름: ~2_NAME~\n%2d"
+        self.assertEqual(validate_translation(source, valid), [])
+        self.assertIn("placeholder mismatch", validate_translation(source, invalid))
+        self.assertIn("HTML tag mismatch", validate_translation(source, "이름: ~1_NAME~\n%2d"))
+
+    def test_inventory_separates_format_repairs_from_missing_translations(self):
+        rows = build_inventory({30: "Value: ~1_VAL~", 31: "Fresh item"},
+                               {30: "값"}, {}, {})
+        self.assertFalse(rows[0]["needs_translation"])
+        self.assertTrue(rows[0]["needs_repair"])
+        self.assertTrue(rows[1]["needs_translation"])
+        self.assertFalse(rows[1]["needs_repair"])
+
+    def test_extract_writes_id_preserving_batches_and_inventory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            enu = root / "Cliloc.enu"
+            kor = root / "Cliloc.kor"
+            output = root / "work"
+            self.write_cliloc(enu, [(10, "Attack the monster."), (11, "Animal Taming"), (12, "Door"), (13, "Door")])
+            self.write_cliloc(kor, [(11, "동물 조련")])
+            args = SimpleNamespace(cliloc_enu=enu, cliloc_kor=kor, overlay=root / "none.json",
+                                   glossary=root / "glossary.json", output_dir=output, batch_size=500)
+            args.glossary.write_text('{"Animal Taming":"동물 조련"}', encoding="utf-8")
+            self.assertEqual(command_extract(args), 0)
+            batch = json.loads((output / "batch_0001.jsonl").read_text(encoding="utf-8").splitlines()[0])
+            self.assertEqual(batch["cliloc_id"], 10)
+            self.assertIn("existing_korean", batch)
+            inventory = (output / "inventory.jsonl").read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(inventory), 4)
+            self.assertTrue((output / "progress.json").is_file())
+
+    def test_extract_resumes_without_overwriting_partial_translation_or_checkpoint(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            enu, kor = root / "Cliloc.enu", root / "Cliloc.kor"
+            output = root / "work"
+            self.write_cliloc(enu, [(50, "First item"), (51, "Second item")])
+            self.write_cliloc(kor, [])
+            glossary = root / "glossary.json"
+            glossary.write_text("{}", encoding="utf-8")
+            args = SimpleNamespace(cliloc_enu=enu, cliloc_kor=kor, overlay=root / "overlay.json",
+                                   glossary=glossary, output_dir=output, batch_size=500)
+            command_extract(args)
+            batch_path = output / "batch_0001.jsonl"
+            rows = [json.loads(line) for line in batch_path.read_text(encoding="utf-8").splitlines()]
+            rows[0]["translation"] = "첫 번째 아이템"
+            batch_path.write_text("\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n", encoding="utf-8")
+            progress = json.loads((output / "progress.json").read_text(encoding="utf-8"))
+            progress["last_completed_id"] = 49
+            (output / "progress.json").write_text(json.dumps(progress), encoding="utf-8")
+            command_extract(args)
+            resumed = [json.loads(line) for line in batch_path.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(resumed[0]["translation"], "첫 번째 아이템")
+            status = json.loads((output / "progress.json").read_text(encoding="utf-8"))
+            self.assertEqual(status["last_completed_id"], 49)
+            self.assertEqual(status["next_work_range"], [51, 51])
+            self.assertEqual(status["completed_batch_records_pending_merge"], 1)
+            self.assertEqual(len(list(output.glob("batch_*.jsonl"))), 1)
+
+    def test_existing_korean_duplicate_is_prefilled_for_overlay_reuse(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            enu, kor = root / "Cliloc.enu", root / "Cliloc.kor"
+            self.write_cliloc(enu, [(60, "Animal Taming"), (61, "Animal Taming")])
+            self.write_cliloc(kor, [(60, "동물 조련")])
+            glossary = root / "glossary.json"
+            glossary.write_text("{}", encoding="utf-8")
+            batches = root / "work"
+            args = SimpleNamespace(cliloc_enu=enu, cliloc_kor=kor, overlay=root / "overlay.json",
+                                   glossary=glossary, output_dir=batches, batch_size=500)
+            command_extract(args)
+            row = json.loads((batches / "batch_0001.jsonl").read_text(encoding="utf-8").strip())
+            self.assertEqual(row["cliloc_id"], 61)
+            self.assertTrue(row["reused_translation"])
+            self.assertEqual(row["translation"], "동물 조련")
+            merge = SimpleNamespace(cliloc_enu=enu, cliloc_kor=kor, batch_dir=batches,
+                                    overlay=args.overlay, glossary=glossary, progress=root / "merge-progress.json")
+            self.assertEqual(command_merge(merge), 0)
+            self.assertEqual(json.loads(args.overlay.read_text(encoding="utf-8")),
+                             {"60": "동물 조련", "61": "동물 조련"})
+
+    def test_merge_rejects_bad_translation_and_reuses_exact_duplicate_source(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            enu = root / "Cliloc.enu"
+            kor = root / "Cliloc.kor"
+            self.write_cliloc(enu, [(20, "Name: ~1_NAME~"), (21, "Name: ~1_NAME~"), (22, "Value: ~1_VAL~")])
+            self.write_cliloc(kor, [])
+            batches = root / "batches"
+            batches.mkdir()
+            rows = [
+                {"cliloc_id": 20, "english": "Name: ~1_NAME~", "translation": "이름: ~1_NAME~"},
+                {"cliloc_id": 22, "english": "Value: ~1_VAL~", "translation": "값: ~2_VAL~"},
+            ]
+            (batches / "batch_0001.jsonl").write_text("\n".join(json.dumps(row, ensure_ascii=False) for row in rows), encoding="utf-8")
+            overlay = root / "overlay.json"
+            glossary = root / "glossary.json"
+            glossary.write_text("{}", encoding="utf-8")
+            args = SimpleNamespace(cliloc_enu=enu, cliloc_kor=kor, batch_dir=batches, overlay=overlay,
+                                   glossary=glossary, progress=root / "progress.json")
+            self.assertEqual(command_merge(args), 1)
+            merged = json.loads(overlay.read_text(encoding="utf-8"))
+            self.assertEqual(merged, {"20": "이름: ~1_NAME~", "21": "이름: ~1_NAME~"})
+            progress = json.loads(args.progress.read_text(encoding="utf-8"))
+            self.assertEqual(progress["rejected_count"], 1)
+            self.assertEqual(progress["last_completed_id"], 21)
+
+    def test_merge_rejects_duplicate_batch_ids(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            enu, kor = root / "Cliloc.enu", root / "Cliloc.kor"
+            self.write_cliloc(enu, [(40, "Name")])
+            self.write_cliloc(kor, [])
+            batches = root / "batches"
+            batches.mkdir()
+            row = {"cliloc_id": 40, "english": "Name", "translation": "이름"}
+            serialized = json.dumps(row, ensure_ascii=False)
+            (batches / "batch_0001.jsonl").write_text(serialized + "\n" + serialized, encoding="utf-8")
+            overlay, glossary = root / "overlay.json", root / "glossary.json"
+            glossary.write_text("{}", encoding="utf-8")
+            args = SimpleNamespace(cliloc_enu=enu, cliloc_kor=kor, batch_dir=batches,
+                                   overlay=overlay, glossary=glossary, progress=root / "progress.json")
+            self.assertEqual(command_merge(args), 1)
+            self.assertEqual(json.loads(args.progress.read_text(encoding="utf-8"))["duplicate_batch_id_count"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

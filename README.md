@@ -76,6 +76,49 @@ format validation, retries, and local SHA256 sidecars. Existing game files are
 preserved. The file server could not be reached from the build workspace, so
 its live listing and payload availability still need VPS/device confirmation.
 
+### Resumable Cliloc translation work
+
+The VPS-only workbench reads the two original Cliloc files in place and writes
+an inventory plus 500–1,000-record JSONL batches outside the repository. It never
+copies the original MUL/Cliloc files into Git:
+
+```sh
+python3 MobileUO/Tools/cliloc_workbench.py extract \
+  --cliloc-enu /srv/uo-client/Cliloc.enu \
+  --cliloc-kor /srv/uo-client/Cliloc.kor \
+  --output-dir /tmp/uo-cliloc-work --batch-size 500
+```
+
+Each batch includes ID, source text, existing Korean text, placeholders, HTML
+tags, category, priority, translation/review flags, and a blank `translation`
+field. Fill that field with reviewed Korean, then validate and merge:
+
+```sh
+python3 MobileUO/Tools/cliloc_workbench.py merge \
+  --cliloc-enu /srv/uo-client/Cliloc.enu \
+  --cliloc-kor /srv/uo-client/Cliloc.kor \
+  --batch-dir /tmp/uo-cliloc-work \
+  --overlay MobileUO/Assets/Resources/Localization/ko-KR/cliloc-overrides.json \
+  --progress /tmp/uo-cliloc-work/progress.json
+```
+
+The merger checks source IDs/text, Hangul, variable multiplicity, HTML tags,
+and line breaks, reuses translations for exact duplicate English strings, and
+writes only ID-to-translation entries to the overlay. Re-running `extract`
+preserves existing batches and adds only new IDs. Pure numeric/symbol and
+format-only rows are excluded with explicit reasons. Identifier-shaped rows
+remain in the translation queue for review. Text-only analysis cannot establish
+whether a string is used at runtime; inventory marks that usage status unknown
+instead of silently excluding it. Audit all current counts with:
+
+```sh
+python3 MobileUO/Tools/cliloc_workbench.py audit \
+  --cliloc-enu /srv/uo-client/Cliloc.enu \
+  --cliloc-kor /srv/uo-client/Cliloc.kor \
+  --overlay MobileUO/Assets/Resources/Localization/ko-KR/cliloc-overrides.json \
+  --report-json /tmp/uo-cliloc-work/audit.json
+```
+
 Android IME composition and UTF-8 Unicode chat send/receive paths are present in
 the client source, but have not been verified on a physical Android device in
 this workspace.

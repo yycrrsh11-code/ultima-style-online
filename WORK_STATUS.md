@@ -21,7 +21,7 @@
 ## 현재 서버 소스 검증
 
 - `python3 -m unittest discover -s deployment/servuo/tests -v`: 6개 통과 (DungeonTravel 3, PlayerCaps 3).
-- `python3 -m unittest discover -s MobileUO/Tools -v`: 최신 실행 26개 통과 (기존 자동 검사 19개 포함, 번역 감사 및 누락 파일 다운로드 경로 검사 추가).
+- `python3 -m unittest discover -s MobileUO/Tools -v`: 최신 실행 34개 통과 (기존 26개 포함, Cliloc 분할 추출·재개·중복 재사용·병합·형식 검증 8개 추가).
 - `python3 MobileUO/Tools/korean_localization_audit.py --cliloc-enu /srv/uo-client/Cliloc.enu --cliloc-kor /srv/uo-client/Cliloc.kor --unicode-font-dir /srv/uo-client`: UI 651/660(98.64%), 스킬·주문 이름 240/240, 9개 UI 원문 유지, 누락 키/자리표시자 오류 0, 감사 대상 문자열의 번들 한글 글꼴 누락 0. 작업 환경에서는 파일 서버 연결이 실패해 실제 Cliloc 수량·번역률과 원본 글꼴 결과 미산출.
 - `git diff --check`: 서버 작업 트리 통과.
 - 서버 커밋 `df9f17d` (`Set player caps and migrate existing characters`)가 원격 `servuo-production`에 반영됨.
@@ -35,3 +35,12 @@
 2. 기존 한글화 도구에 영어 원본 기반 Cliloc 미번역 검사/번역 리소스 범위를 넓힌다.
 3. Unity 클라이언트 코드에서 실제 모바일 이슈와 입력/Gump 흐름을 추적하고 가능한 자동 검사 추가.
 4. 자동 기능과 업데이트 시스템은 서버 규칙 및 Android 보안 정책을 만족하는 실제 연결 구현만 완료로 표시한다.
+
+## 2단계 전체 한글화 최종 보완 진행 기록 (2026-12-14)
+
+- 사용자 제공 VPS 검사 집계: 원본 ID 124,490, 한국어 표시 68,409, 영문 상태 56,081, KOR 파일 ID 누락 55,414, 보고된 한글화율 54.95%, 서식 변수 오류 132, 폰트 미지원 문자 4, 원본 Unicode 폰트 13개. 원본 파일 자체는 작업공간에 없어 이 집계는 재검산하지 못했다.
+- 실제 원본 접근: `curl --noproxy '*' http://210.204.157.145:8080/` 연결 실패. 영문/KOR 개별 파일 및 글리프 값을 확인하지 못함.
+- 이번 처리: `MobileUO/Tools/cliloc_workbench.py`에 ID별 전체 인벤토리, 500~1,000개 JSONL 작업 배치, 기존 번역/용어집 재사용, 정확한 원문 중복 감지, 이어하기, 변수·HTML·줄바꿈 검증, ID 오버레이 병합, 진행률/잔여 현황 보고를 추가했다. 원본은 저장소에 복사하지 않는다.
+- 분류는 숫자·기호 전용 및 태그/변수 전용 형식 문자열만 자동 제외한다. 식별자 모양 문자열은 사람이 검토하도록 남기며, 런타임 참조 인덱스 없이 미사용 콘텐츠로 단정하지 않는다.
+- 처리 위치: **실제 Cliloc ID 번역 0개**, 마지막 완료 ID 없음. 원본이 없어 56,081개 영문 상태 문자열을 실제 분류·번역하지 못했고, 제외 수, 실제 번역 대상 수, 132개 오류 ID 및 4개 Unicode 값은 미확정이다. 이는 번역 완료율 100%가 아니다.
+- 다음 작업: VPS에서 README의 `cliloc_workbench.py extract` 명령을 실행하고 `batch_0001.jsonl`을 번역 가능하도록 공유하거나 번역된 배치의 `translation` 값을 채운 후 `merge`를 실행한다. 정적 분류만으로 전체 번역 목표는 달성할 수 없다.
