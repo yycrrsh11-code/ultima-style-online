@@ -20,3 +20,5 @@
 - No ServUO C# compiler/runtime, Unity Editor, Android SDK, APK signing key, or production VPS session is available in this environment. Server and Unity C# compilation, test-server runtime, Android installation, server backup, and production deployment were not performed.
 - No operating-server data, account, character, or world files were accessed or changed. Do not treat these source patches as live until the normal backup, staging compile, health check, and approved deployment succeed.
 - APK update code is integrated on `unity-client`, but code 76 has not been compared with the installed APK versionCode. No signed APK or update release asset was produced.
+
+- GitHub merge checkpoint: `6234f96b21e40bd0ceec89891f11a8036c7777f9` has current `servuo-production` as first parent and reviewed `travel-integration`, `content-economy-audit`, and `korean-server-localization` branch heads as additional parents. Tree content keeps the V2 server source and validated patch runner.
