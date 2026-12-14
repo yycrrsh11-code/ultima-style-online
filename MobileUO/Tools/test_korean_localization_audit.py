@@ -5,7 +5,12 @@ from pathlib import Path
 import json
 import re
 
-from korean_localization_audit import font_coverage, resource_coverage, duplicate_cliloc_ids
+from korean_localization_audit import (
+    duplicate_cliloc_ids,
+    font_coverage,
+    game_name_coverage,
+    resource_coverage,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,6 +42,12 @@ class KoreanLocalizationAuditTests(unittest.TestCase):
                       "Swordsmanship", "Tactics", "Anatomy", "Parrying", "Resisting Spells",
                       "Blacksmithy", "Mining", "Lumberjacking", "Fishing"):
             self.assertEqual(names[skill], glossary[skill])
+
+    def test_bundled_skills_and_spell_names_are_all_covered(self):
+        coverage = game_name_coverage()
+        self.assertEqual(coverage["source_entries"], 240)
+        self.assertEqual(coverage["translated_entries"], 240)
+        self.assertEqual(coverage["missing_entries"], 0)
 
     def test_duplicate_cliloc_ids_are_reported(self):
         with tempfile.TemporaryDirectory() as temp:

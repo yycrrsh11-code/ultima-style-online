@@ -54,12 +54,13 @@ python3 MobileUO/Tools/korean_localization_audit.py
 python3 MobileUO/Tools/korean_localization_audit.py --cliloc-source /path/to/your/Cliloc.enu
 ```
 
-The audit checks resource coverage, placeholders, duplicate and missing Cliloc
-IDs, exact glossary matches, and characters missing from the bundled renderer
-font. The current checked UI catalogs contain 660 keys: 651 translated, 9
-intentionally unchanged, and none missing. No Cliloc source data is bundled, so
-whole-Cliloc coverage remains unmeasured until a locally owned source file is
-provided to the audit. The parser and audit tests run with
+The audit checks resource coverage, skill and spell labels, placeholders,
+duplicate and missing Cliloc IDs, exact glossary matches, and characters
+missing from the bundled renderer font. The current checked UI catalogs contain
+660 keys: 651 translated, 9 intentionally unchanged, and none missing. All 58
+skill names and 182 spell names are translated. No Cliloc source data is
+bundled, so whole-Cliloc coverage remains unmeasured until a locally owned
+source file is provided to the audit. The parser and audit tests run with
 `python3 -m unittest discover -s MobileUO/Tools`.
 
 Android IME composition and UTF-8 Unicode chat send/receive paths are present in

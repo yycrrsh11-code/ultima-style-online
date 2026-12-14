@@ -15,6 +15,8 @@ RESOURCE_ROOT = ROOT / "ClassicUO.Resources"
 CATALOG_ROOT = RESOURCE_ROOT / "Localization" / "ko-KR"
 RESOURCE_NAMES = ("ResGeneral", "ResGumps", "ResErrorMessages")
 PLACEHOLDER = re.compile(r"\{[^{}]*\}|%\d+|~[^~]+~")
+NAME_ENTRY = re.compile(r'\["([^"]+)"\]\s*=\s*"([^"]+)"')
+SPELL_SOURCE = re.compile(r'new SpellDefinition\s*\(\s*"([^"]+)"')
 
 
 def load_pairs(pairs, duplicates):
@@ -82,6 +84,37 @@ def font_coverage(strings, path):
             "unsupported_characters": "".join(sorted(set(unsupported)))}
 
 
+def game_name_coverage():
+    names_path = ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Assets/KoreanGameNames.cs"
+    names_source = names_path.read_text(encoding="utf-8-sig")
+    skill_block = names_source.split("private static readonly Dictionary<string, string> Skills =", 1)[1].split("};", 1)[0]
+    spell_block = names_source.split("private static readonly Dictionary<string, string> Spells =", 1)[1].split("};", 1)[0]
+    skills = dict(NAME_ENTRY.findall(skill_block))
+    spells = dict(NAME_ENTRY.findall(spell_block))
+
+    skill_xml = ROOT / "Assets/Resources/Assistant/skills.xml"
+    skill_sources = sorted({node.attrib["name"] for node in ET.parse(skill_xml).findall(".//skill")})
+    spell_root = ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client/Game/Data"
+    spell_sources = sorted({name for path in spell_root.glob("Spells*.cs")
+                            for name in SPELL_SOURCE.findall(path.read_text(encoding="utf-8-sig"))})
+    missing_skills = sorted(name for name in skill_sources if name not in skills)
+    missing_spells = sorted(name for name in spell_sources if name not in spells)
+    translated = len(skill_sources) - len(missing_skills) + len(spell_sources) - len(missing_spells)
+    total = len(skill_sources) + len(spell_sources)
+    return {
+        "skill_source_entries": len(skill_sources),
+        "skill_translated_entries": len(skill_sources) - len(missing_skills),
+        "missing_skills": missing_skills,
+        "spell_source_entries": len(spell_sources),
+        "spell_translated_entries": len(spell_sources) - len(missing_spells),
+        "missing_spells": missing_spells,
+        "source_entries": total,
+        "translated_entries": translated,
+        "missing_entries": len(missing_skills) + len(missing_spells),
+        "translation_rate_percent": round(translated * 100 / total, 2) if total else 0,
+    }
+
+
 def duplicate_cliloc_ids(path):
     data = path.read_bytes()
     if len(data) > 4 and data[3] == 0x8E:
@@ -115,6 +148,7 @@ def main():
     args = parser.parse_args()
 
     report, text = resource_coverage()
+    report["game_names"] = game_name_coverage()
     glossary_catalog = json.loads(
         (ROOT / "Assets/Resources/Localization/ko-KR/glossary.json").read_text(encoding="utf-8")
     )
@@ -158,6 +192,8 @@ def main():
     print("UI resources: {translated_entries}/{source_entries} translated ({translation_rate_percent}%); "
           "{unchanged_entries} intentionally unchanged, {missing_entries} missing, "
           "{placeholder_mismatches} placeholder errors".format(**ui))
+    print("Skill and spell names: {translated_entries}/{source_entries} translated ({translation_rate_percent}%); "
+          "{missing_entries} missing".format(**report["game_names"]))
     print("ClassicUO Korean font: {font_glyph_count} glyphs; "
           "{unsupported_character_count} unsupported characters in audited translations".format(**report["font"]))
     if report["font"]["unsupported_characters"]:
@@ -165,7 +201,8 @@ def main():
     if args.report_json:
         args.report_json.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     errors = (ui["missing_entries"] or ui["extra_entries"] or ui["placeholder_mismatches"]
-              or ui["duplicate_keys"] or report["font"]["unsupported_character_count"])
+              or ui["duplicate_keys"] or report["game_names"]["missing_entries"]
+              or report["font"]["unsupported_character_count"])
     if args.cliloc_source:
         errors = errors or any(value for key, value in report["cliloc"].items()
                                if key not in ("source_entries", "translated_entries"))
