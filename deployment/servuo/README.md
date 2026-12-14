@@ -149,9 +149,10 @@ overlay without modifying either original.
 Run the Cliloc audit on the VPS using local game data:
 
 ```sh
-python3 /srv/servuo/deployment/servuo/localization/audit_cliloc_ko.py \
-  /srv/uo-client/Cliloc.enu /srv/uo-client/Cliloc.kor \
-  --output /srv/uo-client/Cliloc.ko-candidates.json
+AUDIT=/tmp/audit_cliloc_ko.py
+curl -fsSL https://raw.githubusercontent.com/yycrrsh11-code/ultima-style-online/servuo-production/deployment/servuo/localization/audit_cliloc_ko.py -o "$AUDIT"
+python3 "$AUDIT" /srv/uo-client/Cliloc.enu /srv/uo-client/Cliloc.kor \
+  --output /tmp/Cliloc.ko-candidates.json
 ```
 
 The audit input files must not be copied into the public repository. Updates

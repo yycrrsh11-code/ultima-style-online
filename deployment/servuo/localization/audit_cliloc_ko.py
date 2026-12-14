@@ -71,11 +71,72 @@ CANDIDATES = json.loads(r'''{
   "1156209": "마스터리 교본을 획득했습니다!"
 }''')
 
+def bwt_decompress(data: bytes) -> bytes:
+    if len(data) < 1030:
+        raise ValueError("compressed Cliloc is truncated")
+
+    # Reverse the move-to-front transform used by ClassicUO's BWT decoder.
+    table = list(range(65536))
+    first = data[4]
+    transformed = bytearray(len(data) - 4)
+    pos = 0
+    for next_value in data[5:]:
+        value = table[first]
+        if first:
+            table[1:first + 1] = table[:first]
+        table[0] = value
+        transformed[pos] = value & 0xFF
+        pos += 1
+        first = next_value
+
+    # The payload starts with 256 little endian byte frequencies.
+    counts = list(struct.unpack_from("<256I", transformed, 0))
+    output_length = sum(counts)
+    if output_length <= 0 or output_length > 64 * 1024 * 1024:
+        raise ValueError(f"invalid decompressed length: {output_length}")
+
+    order = sorted((i for i, count in enumerate(counts) if count), key=lambda i: (-counts[i], i))
+    symbols = list(range(256))
+    starts = [0] * 256
+    ends = [0] * 256
+    cursor = 0
+    for frequency in order:
+        symbol = transformed[cursor + 1024]
+        symbols[symbol] = frequency
+        starts[frequency] = cursor + 1
+        cursor += counts[frequency]
+        ends[frequency] = cursor
+
+    output = bytearray(output_length)
+    position = starts.copy()
+    remaining = len(order)
+    value = symbols[0]
+    payload = transformed[1024:]
+    for index in range(output_length):
+        output[index] = value
+        if position[value] >= ends[value]:
+            remaining -= 1
+            if remaining > 0:
+                symbols[:remaining] = symbols[1:remaining + 1]
+                value = symbols[0]
+        else:
+            next_index = payload[position[value]]
+            position[value] += 1
+            if next_index:
+                symbols[:next_index] = symbols[1:next_index + 1]
+                symbols[next_index] = value
+                value = symbols[0]
+    return bytes(output)
+
+
+
 def load(path):
     data = path.read_bytes()
+    if len(data) > 4 and data[3] == 0x8E:
+        data = bwt_decompress(data)
     if len(data) < 6:
         raise ValueError("Truncated header: " + str(path))
-    header, pos, records = data[:6], 6, {}
+    header, pos, records, duplicates, invalid_utf8 = data[:6], 6, {}, set(), 0
     while pos < len(data):
         if pos + 7 > len(data):
             raise ValueError("Truncated record header at " + str(pos))
@@ -84,10 +145,18 @@ def load(path):
         if size < 0 or pos + size > len(data):
             raise ValueError("Invalid record size at " + str(pos))
         if number in records:
-            raise ValueError("Duplicate cliloc ID: " + str(number))
-        records[number] = (flag, data[pos:pos+size].decode("utf-8"))
+            duplicates.add(number)
+        payload = data[pos:pos+size]
+        try:
+            text = payload.decode("utf-8")
+        except UnicodeDecodeError:
+            # ServUO uses Encoding.UTF8's replacement fallback for malformed input.
+            # Count the record and continue without modifying the original bytes.
+            invalid_utf8 += 1
+            text = payload.decode("utf-8", errors="replace")
+        records[number] = (flag, text)
         pos += size
-    return header, records
+    return header, records, sorted(duplicates), invalid_utf8
 
 def tokens(text):
     return collections.Counter(re.findall(r"~[^~\n]+~|\{\d+(?:[^{}]*)\}|%[sdif]|#[0-9]{6,7}|</?[^>]+>|&[A-Za-z0-9#]+;", text))
@@ -95,30 +164,23 @@ def tokens(text):
 def has_hangul(text):
     return bool(re.search(r"[가-힣ㄱ-ㅎㅏ-ㅣ]", text))
 
-def encode(header, records):
-    result = bytearray(header)
-    for number, (flag, text) in sorted(records.items()):
-        payload = text.encode("utf-8")
-        if len(payload) > 32767:
-            raise ValueError("Record too large: " + str(number))
-        result.extend(struct.pack("<iBh", number, flag, len(payload)))
-        result.extend(payload)
-    return result
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("english", type=Path)
     parser.add_argument("korean", type=Path)
     parser.add_argument("--output", type=Path, help="New file only; never overwrite inputs")
     args = parser.parse_args()
-    _, en = load(args.english)
-    header, ko = load(args.korean)
+    _, en, english_duplicates, english_invalid = load(args.english)
+    _, ko, korean_duplicates, korean_invalid = load(args.korean)
     result = dict(ko)
     report = {"english_ids": len(en), "korean_ids": len(ko),
               "missing_ids": sorted(en.keys() - ko.keys()),
               "unchanged_english_ids": sorted(i for i in en.keys() & ko.keys() if en[i][1] == ko[i][1] and re.search(r"[A-Za-z]", en[i][1])),
               "placeholder_or_markup_mismatch_ids": sorted(i for i in en.keys() & ko.keys() if tokens(en[i][1]) != tokens(ko[i][1])),
-              "patched": [], "preserved": [], "needs_review": []}
+              "patched": [], "preserved": [], "needs_review": [],
+              "duplicate_english_ids": english_duplicates,
+              "duplicate_korean_ids": korean_duplicates,
+              "invalid_utf8_records": english_invalid + korean_invalid}
     for key, translated in CANDIDATES.items():
         i = int(key)
         if i not in en:
@@ -137,8 +199,14 @@ def main():
     if args.output:
         if args.output.resolve() in (args.english.resolve(), args.korean.resolve()):
             parser.error("Output must be separate")
-        with args.output.open("xb") as f:
-            f.write(encode(header, result))
+        overlay = {
+            "schema": 1,
+            "source": "Cliloc.kor candidate overlay",
+            "translations": {str(i): result[i][1] for i in report["patched"]},
+        }
+        with args.output.open("x", encoding="utf-8", newline="\n") as f:
+            json.dump(overlay, f, ensure_ascii=False, indent=2)
+            f.write("\n")
     print(json.dumps(report, ensure_ascii=False, indent=2))
 
 if __name__ == "__main__":

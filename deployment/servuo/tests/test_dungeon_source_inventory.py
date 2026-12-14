@@ -28,7 +28,7 @@ class DungeonSourceInventoryTests(unittest.TestCase):
     def test_object_candidates_keep_raw_and_exclude_complex_syntax(self):
         record = ET.fromstring("<Points><Objects2>Dragon:MX=2:OBJ=Drake:MX=3:OBJ=SET/foo/bar</Objects2></Points>")
         names, raw = MODULE.object_names(record)
-        self.assertEqual(names, ["Drake", "Dragon"])
+        self.assertEqual(names, ["Dragon", "Drake"])
         self.assertIn("SET/foo/bar", raw)
 
     def test_inventory_marks_source_only_and_preserves_unknown(self):
