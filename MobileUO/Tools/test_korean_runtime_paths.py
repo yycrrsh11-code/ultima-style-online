@@ -20,6 +20,20 @@ class KoreanRuntimePathTests(unittest.TestCase):
         self.assertIn("Settings.GlobalSettings.UiLanguage", source)
         self.assertIn("_entries[id] = string.Intern(translation)", source)
 
+    def test_missing_cliloc_ids_reuse_exact_duplicate_korean_strings_in_memory(self):
+        source = (ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Assets/ClilocLoader.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("ApplyDuplicateKoreanStrings(englishEntries)", source)
+        self.assertIn("Dictionary<string, string> translatedByEnglish", source)
+        self.assertIn("translatedByEnglish.Add(entry.Value, translated)", source)
+        self.assertIn("_entries[entry.Key] = string.Intern(translated)", source)
+
+    def test_known_placeholder_arguments_are_normalized_using_english_source_tokens(self):
+        source = (ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Assets/ClilocLoader.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("ApplyKoreanPlaceholderCorrections(englishEntries)", source)
+        self.assertIn("CorrectPlaceholderArguments(entry.Value, translated)", source)
+        self.assertIn("GetPlaceholderName(match.Value)", source)
+        self.assertIn("StringComparison.OrdinalIgnoreCase", source)
+
     def test_android_keyboard_text_reaches_existing_unicode_chat_packet(self):
         controller = (ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client/GameController.cs").read_text(encoding="utf-8-sig")
         packets = (ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client/Network/OutgoingPackets.cs").read_text(encoding="utf-8-sig")

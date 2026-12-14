@@ -14,7 +14,13 @@ ROOT = Path(__file__).resolve().parents[1]
 RESOURCE_ROOT = ROOT / "ClassicUO.Resources"
 CATALOG_ROOT = RESOURCE_ROOT / "Localization" / "ko-KR"
 RESOURCE_NAMES = ("ResGeneral", "ResGumps", "ResErrorMessages")
-PLACEHOLDER = re.compile(r"\{[^{}]*\}|%\d+|~[^~]+~")
+PLACEHOLDER = re.compile(r"\{[^{}~]*\}|%\d+|~[^~]+~")
+UNCLOSED_CLILOC_PLACEHOLDER = re.compile(r"~(\d+_[A-Za-z0-9_ ]+)(?=[\"'.,!?:;)\s]|$)")
+
+
+def placeholder_tokens(text):
+    normalized = UNCLOSED_CLILOC_PLACEHOLDER.sub(r"~\1~", text)
+    return PLACEHOLDER.findall(normalized)
 NAME_ENTRY = re.compile(r'\["([^"]+)"\]\s*=\s*"([^"]+)"')
 SPELL_SOURCE = re.compile(r'new SpellDefinition\s*\(\s*"([^"]+)"')
 
@@ -57,8 +63,8 @@ def resource_coverage():
         report["duplicate_keys"] += len(duplicates)
         for key in set(source) & set(catalog):
             translation = catalog[key]
-            expected = Counter(PLACEHOLDER.findall(source[key]))
-            actual = Counter(PLACEHOLDER.findall(translation))
+            expected = Counter(placeholder_tokens(source[key]))
+            actual = Counter(placeholder_tokens(translation))
             if name == "ResGumps" and key == "Upkeep0Mana1MinSkill2":
                 expected = Counter(("{0}", "{1}", "{2}"))
             if expected != actual:
@@ -74,7 +80,8 @@ def font_coverage(strings, path):
     if len(data) < 0x10000 * 4:
         raise ValueError("Korean Unicode font table has a truncated offset table")
     unsupported = sorted({char for value in strings for char in value
-                          if not char.isspace() and ord(char) <= 0xFFFF
+                          if not char.isspace() and ord(char) >= 0x20 and ord(char) != 0x7F
+                          and ord(char) <= 0xFFFF
                           and struct.unpack_from("<I", data, ord(char) * 4)[0] == 0})
     unsupported.extend(sorted({char for value in strings for char in value
                                if ord(char) > 0xFFFF}))
@@ -158,11 +165,22 @@ def compare_cliloc_languages(english, korean, id_translations, glossary):
         number for number in english_ids
         if not re.search(r"[가-힣]", effective.get(number, ""))
     )
-    placeholder_errors = sorted(
-        number for number in english_ids
-        if effective.get(number) != english[number]
-        and Counter(PLACEHOLDER.findall(english[number])) != Counter(PLACEHOLDER.findall(effective.get(number, "")))
-    )
+    raw_placeholder_errors = []
+    placeholder_errors = []
+    runtime_correctable_placeholders = []
+    for number in english_ids:
+        translated = effective.get(number, "")
+        if translated == english[number] or Counter(placeholder_tokens(english[number])) == Counter(placeholder_tokens(translated)):
+            continue
+        raw_placeholder_errors.append(number)
+        corrected = canonicalize_cliloc_placeholders(english[number], translated)
+        if corrected is not None and Counter(placeholder_tokens(english[number])) == Counter(placeholder_tokens(corrected)):
+            runtime_correctable_placeholders.append(number)
+        else:
+            placeholder_errors.append(number)
+    raw_placeholder_errors.sort()
+    placeholder_errors.sort()
+    runtime_correctable_placeholders.sort()
     additional_ids = sorted(
         number for number in missing_raw
         if effective.get(number) != english[number] and re.search(r"[가-힣]", effective.get(number, ""))
@@ -186,6 +204,10 @@ def compare_cliloc_languages(english, korean, id_translations, glossary):
         "additional_id_override_translations": len(additional_override_ids),
         "placeholder_mismatches": len(placeholder_errors),
         "placeholder_mismatch_id_sample": placeholder_errors[:100],
+        "raw_placeholder_mismatches": len(raw_placeholder_errors),
+        "raw_placeholder_mismatch_id_sample": raw_placeholder_errors[:100],
+        "runtime_correctable_placeholder_ids": len(runtime_correctable_placeholders),
+        "runtime_correctable_placeholder_id_sample": runtime_correctable_placeholders[:100],
         "unknown_korean_ids": len(unknown_korean),
         "unknown_korean_id_sample": unknown_korean[:100],
         "duplicate_english_ids": None,
@@ -193,6 +215,28 @@ def compare_cliloc_languages(english, korean, id_translations, glossary):
         "effective_translation_rate_percent": round(len(translated_ids) * 100 / total, 2) if total else 0,
         "_effective_entries_for_font_check": effective,
     }
+
+
+def canonicalize_cliloc_placeholders(source, translation):
+    source_tokens = placeholder_tokens(source)
+    target_tokens = placeholder_tokens(translation)
+    if not source_tokens or len(source_tokens) != len(target_tokens):
+        return None
+
+    def variable_name(token):
+        content = token[1:-1].strip()
+        if "_" in content:
+            return content.split("_", 1)[1].strip().casefold()
+        return content.casefold()
+
+    source_names = Counter(variable_name(token) for token in source_tokens)
+    target_names = Counter(variable_name(token) for token in target_tokens)
+    if source_names != target_names or any(count != 1 for count in source_names.values()):
+        return None
+
+    tokens_by_name = {variable_name(token): token for token in source_tokens}
+    iterator = iter([tokens_by_name[variable_name(token)] for token in target_tokens])
+    return PLACEHOLDER.sub(lambda _match: next(iterator), translation)
 
 
 def main():
@@ -242,8 +286,8 @@ def main():
                 **cliloc_report
             )
         )
-        text.extend(korean.values())
-        text.extend(translations.values())
+        # `effective_entries` already contains KOR, glossary, and ID overrides.
+        # Inspect what the client will render, not superseded source strings.
         text.extend(effective_entries.values())
     elif args.cliloc_source:
         sys.path.insert(0, str(Path(__file__).resolve().parent))

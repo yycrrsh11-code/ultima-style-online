@@ -31,6 +31,14 @@ class KoreanLocalizationAuditTests(unittest.TestCase):
         self.assertEqual(report["missing_entries"], 0)
         self.assertEqual(report["placeholder_mismatches"], 0)
 
+    def test_font_audit_ignores_nonprinting_control_characters(self):
+        with tempfile.TemporaryDirectory() as temp:
+            font = bytearray(0x10000 * 4 + 8)
+            path = Path(temp) / "unifont.mul"
+            path.write_bytes(font)
+            report = font_coverage(["\x08"], path)
+        self.assertEqual(report["unsupported_characters"], "")
+
     def test_bundled_classicuo_font_contains_korean_ui_glyphs(self):
         font = ROOT / "Assets/Resources/Localization/Fonts/unifont-kor.mul.bytes"
         coverage = font_coverage(["한글 테스트 123"], font)
@@ -88,6 +96,17 @@ class KoreanLocalizationAuditTests(unittest.TestCase):
         self.assertEqual(report["additional_id_override_translations"], 1)
         self.assertEqual(report["placeholder_mismatches"], 0)
         self.assertEqual(report["effective_translation_rate_percent"], 75.0)
+
+    def test_cliloc_audit_separates_safe_variable_case_fix_from_real_missing_variable(self):
+        report = compare_cliloc_languages(
+            {1: "~1_NAME~ joins", 2: "~1_VALUE~ and ~2_COUNT~"},
+            {1: "~1_name~ 합류", 2: "~1_VALUE~ 값"},
+            {},
+            {},
+        )
+        self.assertEqual(report["raw_placeholder_mismatches"], 2)
+        self.assertEqual(report["runtime_correctable_placeholder_ids"], 1)
+        self.assertEqual(report["placeholder_mismatches"], 1)
 
     def test_cli_writes_paired_cliloc_counts_without_source_strings(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -14,10 +14,15 @@ from cliloc_catalog import load_translations, parse_cliloc
 from korean_localization_audit import duplicate_cliloc_ids
 
 HANGUL = re.compile(r"[\uac00-\ud7a3]")
-PLACEHOLDERS = re.compile(r"~[^~]+~|\{[^{}]*\}|%(?:\d+\$)?[-+#0-9.]*[A-Za-z]|%\d+")
-HTML_TAG = re.compile(r"</?[A-Za-z][^>]*>")
+PLACEHOLDERS = re.compile(r"\{[^{}~]*\}|%\d+|~[^~]+~")
+UNCLOSED_CLILOC_PLACEHOLDER = re.compile(r"~(\d+_[A-Za-z0-9_ ]+)(?=[\"'.,!?:;)\s]|$)")
+HTML_TAG = re.compile(
+    r"</?(?:a|b|body|basefont|big|br|center|div|em|font|h[1-6]|head|hr|html|i|img|li|ol|p|s|small|span|strong|sub|sup|table|tbody|td|th|tr|u|ul)(?:\s+[^>]*)?/?>",
+    re.I,
+)
 WORD = re.compile(r"[A-Za-z]+")
-IDENTIFIER = re.compile(r"^(?:0x[0-9a-f]+|[A-Z][A-Z0-9_]{2,}|[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9_-]+)+)$")
+IDENTIFIER = re.compile(r"^(?:0x[0-9a-f]+|[A-Z][A-Z0-9_]{2,}|[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9_-]+)+|[a-z]+[A-Z][A-Za-z0-9]*)$")
+NPC_DIALOG_PLACEHOLDER = re.compile(r"^NPC\s+\d+\s+Dialog\s+Placeholder\s+\d+$", re.I)
 
 PRIORITY_RULES = (
     ("P0", re.compile(r"\b(item|weapon|armor|armour|shield|helm|boots|gloves|ring|amulet|property|attribute|hit chance|damage|monster|creature|npc|town|city|dungeon|combat|attack|defend|system message|you have been|you are)\b", re.I)),
@@ -41,8 +46,50 @@ def load_glossary(path: Path) -> dict[str, str]:
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
 
 
+def placeholder_tokens(text: str) -> list[str]:
+    normalized = UNCLOSED_CLILOC_PLACEHOLDER.sub(r"~\1~", text)
+    return PLACEHOLDERS.findall(normalized)
+
+
 def placeholder_list(text: str) -> list[str]:
-    return sorted(PLACEHOLDERS.findall(text))
+    return sorted(placeholder_tokens(text))
+
+
+def placeholder_name(token: str) -> str:
+    content = token[1:-1].strip()
+    if "_" in content:
+        return content.split("_", 1)[1].strip().casefold()
+    return content.casefold()
+
+
+def canonicalize_placeholders(source: str, translation: str) -> tuple[str, bool]:
+    source_tokens = placeholder_tokens(source)
+    target_tokens = placeholder_tokens(translation)
+    if not source_tokens or len(source_tokens) != len(target_tokens):
+        return translation, False
+    source_by_name: dict[str, list[str]] = defaultdict(list)
+    target_names = Counter(placeholder_name(token) for token in target_tokens)
+    source_names = Counter(placeholder_name(token) for token in source_tokens)
+    if source_names != target_names or any(count != 1 for count in source_names.values()):
+        return translation, False
+    for token in source_tokens:
+        source_by_name[placeholder_name(token)].append(token)
+    corrected = []
+    for token in target_tokens:
+        corrected.append(source_by_name[placeholder_name(token)].pop(0))
+    if corrected == target_tokens:
+        return translation, False
+    iterator = iter(corrected)
+    return PLACEHOLDERS.sub(lambda _match: next(iterator), translation), True
+
+
+def normalized_html_tags(text: str) -> list[str]:
+    normalized = []
+    for tag in HTML_TAG.findall(text):
+        match = re.match(r"<(\/?)([A-Za-z0-9]+)", tag)
+        if match:
+            normalized.append("<" + match.group(1) + match.group(2).lower() + tag[match.end():])
+    return normalized
 
 
 def content_class(source: str) -> tuple[str, str | None]:
@@ -52,6 +99,16 @@ def content_class(source: str) -> tuple[str, str | None]:
         return "format_only", "no user-facing text outside placeholders/tags"
     if not any(char.isalpha() for char in stripped):
         return "numeric_symbol", "numbers and punctuation only"
+    if NPC_DIALOG_PLACEHOLDER.fullmatch(stripped):
+        return "unused_dialog_placeholder", "unresolved placeholder label, not a player-facing phrase"
+    if len(stripped) <= 4 and stripped.isascii() and stripped.isalpha() and stripped.upper() == stripped:
+        return "standard_abbreviation", "short established acronym; preserve as written"
+    if IDENTIFIER.fullmatch(stripped) and ("_" in stripped or "." in stripped or any(char.isupper() for char in stripped[1:])):
+        return "internal_identifier", "code-like identifier or resource filename"
+    name_parts = [part.strip() for part in stripped.split(",")]
+    capitalized_names = sum(bool(re.match(r"^[A-Z][A-Za-z' -]*$", part)) for part in name_parts)
+    if len(stripped) > 300 and len(name_parts) >= 30 and capitalized_names / len(name_parts) >= 0.9:
+        return "proper_name_catalog", "catalog of proper names; preserve names as source data"
     if IDENTIFIER.fullmatch(stripped):
         return "internal_identifier", None
     for category, pattern in CATEGORY_RULES:
@@ -86,14 +143,17 @@ def build_inventory(english: dict[int, str], korean: dict[int, str], overlay: di
         hangul_translation = bool(HANGUL.search(existing))
         untranslated = not hangul_translation
         excluded = exclusion is not None
-        existing_format_errors = format_errors(source, existing) if hangul_translation else []
+        corrected_existing, placeholder_corrected = canonicalize_placeholders(source, existing)
+        existing_format_errors = format_errors(source, corrected_existing, check_html=False) if existing else []
         raw_records.append({
             "cliloc_id": number,
             "english": source,
             "existing_korean": korean.get(number, ""),
-            "effective_translation": existing,
+            "source_effective_translation": existing,
+            "effective_translation": corrected_existing,
             "needs_translation": untranslated and not excluded,
             "needs_repair": bool(existing_format_errors),
+            "automatic_placeholder_correction": placeholder_corrected,
             "translation_excluded": excluded,
             "exclusion_reason": exclusion if excluded else "",
             "content_class": category,
@@ -101,7 +161,9 @@ def build_inventory(english: dict[int, str], korean: dict[int, str], overlay: di
             "requires_manual_review": category == "internal_identifier",
             "priority": priority(source, category),
             "placeholders": placeholder_list(source),
-            "html_tags": HTML_TAG.findall(source),
+            "html_tags": normalized_html_tags(source),
+            "existing_html_tags": normalized_html_tags(existing),
+            "html_tag_variation": Counter(normalized_html_tags(source)) != Counter(normalized_html_tags(existing)),
             "line_breaks": source.count("\n"),
             "format_errors": existing_format_errors,
             "usage_status": "unknown_without_reference_index_or_runtime_trace",
@@ -110,6 +172,7 @@ def build_inventory(english: dict[int, str], korean: dict[int, str], overlay: di
             "translation_reused_from_id": None,
             "reusable_translation": "",
             "is_duplicate_string": False,
+            "runtime_duplicate_reused": False,
         })
 
     first_by_source: dict[str, int] = {}
@@ -126,8 +189,12 @@ def build_inventory(english: dict[int, str], korean: dict[int, str], overlay: di
 
         if not HANGUL.search(record["effective_translation"]) and source in reusable_translation_by_source:
             translated_id, translation = reusable_translation_by_source[source]
-            record["translation_reused_from_id"] = translated_id
-            record["reusable_translation"] = translation
+            if not record["translation_excluded"]:
+                record["translation_reused_from_id"] = translated_id
+                record["reusable_translation"] = translation
+                record["runtime_duplicate_reused"] = True
+                record["effective_translation"] = translation
+                record["needs_translation"] = False
         elif HANGUL.search(record["effective_translation"]) and not record["format_errors"]:
             reusable_translation_by_source.setdefault(source, (record["cliloc_id"], record["effective_translation"]))
 
@@ -148,14 +215,16 @@ def write_jsonl(path: Path, records: list[dict]) -> None:
 def inventory_report(records: list[dict], english: dict[int, str], korean: dict[int, str], duplicate_enu: list[int], duplicate_kor: list[int]) -> dict:
     counts = Counter(record["content_class"] for record in records)
     content_counts = Counter(record["content_category"] for record in records)
+    raw_untranslated = sum(1 for record in records if not HANGUL.search(record["source_effective_translation"]))
     untranslated = sum(1 for record in records if not HANGUL.search(record["effective_translation"]))
+    raw_placeholder_errors = sum("placeholder mismatch" in format_errors(record["english"], record["source_effective_translation"])
+                                 for record in records if record["source_effective_translation"])
     excluded = sum(record["translation_excluded"] for record in records)
     target_ids = len(records) - excluded
     translated_target_ids = sum(not record["translation_excluded"] and bool(HANGUL.search(record["effective_translation"]))
                                 for record in records)
     work_ids = sum(record["needs_translation"] and record["duplicate_of_id"] is None
                    and record["translation_reused_from_id"] is None for record in records)
-    reusable_ids = sum(record["translation_reused_from_id"] is not None for record in records)
     repair_work_ids = sum(record["needs_repair"] and record["duplicate_of_id"] is None for record in records)
     all_unique_targets = {record["english"] for record in records if not record["translation_excluded"]}
     completed_unique_targets = {record["english"] for record in records
@@ -164,20 +233,25 @@ def inventory_report(records: list[dict], english: dict[int, str], korean: dict[
         "english_entries": len(english),
         "korean_source_entries": len(korean),
         "korean_source_hangul_entries": sum(bool(HANGUL.search(value)) for value in korean.values()),
-        "english_state_entries": untranslated,
+        "english_state_entries": raw_untranslated,
+        "effective_english_state_after_duplicate_reuse": untranslated,
         "translation_excluded_entries": excluded,
-        "existing_effective_hangul_translation_entries": len(english) - untranslated,
+        "existing_effective_hangul_translation_entries": len(english) - raw_untranslated,
+        "runtime_effective_hangul_translation_entries": len(english) - untranslated,
         "actual_translation_target_entries": target_ids,
         "actual_target_untranslated_entries": sum(record["needs_translation"] for record in records),
         "translation_excluded_entries": excluded,
         "completed_unique_translation_strings": len(completed_unique_targets),
         "unique_translation_strings": len(all_unique_targets),
         "unique_translation_work_items": work_ids,
-        "reusable_duplicate_translation_ids": reusable_ids,
+        "runtime_duplicate_reuse_target_ids": sum(record["runtime_duplicate_reused"] for record in records),
         "format_repair_work_items": repair_work_ids,
         "format_errors_in_korean_source": sum(len(record["format_errors"]) for record in records),
         "placeholder_errors_in_korean_source": sum("placeholder mismatch" in record["format_errors"] for record in records),
+        "raw_placeholder_errors_before_safe_correction": raw_placeholder_errors,
+        "automatic_placeholder_corrections": sum(record["automatic_placeholder_correction"] for record in records),
         "html_tag_errors_in_korean_source": sum("HTML tag mismatch" in record["format_errors"] for record in records),
+        "html_tag_variation_ids": sum(record["html_tag_variation"] for record in records),
         "line_break_errors_in_korean_source": sum("line break mismatch" in record["format_errors"] for record in records),
         "usage_not_proven_count": len(records),
         "translation_progress_percent": round(100 * len(completed_unique_targets) / len(all_unique_targets), 2)
@@ -204,8 +278,9 @@ def command_extract(args) -> int:
     previous_progress = json.loads(progress_path.read_text(encoding="utf-8")) if progress_path.is_file() else {}
 
     eligible = [record for record in records
-                if record["translation_reused_from_id"] is not None
-                or (record["duplicate_of_id"] is None and (record["needs_repair"] or record["needs_translation"]))]
+                if record["duplicate_of_id"] is None and (record["needs_repair"] or record["needs_translation"])]
+    priority_order = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
+    eligible.sort(key=lambda record: (priority_order.get(record["priority"], 9), record["cliloc_id"]))
     batch_size = args.batch_size
     existing_numbers = [int(match.group(1)) for path in args.output_dir.glob("batch_*.jsonl")
                         if (match := re.match(r"batch_(\d+)\.jsonl$", path.name))]
@@ -222,8 +297,7 @@ def command_extract(args) -> int:
         number = next_number + offset // batch_size
         batch = eligible[offset:offset + batch_size]
         for record in batch:
-            record["translation"] = record["reusable_translation"]
-            record["reused_translation"] = bool(record["reusable_translation"])
+            record["translation"] = ""
         write_jsonl(args.output_dir / f"batch_{number:04d}.jsonl", batch)
 
     report = inventory_report(records, english, korean,
@@ -261,21 +335,27 @@ def load_batches(batch_dir: Path):
                 yield record
 
 
-def validate_translation(source: str, translation: str) -> list[str]:
+def validate_translation(source: str, translation: str, markup_reference: str | None = None) -> list[str]:
     errors = []
     if not translation.strip():
         errors.append("empty translation")
     elif not HANGUL.search(translation):
         errors.append("translation contains no Hangul")
-    errors.extend(format_errors(source, translation))
+    format_reference = markup_reference or source
+    if Counter(placeholder_list(source)) != Counter(placeholder_list(translation)):
+        errors.append("placeholder mismatch")
+    if Counter(normalized_html_tags(format_reference)) != Counter(normalized_html_tags(translation)):
+        errors.append("HTML tag mismatch")
+    if format_reference.count("\n") != translation.count("\n"):
+        errors.append("line break mismatch")
     return errors
 
 
-def format_errors(source: str, translation: str) -> list[str]:
+def format_errors(source: str, translation: str, check_html: bool = True) -> list[str]:
     errors = []
     if Counter(placeholder_list(source)) != Counter(placeholder_list(translation)):
         errors.append("placeholder mismatch")
-    if Counter(HTML_TAG.findall(source)) != Counter(HTML_TAG.findall(translation)):
+    if check_html and Counter(normalized_html_tags(source)) != Counter(normalized_html_tags(translation)):
         errors.append("HTML tag mismatch")
     if source.count("\n") != translation.count("\n"):
         errors.append("line break mismatch")
@@ -303,7 +383,7 @@ def command_merge(args) -> int:
         if number not in english or english[number] != record.get("english"):
             rejected.append({"id": number, "reason": "source ID/text no longer matches the English Cliloc"})
             continue
-        errors = validate_translation(english[number], translation)
+        errors = validate_translation(english[number], translation, record.get("existing_korean") or None)
         if errors:
             rejected.append({"id": number, "reason": "; ".join(errors)})
             continue

@@ -9,12 +9,14 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 namespace ClassicUO.Assets
 {
     public sealed class ClilocLoader : UOFileLoader
     {
+        private static readonly Regex ClilocPlaceholderRegex = new Regex("~[^~]+~", RegexOptions.Compiled);
         private string _cliloc;
         private bool _useKoreanOverrides;
         private readonly Dictionary<int, string> _entries = new Dictionary<int, string>();
@@ -62,19 +64,143 @@ namespace ClassicUO.Assets
                 return;
             }
 
+            Dictionary<int, string> englishEntries;
             if (string.Compare(_cliloc, "cliloc.enu", StringComparison.InvariantCultureIgnoreCase) != 0)
             {
                 string enupath = FileManager.GetUOFilePath("Cliloc.enu");
                 ReadCliloc(enupath);
+                englishEntries = new Dictionary<int, string>(_entries);
+                ReadCliloc(path);
             }
-
-            ReadCliloc(path);
+            else
+            {
+                ReadCliloc(path);
+                englishEntries = new Dictionary<int, string>(_entries);
+            }
 
             if (_useKoreanOverrides)
             {
                 ApplyKoreanGlossary();
                 ApplyKoreanOverrides();
+                ApplyKoreanPlaceholderCorrections(englishEntries);
+                ApplyDuplicateKoreanStrings(englishEntries);
             }
+        }
+
+        private void ApplyKoreanPlaceholderCorrections(Dictionary<int, string> englishEntries)
+        {
+            foreach (KeyValuePair<int, string> entry in englishEntries)
+            {
+                if (!_entries.TryGetValue(entry.Key, out string translated))
+                {
+                    continue;
+                }
+
+                string corrected = CorrectPlaceholderArguments(entry.Value, translated);
+                if (!string.Equals(corrected, translated, StringComparison.Ordinal))
+                {
+                    _entries[entry.Key] = string.Intern(corrected);
+                }
+            }
+        }
+
+        private static string CorrectPlaceholderArguments(string source, string translated)
+        {
+            MatchCollection sourceMatches = ClilocPlaceholderRegex.Matches(source);
+            MatchCollection translatedMatches = ClilocPlaceholderRegex.Matches(translated);
+            if (sourceMatches.Count == 0 || sourceMatches.Count != translatedMatches.Count)
+            {
+                return translated;
+            }
+
+            Dictionary<string, string> sourceByName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (Match match in sourceMatches)
+            {
+                string key = GetPlaceholderName(match.Value);
+                if (sourceByName.ContainsKey(key))
+                {
+                    // Repeated argument names are ambiguous when Korean word order changes.
+                    return translated;
+                }
+                sourceByName.Add(key, match.Value);
+            }
+
+            var translatedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (Match match in translatedMatches)
+            {
+                if (!translatedNames.Add(GetPlaceholderName(match.Value))
+                    || !sourceByName.ContainsKey(GetPlaceholderName(match.Value)))
+                {
+                    return translated;
+                }
+            }
+
+            var builder = new StringBuilder(translated.Length + 16);
+            int offset = 0;
+            foreach (Match match in translatedMatches)
+            {
+                builder.Append(translated, offset, match.Index - offset);
+                builder.Append(sourceByName[GetPlaceholderName(match.Value)]);
+                offset = match.Index + match.Length;
+            }
+            builder.Append(translated, offset, translated.Length - offset);
+            return builder.ToString();
+        }
+
+        private static string GetPlaceholderName(string placeholder)
+        {
+            string content = placeholder.Substring(1, placeholder.Length - 2).Trim();
+            int separator = content.IndexOf('_');
+            return separator >= 0 ? content.Substring(separator + 1).Trim() : content;
+        }
+
+        private void ApplyDuplicateKoreanStrings(Dictionary<int, string> englishEntries)
+        {
+            // Many missing Cliloc IDs repeat the exact same English message as an ID
+            // already translated in Cliloc.kor. Reuse that translation in memory so
+            // the client does not need to ship a second copy of tens of thousands of
+            // Korean strings in an ID overlay.
+            Dictionary<string, string> translatedByEnglish = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (KeyValuePair<int, string> entry in englishEntries)
+            {
+                if (_entries.TryGetValue(entry.Key, out string translated)
+                    && ContainsHangul(translated)
+                    && !translatedByEnglish.ContainsKey(entry.Value))
+                {
+                    translatedByEnglish.Add(entry.Value, translated);
+                }
+            }
+
+            foreach (KeyValuePair<int, string> entry in englishEntries)
+            {
+                if (_entries.TryGetValue(entry.Key, out string current) && ContainsHangul(current))
+                {
+                    continue;
+                }
+
+                if (translatedByEnglish.TryGetValue(entry.Value, out string translated))
+                {
+                    _entries[entry.Key] = string.Intern(translated);
+                }
+            }
+        }
+
+        private static bool ContainsHangul(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return false;
+            }
+
+            foreach (char character in text)
+            {
+                if (character >= '\uAC00' && character <= '\uD7A3')
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private void ApplyKoreanGlossary()

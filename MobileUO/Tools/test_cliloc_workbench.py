@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 from cliloc_workbench import (
     build_inventory,
+    canonicalize_placeholders,
     command_extract,
     command_merge,
     inventory_report,
@@ -42,12 +43,35 @@ class ClilocWorkbenchTests(unittest.TestCase):
         self.assertEqual(report["unique_translation_work_items"], 2)
 
     def test_translation_validation_preserves_variables_markup_and_newlines(self):
-        source = "<basefont color=#fff>Name: ~1_NAME~\n%2d"
-        valid = "<basefont color=#fff>이름: ~1_NAME~\n%2d"
-        invalid = "<basefont color=#fff>이름: ~2_NAME~\n%2d"
+        source = "<basefont color=#fff>Name: ~1_NAME~\n%2d</basefont>"
+        valid = "<basefont color=#fff>이름: ~1_NAME~\n%2d</basefont>"
+        invalid = "<basefont color=#fff>이름: ~2_NAME~\n%2d</basefont>"
         self.assertEqual(validate_translation(source, valid), [])
         self.assertIn("placeholder mismatch", validate_translation(source, invalid))
-        self.assertIn("HTML tag mismatch", validate_translation(source, "이름: ~1_NAME~\n%2d"))
+        self.assertIn("HTML tag mismatch", validate_translation(source, "<basefont color=#fff>이름: ~1_NAME~\n%2d"))
+
+    def test_safe_placeholder_name_case_and_index_correction_preserves_korean_order(self):
+        source = "~1_NAME~ / ~2_COUNT~"
+        korean = "~2_count~개 / ~1_name~"
+        corrected, changed = canonicalize_placeholders(source, korean)
+        self.assertTrue(changed)
+        self.assertEqual(corrected, "~2_COUNT~개 / ~1_NAME~")
+        self.assertEqual(validate_translation(source, corrected), [])
+
+    def test_placeholder_correction_refuses_ambiguous_duplicate_names(self):
+        source = "~1_VAL~ ~2_VAL~"
+        korean = "~2_val~ ~1_val~"
+        corrected, changed = canonicalize_placeholders(source, korean)
+        self.assertFalse(changed)
+        self.assertEqual(corrected, korean)
+
+    def test_valid_language_specific_html_tag_placement_is_reported_as_variant_not_corruption(self):
+        source = "<center>Enter the world</center>"
+        translation = "<center><b>세계에 입장합니다</b><br></center>"
+        row = build_inventory({1: source}, {1: translation}, {}, {})[0]
+        self.assertTrue(row["html_tag_variation"])
+        self.assertEqual(row["format_errors"], [])
+        self.assertIn("HTML tag mismatch", validate_translation(source, translation))
 
     def test_inventory_separates_format_repairs_from_missing_translations(self):
         rows = build_inventory({30: "Value: ~1_VAL~", 31: "Fresh item"},
@@ -56,6 +80,14 @@ class ClilocWorkbenchTests(unittest.TestCase):
         self.assertTrue(rows[0]["needs_repair"])
         self.assertTrue(rows[1]["needs_translation"])
         self.assertFalse(rows[1]["needs_repair"])
+
+    def test_obvious_placeholder_labels_and_proper_name_catalogs_are_excluded_explicitly(self):
+        names = ", ".join("Proper Name" for _number in range(40))
+        rows = build_inventory({1: "NPC 1 Dialog Placeholder 1165694", 2: names}, {}, {}, {})
+        self.assertEqual(rows[0]["content_class"], "unused_dialog_placeholder")
+        self.assertEqual(rows[0]["exclusion_reason"], "unresolved placeholder label, not a player-facing phrase")
+        self.assertEqual(rows[1]["content_class"], "proper_name_catalog")
+        self.assertTrue(rows[1]["translation_excluded"])
 
     def test_extract_writes_id_preserving_batches_and_inventory(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -104,27 +136,13 @@ class ClilocWorkbenchTests(unittest.TestCase):
             self.assertEqual(status["completed_batch_records_pending_merge"], 1)
             self.assertEqual(len(list(output.glob("batch_*.jsonl"))), 1)
 
-    def test_existing_korean_duplicate_is_prefilled_for_overlay_reuse(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            enu, kor = root / "Cliloc.enu", root / "Cliloc.kor"
-            self.write_cliloc(enu, [(60, "Animal Taming"), (61, "Animal Taming")])
-            self.write_cliloc(kor, [(60, "동물 조련")])
-            glossary = root / "glossary.json"
-            glossary.write_text("{}", encoding="utf-8")
-            batches = root / "work"
-            args = SimpleNamespace(cliloc_enu=enu, cliloc_kor=kor, overlay=root / "overlay.json",
-                                   glossary=glossary, output_dir=batches, batch_size=500)
-            command_extract(args)
-            row = json.loads((batches / "batch_0001.jsonl").read_text(encoding="utf-8").strip())
-            self.assertEqual(row["cliloc_id"], 61)
-            self.assertTrue(row["reused_translation"])
-            self.assertEqual(row["translation"], "동물 조련")
-            merge = SimpleNamespace(cliloc_enu=enu, cliloc_kor=kor, batch_dir=batches,
-                                    overlay=args.overlay, glossary=glossary, progress=root / "merge-progress.json")
-            self.assertEqual(command_merge(merge), 0)
-            self.assertEqual(json.loads(args.overlay.read_text(encoding="utf-8")),
-                             {"60": "동물 조련", "61": "동물 조련"})
+    def test_existing_korean_duplicate_is_reused_without_creating_id_copy(self):
+        rows = build_inventory({60: "Animal Taming", 61: "Animal Taming"},
+                               {60: "동물 조련"}, {}, {})
+        self.assertEqual(rows[1]["effective_translation"], "동물 조련")
+        self.assertTrue(rows[1]["runtime_duplicate_reused"])
+        self.assertFalse(rows[1]["needs_translation"])
+        self.assertEqual(rows[1]["translation_reused_from_id"], 60)
 
     def test_merge_rejects_bad_translation_and_reuses_exact_duplicate_source(self):
         with tempfile.TemporaryDirectory() as temp:
