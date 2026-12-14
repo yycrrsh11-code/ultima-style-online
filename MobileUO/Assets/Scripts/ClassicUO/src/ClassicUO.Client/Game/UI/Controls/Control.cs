@@ -502,7 +502,7 @@ namespace ClassicUO.Game.UI.Controls
             foreach (Control c in Children)
             {
                 // MobileUO: NOTE: Prevent mobile close buttons from being disposed
-                if (IsMobileCloseButton())
+                if (c.IsMobileCloseButton())
                 {
                     continue;
                 }
