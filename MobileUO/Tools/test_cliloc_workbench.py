@@ -16,6 +16,7 @@ from cliloc_workbench import (
     inventory_report,
     validate_translation,
     verified_protected_source_ids,
+    audit_format_only_exclusions,
 )
 from korean_localization_audit import duplicate_cliloc_ids
 from cliloc_catalog import parse_cliloc
@@ -45,6 +46,18 @@ class ClilocWorkbenchTests(unittest.TestCase):
         self.assertEqual(report["actual_translation_target_entries"], 4)
         self.assertEqual(report["translation_excluded_entries"], 1)
         self.assertEqual(report["unique_translation_work_items"], 2)
+
+    def test_format_only_recheck_catches_hidden_attribute_text(self):
+        report = audit_format_only_exclusions({
+            1: "", 2: " ", 3: "~1_NAME~", 4: "<center>~1_NAME~</center>",
+            5: '<div title="Readable English"></div>',
+            6: "{Readable English}",
+        })
+        self.assertEqual(report["inspected"], 6)
+        self.assertEqual(report["suspicious_ids"], [5, 6])
+        self.assertEqual(report["by_kind"], {
+            "empty": 1, "mixed": 1, "placeholder_only": 2, "tag_only": 1, "whitespace": 1,
+        })
 
     def test_translation_validation_preserves_variables_markup_and_newlines(self):
         source = "<basefont color=#fff>Name: ~1_NAME~\n%2d</basefont>"

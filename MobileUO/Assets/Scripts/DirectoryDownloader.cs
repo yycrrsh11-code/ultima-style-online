@@ -213,7 +213,7 @@ public class DirectoryDownloader : DownloaderBase
 
         if (downloadAttemptsPerFile[fileName] >= MAX_DOWNLOAD_ATTEMPTS)
         {
-            var message = $"Error while downloading {fileName}: {error}";
+            var message = $"{fileName} 다운로드에 실패했습니다: {error}";
             downloadPresenter.StopCoroutine(downloadCoroutine);
             downloadCoroutine = null;
             downloadState.StopAndShowError(message);

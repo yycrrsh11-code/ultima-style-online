@@ -1133,6 +1133,9 @@
   <data name="EnterLocation" xml:space="preserve">
     <value>위치 입력</value>
   </data>
+  <data name="LocationExamples" xml:space="preserve">
+    <value>예시:</value>
+  </data>
   <data name="InvalidLocation" xml:space="preserve">
     <value>위치 형식이 올바르지 않습니다. 'X Y' 또는 '0°0'N,0°0'W' 형식으로 입력하세요.</value>
   </data>

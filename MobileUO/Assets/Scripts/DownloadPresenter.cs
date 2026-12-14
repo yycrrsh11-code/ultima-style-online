@@ -61,8 +61,29 @@ public class DownloadPresenter : MonoBehaviour
     {
         backOrCancelButton.gameObject.SetActive(true);
         backOrCancelButtonText.text = "뒤로";
-        errorText.text = error;
+        errorText.text = LocalizeDownloadError(error);
         errorText.gameObject.SetActive(true);
+    }
+
+    private static string LocalizeDownloadError(string error)
+    {
+        const string initialRequest = "Error while making initial request to server: ";
+        if (error != null && error.StartsWith(initialRequest, StringComparison.Ordinal))
+        {
+            return "파일 서버에 처음 연결하지 못했습니다: " + error.Substring(initialRequest.Length);
+        }
+
+        if (error == "Could not determine file list to download")
+        {
+            return "다운로드할 파일 목록을 확인하지 못했습니다.";
+        }
+
+        if (error == "Download directory does not contain UO files such as anim.mul or animationFrame1.uop")
+        {
+            return "다운로드 위치에 anim.mul 또는 animationFrame1.uop 같은 필수 UO 파일이 없습니다.";
+        }
+
+        return error;
     }
 
     public void UpdateView(int numberOfFilesDownloaded, int numberOfFilesToDownload)

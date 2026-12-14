@@ -22,7 +22,7 @@ public class OutlandsDownloader : DownloaderBase
         {
             if (request.isHttpError || request.isNetworkError)
             {
-                var error = $"Error while making initial request to server: {request.error}";
+                var error = $"파일 서버에 처음 연결하지 못했습니다: {request.error}";
                 downloadState.StopAndShowError(error);
                 return;
             }
@@ -58,7 +58,7 @@ public class OutlandsDownloader : DownloaderBase
         {
             if (request.isHttpError || request.isNetworkError)
             {
-                var error = $"Error while making initial request to server: {request.error}";
+                var error = $"파일 서버에 처음 연결하지 못했습니다: {request.error}";
                 downloadState.StopAndShowError(error);
                 return;
             }

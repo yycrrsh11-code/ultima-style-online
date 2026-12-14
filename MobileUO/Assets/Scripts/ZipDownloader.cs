@@ -54,7 +54,7 @@ public class ZipDownloader : DownloaderBase
         }
         catch (Exception e)
         {
-            var error = $"Error while extracting {fileName}: {e}";
+            var error = $"{fileName} 압축을 푸는 중 오류가 발생했습니다: {e}";
             downloadState.StopAndShowError(error);
             yield break;
         }
@@ -124,7 +124,7 @@ public class ZipDownloader : DownloaderBase
         {
             if(downloadAttempts >= MAX_DOWNLOAD_ATTEMPTS)
             {
-                var error = $"Error while downloading {fileName}: {request.error}";
+                var error = $"{fileName} 다운로드에 실패했습니다: {request.error}";
                 downloadPresenter.StopCoroutine(downloadCoroutine);
                 downloadCoroutine = null;
                 downloadState.StopAndShowError(error);

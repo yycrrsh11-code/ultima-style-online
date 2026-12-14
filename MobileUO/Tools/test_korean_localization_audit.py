@@ -25,11 +25,17 @@ ROOT = Path(__file__).resolve().parents[1]
 class KoreanLocalizationAuditTests(unittest.TestCase):
     def test_resource_catalogs_have_no_missing_keys_or_placeholder_errors(self):
         report, _ = resource_coverage()
-        self.assertEqual(report["source_entries"], 660)
-        self.assertEqual(report["translated_entries"], 651)
+        self.assertEqual(report["source_entries"], 661)
+        self.assertEqual(report["translated_entries"], 652)
         self.assertEqual(report["unchanged_entries"], 9)
         self.assertEqual(report["missing_entries"], 0)
         self.assertEqual(report["placeholder_mismatches"], 0)
+
+    def test_location_examples_use_localized_resource(self):
+        source = (ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client/Game/UI/Gumps/LocationGoGump.cs").read_text(encoding="utf-8")
+        catalog = json.loads((ROOT / "ClassicUO.Resources/Localization/ko-KR/ResGumps.json").read_text(encoding="utf-8"))
+        self.assertIn("ResGumps.LocationExamples", source)
+        self.assertEqual(catalog["LocationExamples"], "예시:")
 
     def test_font_audit_ignores_nonprinting_control_characters(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -8,6 +8,7 @@ from collections import Counter, defaultdict
 from hashlib import sha256
 import json
 from functools import lru_cache
+from html.parser import HTMLParser
 from pathlib import Path
 import re
 import sys
@@ -31,6 +32,7 @@ PROTECTED_SOURCE_IDS_PATH = Path(__file__).resolve().parents[1] / "Assets/Resour
 VERIFIED_PRESERVATION_CATEGORIES = frozenset({
     "credit_aliases", "gargish_runic_samples", "escaped_symbol",
     "numbered_resource_labels", "diagnostic_predicates", "official_domain", "faction_abbreviations",
+    "diagnostic_tokens", "filename_literals", "cliloc_resource_keys", "reserved_marker",
 })
 
 
@@ -233,6 +235,73 @@ def content_class(source: str, words_of_power: frozenset[str] | None = None) -> 
         if pattern.search(source):
             return category, None
     return "other_user_text", None
+
+
+class _FormatOnlyTextParser(HTMLParser):
+    """Independently inspect text and attributes hidden by the inventory tag regex."""
+
+    SAFE_ATTRIBUTES = {
+        "align": re.compile(r"left|right|center", re.I),
+        "color": re.compile(r"#[0-9a-f]{6}", re.I),
+        "face": re.compile(r"UO_[A-Za-z0-9_]+"),
+        "size": re.compile(r"big|small|\d+", re.I),
+    }
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.text_parts: list[str] = []
+        self.unsafe_attributes = False
+        self.has_tag = False
+
+    def handle_data(self, data: str) -> None:
+        self.text_parts.append(data)
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.has_tag = True
+        for name, value in attrs:
+            allowed = self.SAFE_ATTRIBUTES.get(name)
+            if allowed is None or value is None or allowed.fullmatch(value) is None:
+                self.unsafe_attributes = True
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.handle_starttag(tag, attrs)
+
+    def handle_endtag(self, tag: str) -> None:
+        self.has_tag = True
+
+
+STRICT_FORMAT_PLACEHOLDER = re.compile(r"~\d+(?:NT)?(?:_[A-Za-z0-9_ ]+)?~")
+
+
+def audit_format_only_exclusions(english: dict[int, str]) -> dict:
+    """Check every auto-excluded format entry with a second, stricter parser."""
+    kinds = Counter()
+    suspicious_ids = []
+    for number, source in english.items():
+        if content_class(source)[0] != "format_only":
+            continue
+        if not source:
+            kinds["empty"] += 1
+            continue
+        if not source.strip():
+            kinds["whitespace"] += 1
+            continue
+        parser = _FormatOnlyTextParser()
+        parser.feed(source)
+        visible = "".join(parser.text_parts)
+        has_placeholder = bool(STRICT_FORMAT_PLACEHOLDER.search(visible))
+        residue = STRICT_FORMAT_PLACEHOLDER.sub("", visible)
+        if residue.strip() or parser.unsafe_attributes:
+            suspicious_ids.append(number)
+        kind = ("mixed" if parser.has_tag and has_placeholder else
+                "tag_only" if parser.has_tag else "placeholder_only")
+        kinds[kind] += 1
+    return {
+        "inspected": sum(kinds.values()),
+        "by_kind": dict(sorted(kinds.items())),
+        "suspicious_count": len(suspicious_ids),
+        "suspicious_ids": suspicious_ids,
+    }
 
 
 def priority(source: str, category: str) -> str:
@@ -589,18 +658,24 @@ def command_audit(args) -> int:
         if HANGUL.search(raw_korean) and format_errors(source, raw_korean):
             source_mismatches.append(number)
     report.update({
-        "effective_translated_ids": effective_ids,
-        "effective_translation_rate_percent": round(100 * effective_ids / len(english), 2) if english else 0,
+        "source_effective_translated_ids_before_duplicate_reuse": effective_ids,
+        "effective_translated_ids": report["runtime_effective_hangul_translation_entries"],
+        "effective_translation_rate_percent": round(
+            100 * report["runtime_effective_hangul_translation_entries"] / len(english), 2
+        ) if english else 0,
         "actual_target_missing": sum(record["needs_translation"] for record in records),
         "overlay_placeholder_or_markup_errors": len(overlay_mismatches),
         "overlay_error_id_sample": overlay_mismatches[:100],
         "korean_source_placeholder_or_markup_error_ids": len(source_mismatches),
         "korean_source_error_id_sample": source_mismatches[:100],
+        "effective_format_error_ids": sum(bool(record["format_errors"]) for record in records),
+        "format_only_recheck": audit_format_only_exclusions(english),
     })
     args.report_json.parent.mkdir(parents=True, exist_ok=True)
     args.report_json.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, ensure_ascii=False, indent=2))
-    return 1 if (report["actual_target_missing"] or overlay_mismatches or source_mismatches
+    return 1 if (report["actual_target_missing"] or overlay_mismatches or report["effective_format_error_ids"]
+                 or report["format_only_recheck"]["suspicious_count"]
                  or report["duplicate_english_ids"] or report["duplicate_korean_ids"]) else 0
 
 

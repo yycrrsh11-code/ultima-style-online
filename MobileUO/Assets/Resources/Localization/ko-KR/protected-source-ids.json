@@ -109,6 +109,116 @@
         "id": 1114495,
         "sha256": "9995e5f5adcdaf9e8261cba1e71d2fa29c5de02f25df319d49e652cb09736531"
       }
+    },
+    {
+      "category": "diagnostic_tokens",
+      "reason": "Trap animation callback identifier; retain executable token",
+      "ids": {
+        "502430": "d006267c7944ac0355b7c54328df2612c785c2c4f1ee6d21558e3e4d56d6b701"
+      },
+      "anchor": {
+        "id": 502429,
+        "sha256": "ff93d0a5632f458b0f0cd3397549ee87b64c9e2d536bcc7e3ec90362dcd2a29c"
+      }
+    },
+    {
+      "category": "diagnostic_tokens",
+      "reason": "Repeated trap animation callback identifier; retain executable token",
+      "ids": {
+        "502652": "d006267c7944ac0355b7c54328df2612c785c2c4f1ee6d21558e3e4d56d6b701"
+      },
+      "anchor": {
+        "id": 502651,
+        "sha256": "0c445a7e70164d84f45a1c36c305df6b2c2e62fb79bcbc432ad54538adbc9f3e"
+      }
+    },
+    {
+      "category": "diagnostic_tokens",
+      "reason": "Faction diagnostic field name; retain code token",
+      "ids": {
+        "1005167": "a204d35df2a34150d7871ae995ba4b784d6d0fa127c691c6a0b60865073cf48c"
+      },
+      "anchor": {
+        "id": 1005166,
+        "sha256": "ee6b23d607603a5a3a6fd748f2184418afd94daa12ea6b9a2cf3b00b3182dd15"
+      }
+    },
+    {
+      "category": "diagnostic_tokens",
+      "reason": "Faction stub routine name amid reload diagnostics; retain code token",
+      "ids": {
+        "1005267": "677b7c2cf4733f70c314b132d0e14db805c8b48531c476a9430a8d2ee1723603"
+      },
+      "anchor": {
+        "id": 1005266,
+        "sha256": "43e3f429be1265d741428de36c0d5ec9ddd227dd0db709797d6df2ac67abac89"
+      }
+    },
+    {
+      "category": "filename_literals",
+      "reason": "World dynamic and facet configuration file names; retain exact file references",
+      "ids": {
+        "1016478": "e5b5660a7811372829463d7d023820996948d59a494df1cd556f0ae94ca8bac0",
+        "1016479": "d94223f8d53f92d29e22cf7ed8dad579a4c56392242091457d2372eadb47e231",
+        "1016480": "53dd1b7df4586a7dab42bbb873d9bb33929885b2a06e1e507053735694bc6c11",
+        "1016481": "84f8882c15902894ca0d627ac76320eb4fc30b98809fc91cbd2447e8cc0f4ac6",
+        "1016482": "b19ec0b57d1aa207b239307df995da2f22f6e1444b2e24ad133077649e768cfe",
+        "1016483": "0a9ee5377bee0007c640e5b0599054837151b7869a6dc3faa222165fb2e7dacc",
+        "1016484": "fdcbe1e799b4534182f927e78d8e8dd2dc97bcc6f97c8331aebb9954edadefeb",
+        "1016485": "1fb8f59091c9541995d170aeeab51f3330fa96aadc573d8225ee181f8965e1fb",
+        "1016486": "42906d413403e4502ae2455ee6e0a5f596d69645e963b935f433b472b12eb980",
+        "1016487": "6658995e469e2ea0d791355a67091846b06f1646f82dd6231efe926de00fb3b5",
+        "1016488": "499d41f8e8e609774d23c93be90189e35424a6a3b9edb5f423376c2f4da01f10",
+        "1016489": "091c4fe6fbc75795920b549f911540483204611545ab505470c2e559cafc5737",
+        "1016490": "f2ef7306f0cef1d94dd84535e413ac1983d04c55e48a06976ac6d52517a4bd99",
+        "1016493": "3cc31613efabc92561f7465e4f41692896142d1facf37b2443e354a4627b58ec",
+        "1016494": "173db64bae52dd211cff360dda5cdd44cb0ff8698037766b9a25f624499906db"
+      },
+      "anchor": {
+        "id": 1016495,
+        "sha256": "f0bab9e276ebcea4a05a4c50693ceba8fbaeb5561f3660e5194f33df74636070"
+      }
+    },
+    {
+      "category": "filename_literals",
+      "reason": "Riding special .wxx file reference; retain exact name",
+      "ids": {
+        "1080052": "05b65e84cd6b509c9cb651a2c9fdf20a8f8101c2ac9e372c8488e3cbc7c568a9"
+      },
+      "anchor": {
+        "id": 1080051,
+        "sha256": "01318dfad2d00cdc90ddb99c0c27dda9c970510443e4de49310eace847d2818b"
+      }
+    },
+    {
+      "category": "cliloc_resource_keys",
+      "reason": "Cliloc resource key names in the cache and faction stone diagnostic block; retain exact keys",
+      "ids": {
+        "1041010": "8e2b784e1fb28e34431832634aa762fdf6733c5e3d97a9ba294f8aff3c37b626",
+        "1041011": "9de2b109a40ad391e313a49c532d7818180362bc1270743da9785e40756efef4",
+        "1041012": "4d04691f36860e62902818d1be74ea7096c0b4bde6e5a579c881c2ed42eae559",
+        "1041013": "8e535e5d94015d6d3eb6140693834ef8b8e04df58c1061e5b87d6c821c85c039",
+        "1041014": "a27bb78445219d307e49af49487f9c5174f093959aa55e230ad210229e7f33da",
+        "1041015": "e52c91711a0028d197648a9506c35e14caa8d512c9ec6f19b1605fddcb010c49",
+        "1041016": "c995e947b6b718a0a499864b5c5f754eb7260efebc10bed6fbcca4eb02056a9d",
+        "1041017": "bf2fc3b52787646603d19822a9af3a3d4308d3f6b98053c50585295c587a4a1e",
+        "1041018": "008106f401375a2d34f8b539ca34e7b16feaff3d9df1d47ab8cda4b8fe3e2c2f"
+      },
+      "anchor": {
+        "id": 1041020,
+        "sha256": "e134ce1dc077ec393fa13ad6ad6fa493f8977b468c4ab7cfae49a96250fdfb50"
+      }
+    },
+    {
+      "category": "reserved_marker",
+      "reason": "Reserved resource marker, not prose",
+      "ids": {
+        "1113309": "52b45f874a60fd21d14543699479e87e579d434f489e5f8736132232057e9384"
+      },
+      "anchor": {
+        "id": 1113308,
+        "sha256": "9bd45bca13b88a0314df607f0876c47703090062c80b8a4c83d49b8f05f5776d"
+      }
     }
   ]
 }

@@ -1430,6 +1430,15 @@ namespace ClassicUO.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Examples:.
+        /// </summary>
+        public static string LocationExamples {
+            get {
+                return ResourceManager.GetString("LocationExamples", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Marker Name.
         /// </summary>
         public static string EnterMarkerName {
