@@ -3145,6 +3145,10 @@ namespace ClassicUO.Network
         private static void DisplayMap(World world, ref StackDataReader p)
         {
             uint serial = p.ReadUInt32BE();
+            // A map can be reopened while an older instance for the same item is
+            // still visible (for example after reconnect or a repeated server open).
+            UIManager.GetGump<MapGump>(serial)?.Dispose();
+
             ushort gumpid = p.ReadUInt16BE();
             ushort startX = p.ReadUInt16BE();
             ushort startY = p.ReadUInt16BE();
