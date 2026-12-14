@@ -227,7 +227,8 @@ namespace Server.Mobiles
                         accepted = true;
                         responseToken = sessionForHeartbeat.Token;
                     }
-                    else Sessions.Remove(owner.Serial);
+                    else if (sessionForHeartbeat != null && sessionForHeartbeat.Token == suppliedToken)
+                        Sessions.Remove(owner.Serial);
                 }
                 else if (operation == 3)
                 {
@@ -435,8 +436,9 @@ namespace Server.Mobiles
                 Item held = owner.Holding;
                 if (held != null)
                 {
+                    bool shouldBounce = !held.Deleted && held.HeldBy == owner && held.Map == Map.Internal;
                     owner.Holding = null;
-                    if (!held.Deleted && held.HeldBy == owner && held.Map == Map.Internal)
+                    if (shouldBounce)
                     {
                         held.Bounce(owner);
                         held.ClearBounce();
