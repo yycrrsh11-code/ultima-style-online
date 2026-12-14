@@ -617,7 +617,7 @@ namespace Server.Custom
     internal sealed class SourceRegionCatalogGump : Gump
     {
         private static readonly string[] Facets = { "펠루카", "트라멜", "일셰나르", "말라스", "토쿠노", "테르무르" };
-        private static readonly SourceRegionEntry[] Entries =
+        private static readonly SourceRegionEntry[] CatalogEntries =
         {
             new SourceRegionEntry(0, "BlackthornDungeon", "던전 정의", "", 0, "", ""),
             new SourceRegionEntry(0, "Blighted Grove", "던전 정의", "", 22, "insanedryad / bogling", "changeling / harpy"),
@@ -1018,7 +1018,7 @@ namespace Server.Custom
         {
             _player = player;
             _facet = Math.Max(0, Math.Min(facet, Facets.Length - 1));
-            foreach (SourceRegionEntry entry in Entries)
+            foreach (SourceRegionEntry entry in CatalogEntries)
                 if (entry.Facet == _facet)
                     _entries.Add(entry);
             _offset = Math.Max(0, Math.Min(offset, Math.Max(0, (_entries.Count - 1) / PageSize) * PageSize));

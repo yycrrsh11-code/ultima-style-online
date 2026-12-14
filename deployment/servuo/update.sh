@@ -61,6 +61,9 @@ rollback() {
     fi
     echo "Previous state restored. Backup retained at $UPDATE_DIR" >&2
   fi
+  # Release the flock explicitly even if a descendant inherited descriptor 9.
+  flock -u 9 || true
+  exec 9>&-
   exit "$rc"
 }
 trap rollback EXIT
@@ -112,17 +115,17 @@ BACKUP_READY=1
 PATCHER=/tmp/servuo-apply-linux-patch-update.sh
 curl --connect-timeout 15 --max-time 120 -fsSL "$RAW_BASE/apply-linux-patch.sh" -o "$PATCHER"
 chmod 700 "$PATCHER"
-"$PATCHER" "$SERVUO_DIR"
+"$PATCHER" "$SERVUO_DIR" 9>&-
 
 cd "$SERVUO_DIR"
 if ! "$DOTNET_DIR/dotnet" build ServUO.sln -c Release -p:Platform=x64 \
     --no-restore -p:UseSharedCompilation=false -p:BuildInParallel=false \
-    -maxcpucount:1 -nodeReuse:false -v:minimal; then
+    -maxcpucount:1 -nodeReuse:false -v:minimal 9>&-; then
   echo 'Existing restore assets were insufficient; restoring packages only (not game data).' >&2
-  "$DOTNET_DIR/dotnet" restore ServUO.sln --ignore-failed-sources
+  "$DOTNET_DIR/dotnet" restore ServUO.sln --ignore-failed-sources 9>&-
   "$DOTNET_DIR/dotnet" build ServUO.sln -c Release -p:Platform=x64 \
     --no-restore -p:UseSharedCompilation=false -p:BuildInParallel=false \
-    -maxcpucount:1 -nodeReuse:false -v:minimal
+    -maxcpucount:1 -nodeReuse:false -v:minimal 9>&-
 fi
 
 cat > "$SERVUO_DIR/ServUO.runtimeconfig.json" <<'JSON'

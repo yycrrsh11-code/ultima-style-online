@@ -34,6 +34,12 @@ class UpdateSafetyTests(unittest.TestCase):
         self.assertIn('if [[ "$STOPPED" -eq 1 ]]; then', self.source)
         self.assertIn("systemctl start servuo.service || true", self.source)
 
+    def test_lock_released_and_build_children_do_not_inherit_it(self):
+        self.assertIn("flock -u 9", self.source)
+        self.assertIn("exec 9>&-", self.source)
+        self.assertEqual(self.source.count("-nodeReuse:false -v:minimal 9>&-"), 2)
+        self.assertIn("restore ServUO.sln --ignore-failed-sources 9>&-", self.source)
+
     def test_update_never_runs_world_creation(self):
         self.assertNotIn("CreateWorld", self.source)
         self.assertNotIn("rm -rf /srv/servuo", self.source)

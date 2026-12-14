@@ -658,7 +658,7 @@ namespace Server.Mobiles
                 BaseInstrument.SetInstrument(owner, selected);
             }
 
-            state.Send(new AutoHuntSlayerInstrumentPacket(targetSerial, selected == null ? 0U : (uint)selected.Serial, accepted));
+            state.Send(new AutoHuntSlayerInstrumentPacket(targetSerial, selected == null ? 0U : (uint)(int)selected.Serial, accepted));
         }
 
         private static BaseInstrument FindOwnedInstrument(Mobile owner, uint serial)
