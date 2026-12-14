@@ -266,3 +266,13 @@ Android에서 최초 로그인/캐릭터 선택/월드 진입, 캐릭터 변경 
 - Unity Editor, Android SDK/NDK, adb, aapt, apksigner, Gradle, and the registered Unity Cloud signing context are unavailable here. No Unity C# compilation, APK build, installation, or device test was performed.
 
 - GitHub merge checkpoint: `d00ae421d5d963e0984a6eea0a44521f12742f11` has the integrated client tree as first parent and reviewed `apk-update-integration` as an additional parent; the tree preserves newer automatic-hunt V2 files.
+
+
+## Unity Cloud build #3 failure triage (2026-12-14)
+
+- User-provided screenshots show Unity Cloud build `#3 Ultima Android` failed. No replay build was started to avoid consuming additional build/storage quota.
+- The screenshots are cropped and do not expose complete compiler diagnostic codes, source paths, or line numbers. Visible fragments include `Next`, `Control.Priority`, and `CLSCompliant`; these alone do not establish the fatal error.
+- Source inspection found a definite inherited-name collision: `AutoHuntBardGump.Priority` shadowed `Control.Priority`. Renamed the button constant to `PriorityButtonId`. Renamed the priority editor helper `Next` to `NextValue` to remove ambiguity without changing behavior.
+- Remote-source checks passed: the constant and all uses are consistent, and the helper has one definition with four call sites. C# compile and Unity Cloud rebuild remain unverified; neither was run in this triage.
+- Before any replay, inspect the full first error block from build #3 (diagnostic code, file, line, and surrounding message) to resolve any remaining compiler failures.
+- Fix commits: `57ad991bfd9bc8bd46c1502dd87058e94e783b6c`, `f4ddd25d66502655c46f8635629537fe263d1dbb`.
