@@ -48,5 +48,25 @@ class DungeonTravelSourceChecks(unittest.TestCase):
         self.assertIn("_lastTravel.TryGetValue(player", CODE)
 
 
+    def test_source_region_catalog_is_browsable_without_unverified_travel(self):
+        catalog = CODE.split("internal sealed class SourceRegionCatalogGump", 1)[1].split("internal sealed class DungeonTravelConfirmGump", 1)[0]
+        self.assertIn("전체 지역 정보", CODE)
+        self.assertEqual(CODE.count("new SourceRegionEntry("), 389)
+        self.assertIn("원본 스폰 정의", catalog)
+        self.assertIn("운영 서버 미검증", catalog)
+        self.assertNotIn("TryTravel(", catalog)
+        self.assertNotIn("MoveToWorld(", catalog)
+        self.assertNotIn("TryWithdraw(", catalog)
+        self.assertIn("DungeonReferenceInfo.Find(d) != null", catalog)
+        self.assertIn("순간이동: 미등록 / 비용 미정", catalog)
+
+    def test_creature_examples_are_source_only(self):
+        detail = CODE.split("internal sealed class SourceRegionDetailGump", 1)[1].split("internal sealed class DungeonTravelConfirmGump", 1)[0]
+        self.assertEqual(len(re.findall(r'case "[a-z]+": return', detail)), 18)
+        self.assertIn("조련 85.5", detail)
+        self.assertIn("드랍 보장 없음", detail)
+        self.assertIn("지급 조건 미검증", detail)
+
+
 if __name__ == "__main__":
     unittest.main()
