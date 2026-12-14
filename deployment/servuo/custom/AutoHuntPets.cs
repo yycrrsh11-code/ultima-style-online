@@ -387,9 +387,11 @@ namespace Server.Mobiles
                     Mobile target = World.FindMobile(unchecked((int)serial));
                     if (target != null)
                     {
-                        if (!IsSessionMobile(owner, session, target, b[6] == 1)) return false;
+                        if (!IsSessionMobile(owner, session, target, owner.Target.Flags == TargetFlags.Harmful)) return false;
+                        if (owner.Target.Flags == TargetFlags.Beneficial && target != owner &&
+                            !(target is BaseCreature beneficialPet && beneficialPet.Controlled && beneficialPet.ControlMaster == owner)) return false;
                     }
-                    else if (!IsSessionItem(owner, session, World.FindItem(unchecked((int)serial)))) return false;
+                    else if (owner.Target.Flags == TargetFlags.Harmful || !IsSessionItem(owner, session, World.FindItem(unchecked((int)serial)))) return false;
                     break;
                 case 0x12: // Legacy cast / use skill only, no arbitrary text commands.
                     if (b.Length < 5 || UInt16At(b, 1) != b.Length || (b[3] != 0x24 && b[3] != 0x56)) return false;
@@ -422,26 +424,30 @@ namespace Server.Mobiles
             Item item = World.FindItem(unchecked((int)UInt32At(lift, 1)));
             if (item == null || item.Deleted || UInt16At(lift, 5) == 0 || UInt16At(lift, 5) > item.Amount ||
                 !IsSessionCorpse(owner, session, item.Parent as Corpse)) return false;
-            if (!DispatchSessionNative(state, lift) || owner.Holding == null) return false;
-            Item held = owner.Holding;
             try
             {
+                if (!DispatchSessionNative(state, lift) || owner.Holding == null) return false;
                 return DispatchSessionNative(state, drop);
             }
             finally
             {
-                // Never leave an automation-owned item on the drag cursor on an exception.
-                if (owner.Holding == held)
+                // Holding was null at entry; any newly held item belongs to this batch.
+                Item held = owner.Holding;
+                if (held != null)
                 {
                     owner.Holding = null;
-                    if (!held.Deleted) { held.Bounce(owner); held.ClearBounce(); }
+                    if (!held.Deleted && held.HeldBy == owner && held.Map == Map.Internal)
+                    {
+                        held.Bounce(owner);
+                        held.ClearBounce();
+                    }
                 }
             }
         }
 
         private static bool DispatchSessionNative(NetState state, byte[] data)
         {
-            PacketHandler handler = PacketHandlers.GetHandler(data[0]);
+            PacketHandler handler = state.GetHandler(data[0]);
             if (handler == null || handler.OnReceive == null ||
                 (handler.Length > 0 && handler.Length != data.Length)) return false;
             if (handler.ThrottleCallback != null && !handler.ThrottleCallback(data[0], state, out bool drop)) return false;
