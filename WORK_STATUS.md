@@ -105,6 +105,6 @@ Android에서 최초 로그인/캐릭터 선택/월드 진입, 캐릭터 변경 
 
 ### GitHub 반영
 
-- 클라이언트: `unity-client`; 구현 커밋 SHA는 GitHub 반영 후 기록한다.
-- 서버: `servuo-production`; 서버 패치 커밋 SHA는 GitHub 반영 후 기록한다.
+- 클라이언트: `unity-client`, 구현 커밋 `de60587ee2358f86aadbe6080ce8074afae18f75`.
+- 서버: `servuo-production`, 서버 패치 커밋 `2a57595eb69e4b8db5a9659722e6d1b7913a2a1b`.
 - 운영 서버 재시작·배포와 Unity Cloud 빌드는 하지 않았다.
