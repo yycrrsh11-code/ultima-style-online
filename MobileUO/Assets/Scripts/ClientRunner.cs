@@ -299,7 +299,7 @@ public class ClientRunner : MonoBehaviour
 
         if (movementJoystick.isActiveAndEnabled && Client.Game.Scene is GameScene gameScene)
         {
-	        if (movementJoystick.Input != Vector2.zero)
+	        if (movementJoystick.Input != UnityEngine.Vector2.zero)
 	        {
 	            Client.Game.UO.World?.AutoHuntManager?.NotifyManualInput();
 	        }
