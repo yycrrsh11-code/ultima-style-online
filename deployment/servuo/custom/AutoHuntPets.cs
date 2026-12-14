@@ -50,7 +50,7 @@ namespace Server.Mobiles
         private static readonly Dictionary<Serial, DateTime> LastSlayerInstrumentRequests = new Dictionary<Serial, DateTime>();
         private static readonly Dictionary<Serial, AutoHuntSession> Sessions = new Dictionary<Serial, AutoHuntSession>();
         private static readonly Dictionary<Serial, DateTime> LastSessionRequests = new Dictionary<Serial, DateTime>();
-        private static readonly Dictionary<Serial, DateTime> LastSessionActions = new Dictionary<Serial, DateTime>();
+        private static readonly Dictionary<Serial, SessionActionWindow> LastSessionActions = new Dictionary<Serial, SessionActionWindow>();
 
         public static void Initialize()
         {
@@ -304,7 +304,7 @@ namespace Server.Mobiles
                     packets.Add(data);
                 }
                 if (reader.Seek(0, System.IO.SeekOrigin.Current) != reader.Size ||
-                    !TryPassTimedRequest(LastSessionActions, owner.Serial, TimeSpan.FromMilliseconds(100))) return;
+                    !TryPassSessionActionRate(owner.Serial)) return;
                 if (count == 2)
                     accepted = TrySessionLoot(state, owner, session, packets[0], packets[1]);
                 else
@@ -318,6 +318,34 @@ namespace Server.Mobiles
             {
                 // Acknowledgment describes admission, not damage, spell success or loot received.
                 state.Send(new AutoHuntSessionResultPacket(4, accepted, token));
+            }
+        }
+
+        private sealed class SessionActionWindow
+        {
+            internal DateTime Start;
+            internal int Count;
+        }
+
+        private static bool TryPassSessionActionRate(Serial owner)
+        {
+            DateTime now = DateTime.UtcNow;
+            lock (RateLimitLock)
+            {
+                if (!LastSessionActions.TryGetValue(owner, out SessionActionWindow window))
+                {
+                    window = new SessionActionWindow { Start = now };
+                    LastSessionActions[owner] = window;
+                }
+                if (now - window.Start >= TimeSpan.FromSeconds(1))
+                {
+                    window.Start = now;
+                    window.Count = 0;
+                }
+                // Allow a short burst of different actions during the same client tick.
+                if (window.Count >= 12) return false;
+                window.Count++;
+                return true;
             }
         }
 
