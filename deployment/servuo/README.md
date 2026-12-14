@@ -33,17 +33,47 @@ tested separately.
 The Linux patch sets `SkillCap=1000`, `TotalSkillCap=12000`, `TotalStatCap=225`,
 and base `StrCap`, `DexCap`, and `IntCap` to 125 in `Config/PlayerCaps.cfg`.
 The fixed-point total skill cap is 12000 (1200.0 skill points). On player
-character load, the patch refreshes saved cap fields without changing base skill
-or stat values. Existing per-skill caps below 100 remain at 100; power-scroll
-caps are preserved through 120 and caps above 120 are bounded to 120. A
-malformed scroll above 120 is rejected. Enhanced stat caps are left intact so
-existing stat-scroll behavior is preserved.
+character load, saved caps below the configured baseline are raised without
+changing base skill or stat values. Existing individual skill caps below 100
+rise to 100; power-scroll caps above 120 are bounded to 120. Existing stat-cap
+scroll effects above 225 and higher saved per-stat caps are preserved. A
+malformed power scroll above 120 is rejected.
 
 These remain source changes until the normal backed-up server updater is
 intentionally run. Existing characters migrate when loaded after that update;
 this repository operation does not rewrite character or world saves.
 
 The source checks run with `python3 -m unittest discover -s deployment/servuo/tests`.
+
+### pub57 content source review
+
+The upstream pub57 checkout was inspected without changing live world data:
+
+- `Config/Expansion.cfg` defaults to `EJ`; `Core.TOL` gates pet training and
+  several mastery/primer drops. This confirms the source default only; an
+  existing shard can have a different expansion setting.
+- The five requested creatures have tame definitions and control slots in
+  their mobile classes: Cu Sidhe 101.1/4, Greater Dragon 104.7/5, Rune Beetle
+  93.9/3, Hiryu 98.7/4, and Nightmare 95.1/2 (minimum taming skill/slots).
+  Upstream spawn XML references them across Twisted Weald, Tokuno, Trammel,
+  Felucca, and Ilshenar. Pet training definitions and its required pet-skill
+  power-scroll check are present. Veterinary, pet stable, resurrection,
+  special-ability and spell code paths are present in source.
+- Bard skills and bard mastery spells are registered. Mastery primers are
+  distributed by champion rewards and have additional boss drop call sites;
+  champion primer distribution is guarded by `Core.TOL`.
+- Imbuing registers its skill handler, checks for soulforge proximity during
+  imbue/unravel, has recipe/loot power-scroll references, and includes soul
+  forge addons/decorations. Runic Reforging source and reward call sites exist.
+- Source acquisition references include Wizard's Crystal Reading Glasses in
+  Filbert's collection reward, Pendant of the Magi in the Tinkering recipe,
+  Crystalline Ring in Shimmering Effusion and collection rewards, Gwennos' Harp
+  and Iolo's Lute in Leviathan/treasure loot pools, and slayer spellbook
+  attributes through runic tools.
+
+These findings establish available code paths, not that an existing world has
+loaded its XML spawners or that bosses, vendors, recipes, and reward systems are
+currently reachable. No spawn regeneration or `CreateWorld` operation was run.
 
 One-command install from the VPS after this branch is pushed:
 
@@ -68,6 +98,23 @@ curl -fsSL https://raw.githubusercontent.com/yycrrsh11-code/ultima-style-online/
 After installation, run the printed private administrator bootstrap command,
 log in with MobileUO, use `CreateWorld`, save, and verify Imbuing, salvage,
 and Runic Reforging before opening the shard to users.
+
+### Read-only server audit
+
+For an existing VPS, this command reads the installed configuration, source,
+build artifact hashes, systemd state, port 2593, and selected spawn/content
+files. It does not stop or restart ServUO and does not read or change account,
+character, or world save contents:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/yycrrsh11-code/ultima-style-online/servuo-production/deployment/servuo/diagnose-readonly.sh | sudo bash
+```
+
+This reports installed settings and the running service start time, not values
+inside ServUO's process. XML entries and source references do not prove that
+spawners, bosses, NPCs, mastery drops, or rewards are active in the live world.
+The report labels live in-memory spawn counts as unavailable; confirm those
+in-game with an authorized administrator before enabling content.
 
 ### Paid town and dungeon travel
 

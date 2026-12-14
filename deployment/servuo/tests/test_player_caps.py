@@ -21,12 +21,14 @@ class PlayerCapsPatchChecks(unittest.TestCase):
 
     def test_existing_character_migration_changes_caps_not_base_values(self):
         self.assertIn("m_Skills.Cap = Config.Get(\"PlayerCaps.TotalSkillCap\", 12000);", SOURCE)
-        self.assertIn("m_StatCap = Config.Get(\"PlayerCaps.TotalStatCap\", 225);", SOURCE)
-        self.assertIn("m_StrCap = Config.Get(\"PlayerCaps.StrCap\", 125);", SOURCE)
-        self.assertIn("m_DexCap = Config.Get(\"PlayerCaps.DexCap\", 125);", SOURCE)
-        self.assertIn("m_IntCap = Config.Get(\"PlayerCaps.IntCap\", 125);", SOURCE)
+        self.assertIn("m_StatCap = Math.Max(m_StatCap, Config.Get(\"PlayerCaps.TotalStatCap\", 225));", SOURCE)
+        self.assertIn("m_StrCap = Math.Max(m_StrCap, Config.Get(\"PlayerCaps.StrCap\", 125));", SOURCE)
+        self.assertIn("m_DexCap = Math.Max(m_DexCap, Config.Get(\"PlayerCaps.DexCap\", 125));", SOURCE)
+        self.assertIn("m_IntCap = Math.Max(m_IntCap, Config.Get(\"PlayerCaps.IntCap\", 125));", SOURCE)
         self.assertIn("skill.CapFixedPoint > 1200", SOURCE)
         self.assertNotIn("skill.BaseFixedPoint =", SOURCE)
+        self.assertIn("old_block = '''m_Player = reader.ReadBool();", SOURCE)
+        self.assertIn("if old_text in text:", SOURCE)
 
     def test_scrolls_above_120_are_rejected_without_being_consumed(self):
         self.assertIn("if (this.Value > 120.0)", SOURCE)

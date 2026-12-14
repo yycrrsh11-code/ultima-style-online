@@ -88,12 +88,13 @@ replace('Config/Compiler.cfg', 'Dynamic=True', 'Dynamic=False')
 set_data_path()
 set_player_caps()
 
-# Existing character saves carry their own caps. Refresh only cap fields while
-# loading; base skill/stat values and stored scroll effects remain untouched.
-replace(
-    'Server/Mobile.cs',
-    'm_Player = reader.ReadBool();',
-    '''m_Player = reader.ReadBool();
+# Existing character saves carry their own caps. Raise saved caps to the new
+# baseline without lowering higher saved stat-scroll effects; base skill/stat
+# values and stored scroll effects remain untouched.
+def set_existing_character_caps():
+    path = root / 'Server/Mobile.cs'
+    text = read_text(path)
+    old_block = '''m_Player = reader.ReadBool();
 
                         if (m_Player)
                         {
@@ -113,8 +114,41 @@ replace(
                                         skill.CapFixedPoint = 1200;
                                 }
                             }
-                        }''',
-)
+                        }'''
+    new_block = '''m_Player = reader.ReadBool();
+
+                        if (m_Player)
+                        {
+                            m_StatCap = Math.Max(m_StatCap, Config.Get("PlayerCaps.TotalStatCap", 225));
+                            m_StrCap = Math.Max(m_StrCap, Config.Get("PlayerCaps.StrCap", 125));
+                            m_DexCap = Math.Max(m_DexCap, Config.Get("PlayerCaps.DexCap", 125));
+                            m_IntCap = Math.Max(m_IntCap, Config.Get("PlayerCaps.IntCap", 125));
+                            if (m_Skills != null)
+                            {
+                                m_Skills.Cap = Config.Get("PlayerCaps.TotalSkillCap", 12000);
+                                int basicSkillCap = Config.Get("PlayerCaps.SkillCap", 1000);
+                                foreach (Skill skill in m_Skills)
+                                {
+                                    if (skill.CapFixedPoint < basicSkillCap)
+                                        skill.CapFixedPoint = basicSkillCap;
+                                    else if (skill.CapFixedPoint > 1200)
+                                        skill.CapFixedPoint = 1200;
+                                }
+                            }
+                        }'''
+    old_text = normalize_newlines(old_block, text)
+    new_text = normalize_newlines(new_block, text)
+    if new_text in text:
+        return
+    if old_text in text:
+        write_text(path, text.replace(old_text, new_text, 1))
+        return
+    anchor = normalize_newlines('m_Player = reader.ReadBool();', text)
+    if anchor not in text:
+        raise SystemExit('existing-character cap migration insertion point not found: Server/Mobile.cs')
+    write_text(path, text.replace(anchor, new_text, 1))
+
+set_existing_character_caps()
 
 # Normal power scroll generation tops out at 120. Reject malformed or legacy
 # scrolls above that limit without consuming them.
