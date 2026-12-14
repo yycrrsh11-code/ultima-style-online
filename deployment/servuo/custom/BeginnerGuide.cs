@@ -93,7 +93,8 @@ namespace Server.Custom
                 "채팅에 [DungeonTravel 을 입력하면 이동 메뉴가 열립니다.",
                 "마을은 2000 골드이며 던전은 요금이 다릅니다.",
                 "초보자 보호 중에는 펠루카 이동이 제한됩니다.",
-                "강한 던전은 충분히 성장한 뒤 도전하세요."
+                "헤이븐 광산: 대지 정령부터 연습, 오우거 로드는 피하세요.",
+                "브리튼 여관 주변에 장비 상인과 기술 교관이 있습니다."
             }
         };
 
@@ -105,7 +106,12 @@ namespace Server.Custom
             AddBackground(0, 0, 370, 334, 5054);
             AddLabel(16, 12, 1153, String.Format("초보자 안내 {0}/{1} - {2}", _page + 1, Titles.Length, Titles[_page]));
             string body = "<BASEFONT COLOR=#FFFFFF>" + String.Join("<BR><BR>", Lines[_page]) + "</BASEFONT>";
-            AddHtml(16, 45, 338, 225, body, false, true);
+            AddHtml(16, 45, 338, _page == 4 ? 185 : 225, body, false, true);
+            if (_page == 4)
+            {
+                AddButton(16, 239, 4005, 4007, 3, GumpButtonType.Reply, 0);
+                AddLabel(50, 239, 1153, "입문 던전 안내 / 무료 이동");
+            }
             if (_page > 0)
             {
                 AddButton(16, 282, 4014, 4016, 1, GumpButtonType.Reply, 0);
@@ -125,7 +131,9 @@ namespace Server.Custom
         {
             if (sender.Mobile != _owner || _owner.Deleted)
                 return;
-            if (info.ButtonID == 1 && _page > 0)
+            if (info.ButtonID == 3 && _page == 4)
+                BeginnerServices.OpenTravel(_owner);
+            else if (info.ButtonID == 1 && _page > 0)
                 BeginnerGuide.Open(_owner, _page - 1);
             else if (info.ButtonID == 2 && _page < Titles.Length - 1)
                 BeginnerGuide.Open(_owner, _page + 1);

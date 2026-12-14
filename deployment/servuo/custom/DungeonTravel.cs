@@ -211,6 +211,17 @@ namespace Server.Custom
             TryTravelTo(player, town.Name, 2000, town.X, town.Y, z, map);
         }
 
+        internal static void TryBeginnerMine(PlayerMobile player, bool returning)
+        {
+            if (!BeginnerServices.CanUseRoute(player, returning))
+            {
+                if (player != null) player.SendMessage(38, "브리튼 여관 또는 광산 입구 근처에서 이용하세요.");
+                return;
+            }
+            Point3D target = returning ? BeginnerServices.BritainInn : BeginnerServices.MineEntry;
+            TryTravelTo(player, returning ? "브리튼 여관" : "헤이븐 광산 입구", 0, target.X, target.Y, target.Z, Map.Trammel);
+        }
+
         private static void TryTravelTo(PlayerMobile player, string name, int cost, int x, int y, int z, Map map)
         {
             if (player == null || player.Deleted || player.NetState == null)
