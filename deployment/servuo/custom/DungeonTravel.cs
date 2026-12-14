@@ -173,6 +173,7 @@ namespace Server.Custom
             {
                 player.CloseGump(typeof(DungeonTravelGump));
                 player.CloseGump(typeof(DungeonTravelConfirmGump));
+                player.CloseGump(typeof(DungeonTravelInfoGump));
                 player.SendGump(new DungeonTravelGump(player));
             }
         }
@@ -435,9 +436,151 @@ namespace Server.Custom
                 if (index >= _offset && index < Math.Min(count, _offset + PageSize))
                 {
                     player.CloseGump(typeof(DungeonTravelConfirmGump));
-                    player.SendGump(new DungeonTravelConfirmGump(player, _page, _offset, index));
+                    if (_page == 1)
+                    {
+                        player.CloseGump(typeof(DungeonTravelInfoGump));
+                        player.SendGump(new DungeonTravelInfoGump(player, _offset, index));
+                    }
+                    else
+                        player.SendGump(new DungeonTravelConfirmGump(player, _page, _offset, index));
                 }
             }
+        }
+    }
+
+    // Reference only: upstream pub57 Felucca spawn definitions, not a live-world scan.
+    // The fee tier is deliberately independent from this advisory combat rating.
+    internal sealed class DungeonReferenceInfo
+    {
+        internal readonly string Threat, Training, Monsters1, Monsters2, Stats, Taming, Loot1, Loot2, Champion;
+        internal DungeonReferenceInfo(string threat, string training, string monsters1, string monsters2,
+            string stats, string taming, string loot1, string loot2, string champion)
+        {
+            Threat = threat; Training = training; Monsters1 = monsters1; Monsters2 = monsters2;
+            Stats = stats; Taming = taming; Loot1 = loot1; Loot2 = loot2; Champion = champion;
+        }
+
+        // Source revision d76bf4443cf76d081ddaf8f57c87ff33749256af.
+        // Recommendations are editorial, not enforced skill requirements.
+        internal static DungeonReferenceInfo Find(DungeonDestination d)
+        {
+            if (d == null || d.Map != Map.Felucca || String.IsNullOrEmpty(d.Name))
+                return null;
+
+            // Only match existing known entrance coordinates. A custom destination must not
+            // inherit misleading reference data merely because its displayed name is similar.
+            if (Matches(d, "Wrong", 2043, 238, 10))
+                return new DungeonReferenceInfo("중상급 / 마법 공격 주의", "주 전투 기술 80~100 권장",
+                    "주카 전사 · 주카 로드", "주카 마법사 · 골렘",
+                    "주카 로드 기본 체력 241~300", "주요 표본 조련 대상 없음",
+                    "아케인 보석 · 일반 전리품", "임뷰잉: 분해 가능한 장비 별도 확인",
+                    "챔피언 설정 확인되지 않음");
+            if (Matches(d, "Despise", 1293, 1080, 0))
+                return new DungeonReferenceInfo("초급~중급 / 깊은 층 주의", "주 전투 기술 50~80 권장",
+                    "리자드맨 · 에틴 · 트롤", "대지 정령 · 오우거 로드",
+                    "리자드맨 58~72 / 에틴 82~99 HP", "주요 표본 조련 대상 없음",
+                    "가시 원피(리자드맨) · 광석", "보석 · 일반 전리품",
+                    "챔피언: 해충 군단 / 보상 조건부");
+            if (Matches(d, "Deceit", 4111, 432, 5))
+                return new DungeonReferenceInfo("중급~상급 / 언데드·마법", "주 전투 기술 70~100 권장",
+                    "스켈레톤 · 구울 · 좀비", "레이스 · 리치 · 리치 로드",
+                    "구울 46~60 / 리치 103~120 HP", "주요 표본 조련 대상 없음",
+                    "무기 · 주문 스크롤", "임뷰잉: 분해 가능한 장비 별도 확인",
+                    "챔피언: 불경한 공포 / 보상 조건부");
+            if (Matches(d, "Covetous", 2499, 919, 0))
+                return new DungeonReferenceInfo("중급~상급 / 거미·언데드", "주 전투 기술 70~100 권장",
+                    "게이저 · 스켈레톤 · 미라", "거대 거미 · 드레드 스파이더",
+                    "게이저 기본 체력 58~75", "거미 조련 조건은 별도 확인",
+                    "나이트셰이드 · 물약", "임뷰잉: 분해 가능한 장비 별도 확인",
+                    "챔피언 설정 확인되지 않음");
+            if (Matches(d, "Shame", 514, 1564, 0))
+                return new DungeonReferenceInfo("초급~최상급 / 층별 편차 큼", "입구 60~80 / 심층 100 이상 권장",
+                    "대지 · 불 · 물 · 공기 정령", "독 정령 · 피 정령 · 크라켄",
+                    "대지 76~93 / 독 256~309 HP", "주요 표본 조련 대상 없음",
+                    "광석 · 보석 · 마법 시약", "임뷰잉: 분해 가능한 장비 별도 확인",
+                    "챔피언 설정 확인되지 않음");
+            if (Matches(d, "Destard", 1176, 2639, 0))
+                return new DungeonReferenceInfo("최상급 / 용의 숨결 주의", "주 전투 기술 100~120 권장",
+                    "드레이크 · 와이번 · 드래곤", "그레이터 드래곤 · 에이션트 웜",
+                    "드래곤 478~495 / 상급 용 1000~2000 HP",
+                    "조련 요구: 84.3 / 93.9 / 104.7",
+                    "드레이크 뿔 원피 / 용 미늘 원피", "용 비늘 · 보석 · 고기",
+                    "챔피언: 냉혈 / 보상 조건부");
+            return null;
+        }
+
+        private static bool Matches(DungeonDestination d, string name, int x, int y, int z)
+        {
+            return d.Name.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0 &&
+                d.X == x && d.Y == y && d.Z == z;
+        }
+    }
+
+    internal sealed class DungeonTravelInfoGump : Gump
+    {
+        private readonly PlayerMobile _player;
+        private readonly int _offset, _index, _x, _y, _z, _cost;
+        private readonly string _name;
+        private readonly Map _map, _sourceMap;
+
+        public DungeonTravelInfoGump(PlayerMobile player, int offset, int index) : base(30, 30)
+        {
+            _player = player; _offset = offset; _index = index; _sourceMap = player.Map;
+            DungeonDestination d = DungeonTravel.Destinations[index];
+            _name = d.Name; _x = d.X; _y = d.Y; _z = d.Z; _map = d.Map; _cost = d.Cost;
+            DungeonReferenceInfo reference = DungeonReferenceInfo.Find(d);
+            AddPage(0);
+            AddBackground(0, 0, 380, 414, 5054);
+            AddLabel(18, 12, 1153, DungeonTravelGump.KoreanDungeonName(d.Name));
+            AddLabel(18, 36, 1153, String.Format("요금 등급: {0} / {1:N0} 골드", d.Difficulty, d.Cost));
+            AddLabel(18, 59, 1153, DungeonTravelGump.FacetName(d.Map));
+            if (reference != null)
+            {
+                AddLabel(18, 84, 63, "원본 펠루카 기준 (실제 스폰 미검증)");
+                AddLabel(18, 107, 1153, "위험도: " + reference.Threat);
+                AddLabel(18, 130, 1153, reference.Training);
+                AddLabel(18, 153, 1153, reference.Monsters1);
+                AddLabel(18, 176, 1153, reference.Monsters2);
+                AddLabel(18, 199, 1153, reference.Stats);
+                AddLabel(18, 222, 1153, reference.Taming);
+                AddLabel(18, 245, 1153, reference.Loot1);
+                AddLabel(18, 268, 1153, reference.Loot2);
+                AddLabel(18, 291, 1153, reference.Champion);
+                AddLabel(18, 314, 1153, reference.Champion.StartsWith("챔피언:") ? "파워스크롤·아티팩트: 챔피언 조건부" : "파워스크롤·아티팩트: 미확인");
+            }
+            else
+            {
+                AddLabel(18, 90, 1153, "사용자 지정 목적지 또는 다른 지역입니다.");
+                AddLabel(18, 114, 1153, "현재 위치의 몬스터 정보는 미확인입니다.");
+            }
+            AddLabel(18, 337, 1153, "권장 숙련도는 참고값 / 드랍 보장 없음");
+            AddButton(18, 370, 4005, 4007, 1, GumpButtonType.Reply, 0);
+            AddLabel(53, 370, 1153, "이동 확인");
+            AddButton(220, 370, 4017, 4019, 2, GumpButtonType.Reply, 0);
+            AddLabel(255, 370, 1153, "목록");
+        }
+
+        public override void OnResponse(NetState sender, RelayInfo info)
+        {
+            if (sender.Mobile != _player || _player.Deleted)
+                return;
+            if (info.ButtonID == 2)
+            {
+                _player.SendGump(new DungeonTravelGump(_player, 1, _offset));
+                return;
+            }
+            if (info.ButtonID != 1 || _index < 0 || _index >= DungeonTravel.Destinations.Count)
+                return;
+            DungeonDestination d = DungeonTravel.Destinations[_index];
+            if (_player.Map != _sourceMap || d.Name != _name || d.X != _x || d.Y != _y ||
+                d.Z != _z || d.Map != _map || d.Cost != _cost)
+            {
+                _player.SendMessage(38, "목적지 정보가 변경되었습니다. 다시 선택해 주세요.");
+                _player.SendGump(new DungeonTravelGump(_player, 1, _offset));
+                return;
+            }
+            _player.CloseGump(typeof(DungeonTravelConfirmGump));
+            _player.SendGump(new DungeonTravelConfirmGump(_player, 1, _offset, _index));
         }
     }
 
