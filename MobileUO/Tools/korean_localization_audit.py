@@ -201,6 +201,8 @@ def main():
                         help="optional user-owned Cliloc.enu or Cliloc.kor; never copied into this repo")
     parser.add_argument("--cliloc-enu", type=Path, help="user-owned English Cliloc file")
     parser.add_argument("--cliloc-kor", type=Path, help="user-owned Korean Cliloc file")
+    parser.add_argument("--unicode-font-dir", type=Path,
+                        help="optional directory containing user-owned unifont.mul and numbered variants")
     parser.add_argument("--cliloc-translations", type=Path,
                         default=ROOT / "Assets/Resources/Localization/ko-KR/cliloc-overrides.json")
     parser.add_argument("--report-json", type=Path, help="write the full machine-readable report")
@@ -274,6 +276,19 @@ def main():
 
     report["font"] = font_coverage(
         text, ROOT / "Assets/Resources/Localization/Fonts/unifont-kor.mul.bytes")
+    report["original_unicode_fonts"] = []
+    if args.unicode_font_dir:
+        original_fonts = [args.unicode_font_dir / ("unifont" + ("" if index == 0 else str(index)) + ".mul")
+                          for index in range(20)]
+        for font_path in original_fonts:
+            if font_path.is_file():
+                coverage = font_coverage(text, font_path)
+                report["original_unicode_fonts"].append({
+                    "file": font_path.name,
+                    "font_glyph_count": coverage["font_glyph_count"],
+                    "unsupported_character_count": coverage["unsupported_character_count"],
+                    "unsupported_characters": coverage["unsupported_characters"],
+                })
     ui = report
     print("UI resources: {translated_entries}/{source_entries} translated ({translation_rate_percent}%); "
           "{unchanged_entries} intentionally unchanged, {missing_entries} missing, "
@@ -282,6 +297,12 @@ def main():
           "{missing_entries} missing".format(**report["game_names"]))
     print("ClassicUO Korean font: {font_glyph_count} glyphs; "
           "{unsupported_character_count} unsupported characters in audited translations".format(**report["font"]))
+    if args.unicode_font_dir:
+        print("Original Unicode fonts: {}/20 files found; per-file coverage recorded".format(
+            len(report["original_unicode_fonts"])))
+        for font in report["original_unicode_fonts"]:
+            print("  {}: {} glyphs; {} audited characters missing".format(
+                font["file"], font["font_glyph_count"], font["unsupported_character_count"]))
     if report["font"]["unsupported_characters"]:
         print("Unsupported: " + report["font"]["unsupported_characters"])
     if args.report_json:

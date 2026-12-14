@@ -10,7 +10,7 @@
 |---|---|---|---|
 | 1 | 서버 스킬·능력치 상한 | 구현 및 소스 검사 통과 | pub57 패처가 `SkillCap=1000`, `TotalSkillCap=12000`, 능력치 합계 225/기본 능력치 125를 적용. 기존 캐릭터 로드 시 저장된 상한 필드 갱신, 숙련도/능력치 값은 보존. >120 파워스크롤 입력은 거부. 운영 서버 적용 및 기존 캐릭터 실제 로드는 미실행. |
 | 1 | 필수 콘텐츠 설정·획득 경로 조사 | 부분 조사 | pub57 기본 `CurrentExpansion=EJ`, TOL 펫 훈련 게이트, 대상 스킬 및 펫 훈련 정의 확인. 기본 spawn XML에서 룬 비틀·히류·그레이터 드래곤·나이트메어 항목, 쿠시데는 Twisted Weald 항목 확인. 소울 포지 장식, Runic Reforging 코드 경로 확인. 획득 소스 검색에서는 Wizard's Crystal Reading Glasses의 Filbert 컬렉션 보상, Pendant of the Magi의 Tinkering 레시피, Crystalline Ring의 Shimmering Effusion 및 보상 컬렉션, 바드 아티팩트의 Leviathan/보물지도 경로를 확인. 기본 월드 파일의 스폰 활성화, 각 보상 서비스/레시피의 실제 운영 설정은 런타임 미검증. |
-| 2 | 전체 한글화 | 부분 완료 | UI 리소스 대조: 660개 중 651개 번역(98.64%), 9개 원문 유지, 키/자리표시자 누락 0. 스킬 58개와 주문 182개 이름은 240/240 번역. Cliloc ENU/KOR 쌍 비교, 용어집·ID 오버레이 반영, 번역률/누락/서식/폰트 검사를 추가. `.kor` 파일 필터와 기존 UOS 설치에서 누락 Cliloc·Unicode 폰트만 추가하는 경로 연결. 기존 이용자는 Cliloc 2종과 서버에 올라온 unifont 슬롯 0~12만 확인해 누락분을 받는다. 작업 환경에서 파일 서버 실데이터 목록/다운로드 접근 불가하여 VPS/기기 검증 대기. 전체 Cliloc 실제 수량과 번역률은 원본이 클라우드 작업공간에 없어 미산출. 내장 폰트 12,244개 글리프, 감사 대상 문자열 지원 누락 0. Android IME/Unicode 송수신은 코드 경로 정적 확인만, 실제 기기 검수 미실행. |
+| 2 | 전체 한글화 | 부분 완료 | UI 리소스 대조: 660개 중 651개 번역(98.64%), 9개 원문 유지, 키/자리표시자 누락 0. 스킬 58개와 주문 182개 이름은 240/240 번역. Cliloc ENU/KOR 쌍 비교, 용어집·ID 오버레이 반영, 번역률/누락/서식/폰트 검사를 추가. `.kor` 파일 필터와 기존 UOS 설치에서 누락 Cliloc·Unicode 폰트만 추가하는 경로 연결. 기존 이용자는 Cliloc 2종과 서버에 올라온 unifont 슬롯 0~12만 확인해 누락분을 받는다. 현장 감사 CLI는 원본 unifont 변형별 글리프 지원도 별도로 산출한다. 작업 환경에서 파일 서버 실데이터 목록/다운로드 접근 불가하여 VPS/기기 검증 대기. 전체 Cliloc 실제 수량과 번역률은 원본이 클라우드 작업공간에 없어 미산출. 내장 폰트 12,244개 글리프, 감사 대상 문자열 지원 누락 0. Android IME/Unicode 송수신은 코드 경로 정적 확인만, 실제 기기 검수 미실행. |
 | 3 | 모바일 오류 수정 | 부분 완료 | `Control.Clear()`의 닫기 버튼 보존 대상 오류 수정. 같은 아이템의 맵 Gump를 다시 열 때 기존 인스턴스를 정리하도록 처리. 두 변경에 회귀 소스 검사 추가. 기기에서 닫기·재접속 및 다른 오류 재현/검증은 Android 런타임/기기가 없어 미실행. 터치, IME, 잘림, 메모리/프레임 조사 계속 필요. |
 | 4–6 | 무료 자동사냥·자동수련·자동채집 | 미착수 | 메뉴, 클라이언트 동작, 서버 검증 연동 모두 미구현. |
 | 7 | 순간이동 메뉴 연결 | 소스 연결 완료, 런타임 미검증 | Unity 모바일 메뉴에 `순간이동` 항목을 추가하고, 게임 씬/연결 상태일 때 pub57 기본 접두사 `[DungeonTravel`을 서버로 전송하도록 연결. 서버의 기존 Gump·비용·검증 경로 재사용. 실제 서버 접속으로 Gump 표시 및 이동 검증은 미실행. |
@@ -21,7 +21,7 @@
 ## 현재 서버 소스 검증
 
 - `python3 -m unittest discover -s deployment/servuo/tests -v`: 6개 통과 (DungeonTravel 3, PlayerCaps 3).
-- `python3 -m unittest discover -s MobileUO/Tools -v`: 최신 실행 25개 통과 (기존 자동 검사 19개 포함, 번역 감사 및 누락 파일 다운로드 경로 검사 추가).
+- `python3 -m unittest discover -s MobileUO/Tools -v`: 최신 실행 26개 통과 (기존 자동 검사 19개 포함, 번역 감사 및 누락 파일 다운로드 경로 검사 추가).
 - `python3 MobileUO/Tools/korean_localization_audit.py`: UI 651/660(98.64%), 스킬·주문 이름 240/240, 9개 UI 원문 유지, 누락 키/자리표시자 오류 0, 감사 대상 문자열의 글꼴 누락 0. `--cliloc-enu` 및 `--cliloc-kor`로 VPS 파일 전체 ID 통계를 계산 가능. 작업환경에서는 원본 접근 불가.
 - `git diff --check`: 서버 작업 트리 통과.
 - 서버 커밋 `df9f17d` (`Set player caps and migrate existing characters`)가 원격 `servuo-production`에 반영됨.

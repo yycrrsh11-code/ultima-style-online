@@ -51,7 +51,7 @@ fields. Run the Korean localization audit with:
 
 ```sh
 python3 MobileUO/Tools/korean_localization_audit.py
-python3 MobileUO/Tools/korean_localization_audit.py --cliloc-enu /srv/uo-client/Cliloc.enu --cliloc-kor /srv/uo-client/Cliloc.kor
+python3 MobileUO/Tools/korean_localization_audit.py --cliloc-enu /srv/uo-client/Cliloc.enu --cliloc-kor /srv/uo-client/Cliloc.kor --unicode-font-dir /srv/uo-client
 ```
 
 The audit checks resource coverage, skill and spell labels, placeholders,
@@ -61,14 +61,16 @@ missing from the bundled renderer font. The current checked UI catalogs contain
 skill names and 182 spell names are translated. The paired Cliloc audit reports
 English and Korean source counts, effective Hangul translation rate,
 English-state entries, raw missing IDs, glossary/override additions, duplicate
-IDs, placeholder errors, and unsupported font glyphs. Cliloc source files
-remain user-owned and are read directly from the supplied paths; none are
-bundled. The parser and audit tests run with
+IDs, placeholder errors, and unsupported font glyphs. The optional font
+directory audits each available `unifont.mul` variant against the same strings
+and reports its coverage separately from the bundled Korean fallback. Cliloc
+source files remain user-owned and are read directly from the supplied paths;
+none are bundled. The parser and audit tests run with
 `python3 -m unittest discover -s MobileUO/Tools`.
 
 The first-download filter accepts `.kor` files. For already-downloaded UOS
-profiles, startup checks for missing `Cliloc.kor`, `Cliloc.enu`, and the three
-Unicode font files used by Korean UI. It reads the existing file listing and
+profiles, startup checks for missing `Cliloc.kor`, `Cliloc.enu`, and available
+Unicode font slots 0 through 12. It reads the existing file listing and
 downloads only advertised missing files, using temporary files, length and
 format validation, retries, and local SHA256 sidecars. Existing game files are
 preserved. The file server could not be reached from the build workspace, so

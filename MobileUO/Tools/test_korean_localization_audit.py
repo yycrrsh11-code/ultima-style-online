@@ -111,6 +111,21 @@ class KoreanLocalizationAuditTests(unittest.TestCase):
             self.assertNotIn("effective_entries", report["cliloc"])
             self.assertIn("1/2 effective Korean", output.getvalue())
 
+    def test_optional_original_unicode_fonts_are_counted_separately(self):
+        with tempfile.TemporaryDirectory() as temp:
+            temp_path = Path(temp)
+            font = bytearray(0x10000 * 4 + 8)
+            struct.pack_into("<I", font, ord("A") * 4, 0x10000 * 4)
+            (temp_path / "unifont.mul").write_bytes(font)
+            report_path = temp_path / "coverage.json"
+            args = ["korean_localization_audit", "--unicode-font-dir", str(temp_path),
+                    "--report-json", str(report_path)]
+            with patch.object(sys, "argv", args), redirect_stdout(StringIO()):
+                self.assertEqual(main(), 0)
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            self.assertEqual(report["original_unicode_fonts"][0]["file"], "unifont.mul")
+            self.assertEqual(report["original_unicode_fonts"][0]["font_glyph_count"], 1)
+
     @staticmethod
     def _write_cliloc(path, entries):
         data = bytearray(struct.pack("<IH", 0, 0))
