@@ -19,6 +19,7 @@ public class ServerConfigurationListPresenter : MonoBehaviour
     
     private void OnEnable()
     {
+        KoreanUiFont.ApplyToHierarchy(gameObject);
         serverConfigurationViewInstance.gameObject.SetActive(false);
         RecreateViews();
         addNewConfigurationButton.onClick.AddListener(OnAddNewConfigurationButtonClicked);
@@ -71,6 +72,7 @@ public class ServerConfigurationListPresenter : MonoBehaviour
         configs.ForEach(config =>
         {
             var view = Instantiate(serverConfigurationViewInstance.gameObject, serverConfigurationViewInstance.transform.parent).GetComponent<ServerConfigurationListItemView>();
+            KoreanUiFont.ApplyToHierarchy(view.gameObject);
             view.SetServerConfiguration(config);
             view.ShowAddButtonInsteadOfEdit(addInsteadOfEdit);
             view.SelectCallback = ServerConfigurationListItemSelect;

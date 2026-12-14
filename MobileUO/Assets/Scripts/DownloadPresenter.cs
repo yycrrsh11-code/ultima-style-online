@@ -40,6 +40,7 @@ public class DownloadPresenter : MonoBehaviour
 
     private void OnEnable()
     {
+        KoreanUiFont.ApplyToHierarchy(gameObject);
         backOrCancelButton.onClick.AddListener(() => BackButtonPressed?.Invoke());
         cellularWarningYesButton.onClick.AddListener(() => CellularWarningYesButtonPressed?.Invoke());
         cellularWarningNoButton.onClick.AddListener(() => CellularWarningNoButtonPressed?.Invoke());
@@ -88,6 +89,7 @@ public class DownloadPresenter : MonoBehaviour
         filesList.ForEach(file =>
         {
             var newFileNameText = Instantiate(filenameTextInstanceGameObject, filenameTextInstanceTransformParent).GetComponent<FileNameView>();
+            KoreanUiFont.ApplyToHierarchy(newFileNameText.gameObject);
             newFileNameText.SetText(file);
             fileNameToFileNameView.Add(file, newFileNameText);
             newFileNameText.gameObject.SetActive(true);

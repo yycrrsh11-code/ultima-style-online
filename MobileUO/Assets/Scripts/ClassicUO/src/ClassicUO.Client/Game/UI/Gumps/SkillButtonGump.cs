@@ -64,7 +64,7 @@ namespace ClassicUO.Game.UI.Gumps
             (
                 label = new Label
                 (
-                    _skill.Name,
+                    KoreanGameNames.Skill(_skill.Name),
                     true,
                     0,
                     Width - 8,

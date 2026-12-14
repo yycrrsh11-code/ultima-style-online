@@ -25,6 +25,7 @@ public class MenuPresenter : MonoBehaviour
 
     void Awake()
     {
+        KoreanUiFont.ApplyToHierarchy(gameObject);
         menuButton.onClick.AddListener(OnMenuButtonClicked);
         
         //Only show login/quit buttons when UO client is running and we're in the login scene
@@ -89,6 +90,7 @@ public class MenuPresenter : MonoBehaviour
     private OptionEnumView GetOptionEnumViewInstance()
     {
         var instance = Instantiate(optionEnumViewInstance.gameObject, optionEnumViewInstance.transform.parent).GetComponent<OptionEnumView>();
+        KoreanUiFont.ApplyToHierarchy(instance.gameObject);
         optionEnumViews.Add(instance);
         return instance;
     }
@@ -96,6 +98,7 @@ public class MenuPresenter : MonoBehaviour
     private void AddHeader(string title)
     {
         var header = Instantiate(headerTemplate, optionEnumViewInstance.transform.parent);
+        KoreanUiFont.ApplyToHierarchy(header.gameObject);
         header.text = title;
         header.gameObject.SetActive(true);
         header.transform.SetAsLastSibling();

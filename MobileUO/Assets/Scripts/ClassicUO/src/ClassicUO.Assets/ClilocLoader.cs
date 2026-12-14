@@ -6,6 +6,7 @@ using ClassicUO.Utility.Logging;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.Json;
 using System.Text;
 using System.Threading.Tasks;
 
@@ -14,6 +15,7 @@ namespace ClassicUO.Assets
     public sealed class ClilocLoader : UOFileLoader
     {
         private string _cliloc;
+        private bool _useKoreanOverrides;
         private readonly Dictionary<int, string> _entries = new Dictionary<int, string>();
 
         public ClilocLoader(UOFileManager fileManager) : base(fileManager)
@@ -27,6 +29,7 @@ namespace ClassicUO.Assets
                 lang = "enu";
             }
 
+            _useKoreanOverrides = string.Equals(lang, "KOR", StringComparison.OrdinalIgnoreCase);
             _cliloc = $"Cliloc.{lang}";
             Log.Trace($"searching for: '{_cliloc}'");
 
@@ -62,6 +65,40 @@ namespace ClassicUO.Assets
             }
 
             ReadCliloc(path);
+
+            if (_useKoreanOverrides)
+            {
+                ApplyKoreanOverrides();
+            }
+        }
+
+        private void ApplyKoreanOverrides()
+        {
+            // User-owned Cliloc.kor remains the preferred base. This bundled, licensed
+            // project overlay fills selected IDs and also works when that file is absent.
+            UnityEngine.TextAsset asset = UnityEngine.Resources.Load<UnityEngine.TextAsset>(
+                "Localization/ko-KR/cliloc-overrides"
+            );
+
+            if (asset == null || string.IsNullOrWhiteSpace(asset.text))
+            {
+                return;
+            }
+
+            Dictionary<int, string> overrides = JsonSerializer.Deserialize<Dictionary<int, string>>(asset.text);
+
+            if (overrides == null)
+            {
+                return;
+            }
+
+            foreach (KeyValuePair<int, string> entry in overrides)
+            {
+                if (!string.IsNullOrWhiteSpace(entry.Value))
+                {
+                    _entries[entry.Key] = string.Intern(entry.Value);
+                }
+            }
         }
 
         void ReadCliloc(string path)

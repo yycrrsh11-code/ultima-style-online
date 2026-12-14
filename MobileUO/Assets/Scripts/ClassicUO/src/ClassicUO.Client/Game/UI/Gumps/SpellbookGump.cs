@@ -414,7 +414,7 @@ namespace ClassicUO.Game.UI.Gumps
                                                 icon.MouseDoubleClick += OnIconDoubleClick;
                                                 icon.DragBegin += OnIconDragBegin;
 
-                                                text = new Label(spell.Name, false, 0x0288, 80, 6)
+                                                text = new Label(KoreanGameNames.CompactSpell(spell.Name), true, 0x0288, 80, 1)
                                                 {
                                                     X = 225 + 44 + 4,
                                                     Y = iconMY + 2
@@ -492,6 +492,7 @@ namespace ClassicUO.Game.UI.Gumps
                                     out string abbreviature,
                                     out string reagents
                                 );
+                                name = KoreanGameNames.Spell(name);
 
                                 if (spellDone % 2 == 0)
                                 {
@@ -539,6 +540,7 @@ namespace ClassicUO.Game.UI.Gumps
                                     out string abbreviature,
                                     out string reagents
                                 );
+                                name = KoreanGameNames.Spell(name);
 
                                 if (spellDone % 2 == 0)
                                 {

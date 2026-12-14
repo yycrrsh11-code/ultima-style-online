@@ -29,9 +29,26 @@ python3 MobileUO/ClassicUO.Resources/Localization/build-ko-resources.py
 dotnet build MobileUO/ClassicUO.Resources/ClassicUO.Resources.csproj --configuration Release
 ```
 
-The game data language defaults to `KOR`; Korean cliloc, item, skill, and world
-names still depend on the Korean client data supplied by the player/server.
-The client UI satellite only translates the bundled resource strings.
+The game data language defaults to `KOR`; licensed Korean client data is used
+when available. The client also supports an ID-preserving Korean override layer at
+`MobileUO/Assets/Resources/Localization/ko-KR/cliloc-overrides.json` and a
+compact Korean Unicode font table generated from the bundled UI font. The
+Noto-derived font is renamed as required by the SIL Open Font License; its
+license is in `MobileUO/Assets/Resources/Fonts/OFL-Noto.txt`.
+
+To extract a translation template from an installed client file, keep the
+output outside the repository and run:
+
+```sh
+python3 MobileUO/Tools/cliloc_catalog.py /path/to/your/Cliloc.enu --template /tmp/Cliloc.ko-KR.json
+python3 MobileUO/Tools/cliloc_catalog.py /path/to/your/Cliloc.enu --translations /tmp/Cliloc.ko-KR.json
+```
+
+The template contains source English, stable Cliloc IDs, and blank translation
+fields. The audit checks missing or unchanged strings, unknown IDs, and Cliloc
+argument placeholders. The bundled override file is currently an empty
+starting catalog; proprietary client data is not bundled. The parser and audit
+tests run with `python3 -m unittest discover -s MobileUO/Tools`.
 
 This branch contains the upstream client project only. It does not change or
 configure an operational game server.

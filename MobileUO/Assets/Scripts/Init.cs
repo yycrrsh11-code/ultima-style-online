@@ -29,6 +29,7 @@ public class Init : MonoBehaviour
     private void Awake()
     {
         ConsoleRedirect.Redirect();
+        KoreanUiFont.ApplyToScene();
         
         UserPreferences.Initialize();
 

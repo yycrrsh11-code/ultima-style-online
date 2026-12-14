@@ -22,6 +22,7 @@ public class OptionEnumView : MonoBehaviour
 
     public void Initialize(Type enumType, UserPreferences.IntPreference intPreference, string labelText, bool useValuesInsteadOfNames, bool usePercentage)
     {
+        KoreanUiFont.ApplyToHierarchy(gameObject);
         this.intPreference = intPreference;
         this.useValuesInsteadOfNames = useValuesInsteadOfNames;
         this.usePercentage = usePercentage;

@@ -375,6 +375,8 @@ public class ClientRunner : MonoBehaviour
 		    Settings.GlobalSettings.UltimaOnlineDirectory = config.GetPathToSaveFiles();
 	    }
 
+        EnsureKoreanUnicodeFonts();
+
 	    //This flag is tied to whether the GameCursor gets drawn, in a convoluted way
 	    //On mobile platform, set this flag to true to prevent the GameCursor from being drawn
 	    Settings.GlobalSettings.RunMouseInASeparateThread = Application.isMobilePlatform;
@@ -409,6 +411,32 @@ public class ClientRunner : MonoBehaviour
 		    Console.WriteLine(e);
 		    OnError?.Invoke(e.ToString());
 	    }
+    }
+
+    private static void EnsureKoreanUnicodeFonts()
+    {
+        if (!string.Equals(Settings.GlobalSettings.Language, "KOR", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var directory = Settings.GlobalSettings.UltimaOnlineDirectory;
+        var fontAsset = Resources.Load<TextAsset>("Localization/Fonts/unifont-kor.mul");
+        if (string.IsNullOrWhiteSpace(directory) || fontAsset == null || fontAsset.bytes.Length == 0)
+        {
+            Debug.LogWarning("Korean Unicode font data is unavailable.");
+            return;
+        }
+
+        Directory.CreateDirectory(directory);
+        foreach (var fileName in new[] { "unifont1.mul", "unifont3.mul" })
+        {
+            var path = Path.Combine(directory, fileName);
+            if (!File.Exists(path))
+            {
+                File.WriteAllBytes(path, fontAsset.bytes);
+            }
+        }
     }
 
     public static void Login()

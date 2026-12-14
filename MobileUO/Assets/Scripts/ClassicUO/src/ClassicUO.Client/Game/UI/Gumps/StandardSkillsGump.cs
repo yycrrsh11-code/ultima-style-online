@@ -393,16 +393,16 @@ namespace ClassicUO.Game.UI.Gumps
 
                 Add(_button);
 
-                int width = Client.Game.UO.FileManager.Fonts.GetWidthASCII(6, group.Name);
+                int width = Client.Game.UO.FileManager.Fonts.GetWidthUnicode(1, group.Name);
 
                 Add
                 (
                     _textbox = new StbTextBox
                     (
-                        6,
+                        1,
                         -1,
                         200,
-                        false,
+                        true,
                         FontStyle.Fixed
                     )
                     {
@@ -624,7 +624,7 @@ namespace ClassicUO.Game.UI.Gumps
                     _textbox.SetText(text);
                 }
 
-                int width = Client.Game.UO.FileManager.Fonts.GetWidthASCII(6, text);
+                int width = Client.Game.UO.FileManager.Fonts.GetWidthUnicode(1, text);
                 int xx = width + 11 + 16;
 
                 if (xx > 0)
@@ -799,7 +799,7 @@ namespace ClassicUO.Game.UI.Gumps
                     Add(_buttonStatus);
 
                     Label name;
-                    Add(name = new Label(skill.Name, false, 0x0288, font: 9));
+                    Add(name = new Label(KoreanGameNames.Skill(skill.Name), true, 0x0288, font: 1));
                     name.X = 22;
 
                     Add(_value = new Label("", false, 0x0288, font: 9));
