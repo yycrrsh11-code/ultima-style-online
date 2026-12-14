@@ -6,6 +6,7 @@ using Server.Gumps;
 using Server.Items;
 using Server.Mobiles;
 using Server.Network;
+using Server.Spells;
 
 namespace Server.Custom
 {
@@ -171,6 +172,7 @@ namespace Server.Custom
             if (e.Mobile is PlayerMobile player)
             {
                 player.CloseGump(typeof(DungeonTravelGump));
+                player.CloseGump(typeof(DungeonTravelConfirmGump));
                 player.SendGump(new DungeonTravelGump(player));
             }
         }
@@ -199,8 +201,11 @@ namespace Server.Custom
             if (index < 0 || index >= _towns.Length)
                 return;
 
+            if (player == null || player.Map == null || player.Map == Map.Internal)
+                return;
+
             TownDestination town = _towns[index];
-            Map map = player != null && player.Map == Map.Trammel ? Map.Trammel : Map.Felucca;
+            Map map = player.Map == Map.Felucca ? Map.Felucca : Map.Trammel;
             int z = map.GetAverageZ(town.X, town.Y);
             TryTravelTo(player, town.Name, 2000, town.X, town.Y, z, map);
         }
@@ -244,7 +249,7 @@ namespace Server.Custom
                     return;
                 }
 
-                if (player.Combatant != null)
+                if (player.Combatant != null || SpellHelper.CheckCombat(player))
                 {
                     player.SendMessage(38, "전투 중에는 이동할 수 없습니다.");
                     return;
@@ -257,7 +262,31 @@ namespace Server.Custom
                 }
 
                 Point3D location = new Point3D(x, y, z);
-                if (!map.CanFit(location, 16, true, false))
+                if (player.Map == map && player.InRange(location, 2))
+                {
+                    player.SendMessage(38, "이미 목적지 근처에 있습니다. 비용은 차감하지 않았습니다.");
+                    return;
+                }
+
+                if (player.Criminal || player.Spell != null || player.Holding != null || player.Frozen || player.Paralyzed
+                    || Server.Factions.Sigil.ExistsOn(player) || Server.Misc.WeightOverloading.IsOverloaded(player)
+                    || Server.Engines.CityLoyalty.CityTradeSystem.HasTrade(player))
+                {
+                    player.SendMessage(38, "현재 상태에서는 순간이동할 수 없습니다.");
+                    return;
+                }
+
+                if ((map == Map.Felucca && player.Young) || (SpellHelper.RestrictRedTravel && player.Murderer && map.Rules != MapRules.FeluccaRules))
+                {
+                    player.SendMessage(38, "현재 캐릭터는 해당 지역에 이동할 수 없습니다.");
+                    return;
+                }
+
+                if (!SpellHelper.CheckTravel(player, TravelCheckType.RecallFrom)
+                    || !SpellHelper.CheckTravel(player, map, location, TravelCheckType.RecallTo))
+                    return;
+
+                if (!map.CanFit(location, 16, true, false) || !map.CanSpawnMobile(x, y, z) || SpellHelper.CheckMulti(location, map))
                 {
                     player.SendMessage(38, "목적지 좌표가 안전하지 않아 이동할 수 없습니다.");
                     return;
@@ -269,7 +298,10 @@ namespace Server.Custom
                     return;
                 }
 
+                // Use the same controlled-pet transport path as ServUO Recall.
+                BaseCreature.TeleportPets(player, location, map, true);
                 player.MoveToWorld(location, map);
+                player.Warmode = false;
                 lock (_travelLock)
                     _lastTravel[player] = now;
                 player.SendMessage(68, "{0}(으)로 이동했습니다. ({1} 골드)", name, cost);
@@ -330,60 +362,155 @@ namespace Server.Custom
 
     public sealed class DungeonTravelGump : Gump
     {
+        private const int PageSize = 6;
         private readonly int _page;
+        private readonly int _offset;
 
-        public DungeonTravelGump(PlayerMobile player, int page = 0) : base(60, 50)
+        public DungeonTravelGump(PlayerMobile player, int page = 0, int offset = 0) : base(30, 30)
         {
             _page = page == 1 ? 1 : 0;
+            int count = _page == 0 ? DungeonTravel.TownCount : DungeonTravel.Destinations.Count;
+            _offset = Math.Max(0, Math.Min(offset, Math.Max(0, (count - 1) / PageSize) * PageSize));
             AddPage(0);
-            int rows = _page == 0 ? DungeonTravel.TownCount : DungeonTravel.Destinations.Count;
-            AddBackground(0, 0, 440, 120 + rows * 28, 5054);
-            AddLabel(25, 15, 1153, "골드 이동");
-            AddButton(25, 40, 4005, 4007, 1000, GumpButtonType.Reply, 0);
-            AddLabel(60, 40, _page == 0 ? 63 : 1153, "마을 (2,000 골드)");
-            AddButton(230, 40, 4005, 4007, 1001, GumpButtonType.Reply, 0);
-            AddLabel(265, 40, _page == 1 ? 63 : 1153, "던전");
+            AddBackground(0, 0, 360, 326, 5054);
+            AddLabel(20, 12, 1153, "순간이동");
+            AddButton(20, 42, 4005, 4007, 1000, GumpButtonType.Reply, 0);
+            AddLabel(55, 42, _page == 0 ? 63 : 1153, "마을");
+            AddButton(180, 42, 4005, 4007, 1001, GumpButtonType.Reply, 0);
+            AddLabel(215, 42, _page == 1 ? 63 : 1153, "던전");
+            Map townMap = player.Map == Map.Felucca ? Map.Felucca : Map.Trammel;
+            AddLabel(20, 67, 1153, _page == 0 ? "마을: 2,000 골드 / " + FacetName(townMap) : "던전 입구 이동 / 지역 및 비용 확인");
+            int y = 94;
+            for (int i = _offset; i < Math.Min(count, _offset + PageSize); i++)
+            {
+                AddButton(20, y, 4005, 4007, i + 1, GumpButtonType.Reply, 0);
+                if (_page == 0)
+                {
+                    AddLabel(55, y, 1153, DungeonTravel.GetTownName(i));
+                }
+                else
+                {
+                    DungeonDestination d = DungeonTravel.Destinations[i];
+                    AddLabel(55, y, 1153, String.Format("{0} / {1}", KoreanDungeonName(d.Name), d.Difficulty));
+                    AddLabel(55, y + 19, 1153, String.Format("{0:N0} 골드 / {1}", d.Cost, FacetName(d.Map)));
+                }
+                y += 31;
+            }
+            if (_offset > 0)
+            {
+                AddButton(20, 291, 4014, 4016, 1002, GumpButtonType.Reply, 0);
+                AddLabel(55, 291, 1153, "이전");
+            }
+            if (_offset + PageSize < count)
+            {
+                AddButton(234, 291, 4005, 4007, 1003, GumpButtonType.Reply, 0);
+                AddLabel(269, 291, 1153, "다음");
+            }
+        }
 
-            int y = 72;
-            if (_page == 0)
-            {
-                for (int i = 0; i < DungeonTravel.TownCount; ++i)
-                {
-                    AddButton(25, y, 4005, 4007, i + 1, GumpButtonType.Reply, 0);
-                    AddLabel(60, y, 1153, String.Format("{0} - 2,000 골드", DungeonTravel.GetTownName(i)));
-                    y += 28;
-                }
-            }
-            else
-            {
-                for (int i = 0; i < DungeonTravel.Destinations.Count; ++i)
-                {
-                    DungeonDestination destination = DungeonTravel.Destinations[i];
-                    AddButton(25, y, 4005, 4007, i + 1, GumpButtonType.Reply, 0);
-                    AddLabel(60, y, 1153, String.Format("{0} · {1} - {2:N0} 골드", destination.Name, destination.Difficulty, destination.Cost));
-                    y += 28;
-                }
-            }
+        internal static string FacetName(Map map)
+        {
+            return map == Map.Felucca ? "펠루카 (PvP)" : map == Map.Trammel ? "트라멜" : map == null ? "알 수 없음" : map.Name;
+        }
+
+        internal static string KoreanDungeonName(string name)
+        {
+            return name.Replace("Wrong", "롱").Replace("Despise", "디스파이즈").Replace("Deceit", "디시트")
+                .Replace("Covetous", "커비터스").Replace("Shame", "셰임").Replace("Destard", "데스타드");
         }
 
         public override void OnResponse(NetState sender, RelayInfo info)
         {
             PlayerMobile player = sender.Mobile as PlayerMobile;
-            if (player == null)
+            if (player == null || player.Deleted)
                 return;
-
             if (info.ButtonID == 1000 || info.ButtonID == 1001)
-            {
-                player.CloseGump(typeof(DungeonTravelGump));
                 player.SendGump(new DungeonTravelGump(player, info.ButtonID == 1001 ? 1 : 0));
-            }
-            else if (info.ButtonID >= 1)
+            else if (info.ButtonID == 1002 || info.ButtonID == 1003)
+                player.SendGump(new DungeonTravelGump(player, _page, _offset + (info.ButtonID == 1002 ? -PageSize : PageSize)));
+            else if (info.ButtonID > 0)
             {
-                if (_page == 0)
-                    DungeonTravel.TryTravelTown(player, info.ButtonID - 1);
-                else
-                    DungeonTravel.TryTravel(player, info.ButtonID - 1);
+                int index = info.ButtonID - 1;
+                int count = _page == 0 ? DungeonTravel.TownCount : DungeonTravel.Destinations.Count;
+                if (index >= _offset && index < Math.Min(count, _offset + PageSize))
+                {
+                    player.CloseGump(typeof(DungeonTravelConfirmGump));
+                    player.SendGump(new DungeonTravelConfirmGump(player, _page, _offset, index));
+                }
             }
+        }
+    }
+
+    internal sealed class DungeonTravelConfirmGump : Gump
+    {
+        private readonly PlayerMobile _player;
+        private readonly int _page, _offset, _index;
+        private readonly string _name;
+        private readonly int _cost, _x, _y, _z;
+        private readonly Map _map;
+        private readonly Map _sourceMap;
+
+        public DungeonTravelConfirmGump(PlayerMobile player, int page, int offset, int index) : base(40, 45)
+        {
+            _player = player;
+            _page = page;
+            _offset = offset;
+            _index = index;
+            _sourceMap = player.Map;
+            if (page == 0)
+            {
+                _name = DungeonTravel.GetTownName(index);
+                _cost = 2000;
+                _map = player.Map == Map.Felucca ? Map.Felucca : Map.Trammel;
+            }
+            else
+            {
+                DungeonDestination d = DungeonTravel.Destinations[index];
+                _name = d.Name;
+                _cost = d.Cost;
+                _x = d.X; _y = d.Y; _z = d.Z; _map = d.Map;
+            }
+
+            AddPage(0);
+            AddBackground(0, 0, 340, 205, 5054);
+            AddLabel(20, 15, 1153, "순간이동 확인");
+            AddLabel(20, 45, 1153, DungeonTravelGump.KoreanDungeonName(_name));
+            AddLabel(20, 70, 1153, DungeonTravelGump.FacetName(_map));
+            AddLabel(20, 95, 1153, String.Format("비용: {0:N0} 골드", _cost));
+            if (_map == Map.Felucca)
+                AddLabel(20, 120, 38, "다른 플레이어에게 공격받을 수 있습니다.");
+            AddButton(20, 155, 4005, 4007, 1, GumpButtonType.Reply, 0);
+            AddLabel(55, 155, 1153, "이동");
+            AddButton(170, 155, 4017, 4019, 2, GumpButtonType.Reply, 0);
+            AddLabel(205, 155, 1153, "취소");
+        }
+
+        public override void OnResponse(NetState sender, RelayInfo info)
+        {
+            if (sender.Mobile != _player || _player.Deleted)
+                return;
+            if (info.ButtonID == 2)
+            {
+                _player.SendGump(new DungeonTravelGump(_player, _page, _offset));
+                return;
+            }
+            if (info.ButtonID != 1 || _player.Map != _sourceMap)
+                return;
+            if (_page == 0)
+            {
+                DungeonTravel.TryTravelTown(_player, _index);
+                return;
+            }
+            if (_index < 0 || _index >= DungeonTravel.Destinations.Count)
+                return;
+            DungeonDestination d = DungeonTravel.Destinations[_index];
+            if (d.Name != _name || d.Cost != _cost || d.X != _x || d.Y != _y || d.Z != _z || d.Map != _map)
+            {
+                _player.SendMessage(38, "목적지가 변경되었습니다. 다시 선택해 주세요.");
+                _player.SendGump(new DungeonTravelGump(_player, _page, _offset));
+                return;
+            }
+            DungeonTravel.TryTravel(_player, _index);
         }
     }
 
