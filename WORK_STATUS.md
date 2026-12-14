@@ -16,13 +16,13 @@
 | 7 | 순간이동 메뉴 연결 | 소스 연결 완료, 런타임 미검증 | Unity 모바일 메뉴에 `순간이동` 항목을 추가하고, 게임 씬/연결 상태일 때 pub57 기본 접두사 `[DungeonTravel`을 서버로 전송하도록 연결. 서버의 기존 Gump·비용·검증 경로 재사용. 실제 서버 접속으로 Gump 표시 및 이동 검증은 미실행. |
 | 8 | APK 자동 업데이트 | 미착수 | 버전 조회, APK 다운로드·SHA256·서명 검증·설치 흐름과 리소스 증분 갱신 미구현. |
 | 9 | 통합 검수 | 진행 중 | 서버 소스 단위 검사 6개 통과. Unity Editor, Android 기기/에뮬레이터, ServUO 컴파일러가 현재 작업 환경에 없어 통합 실행 검증 불가. |
-| 10 | GitHub 반영 | 진행 중 | 서버 상한/기존 캐릭터 마이그레이션: `servuo-production` 커밋 `df9f17d` 푸시 완료. 이번 다운로드/감사 보완은 한글화 후속 커밋 `b0cb25e`에 이어 반영한다. |
+| 10 | GitHub 반영 | 완료 | 서버 상한/기존 캐릭터 마이그레이션은 `servuo-production` 커밋 `df9f17d`에 반영됨. 이번 클라이언트 보완은 `unity-client` 커밋 `688d27e`(KOR Cliloc 파일 해석 및 누락 파일 다운로드), `8635cf1`(원본 Unicode 폰트 감사)로 푸시·원격 파일 확인 완료. |
 
 ## 현재 서버 소스 검증
 
 - `python3 -m unittest discover -s deployment/servuo/tests -v`: 6개 통과 (DungeonTravel 3, PlayerCaps 3).
 - `python3 -m unittest discover -s MobileUO/Tools -v`: 최신 실행 26개 통과 (기존 자동 검사 19개 포함, 번역 감사 및 누락 파일 다운로드 경로 검사 추가).
-- `python3 MobileUO/Tools/korean_localization_audit.py`: UI 651/660(98.64%), 스킬·주문 이름 240/240, 9개 UI 원문 유지, 누락 키/자리표시자 오류 0, 감사 대상 문자열의 글꼴 누락 0. `--cliloc-enu` 및 `--cliloc-kor`로 VPS 파일 전체 ID 통계를 계산 가능. 작업환경에서는 원본 접근 불가.
+- `python3 MobileUO/Tools/korean_localization_audit.py --cliloc-enu /srv/uo-client/Cliloc.enu --cliloc-kor /srv/uo-client/Cliloc.kor --unicode-font-dir /srv/uo-client`: UI 651/660(98.64%), 스킬·주문 이름 240/240, 9개 UI 원문 유지, 누락 키/자리표시자 오류 0, 감사 대상 문자열의 번들 한글 글꼴 누락 0. 작업 환경에서는 파일 서버 연결이 실패해 실제 Cliloc 수량·번역률과 원본 글꼴 결과 미산출.
 - `git diff --check`: 서버 작업 트리 통과.
 - 서버 커밋 `df9f17d` (`Set player caps and migrate existing characters`)가 원격 `servuo-production`에 반영됨.
 - `unity-client` 한글화 기준은 `b0cb25e`. Unity Editor, `dotnet`, Android `adb`는 현재 환경에 없음. 따라서 C# 컴파일, APK 생성, UI/서버 통합 실행 검증은 미실행.
