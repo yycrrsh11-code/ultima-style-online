@@ -88,13 +88,9 @@ public class DirectoryDownloader : DownloaderBase
         if (DownloadState.IsKoreanLocalizationFile(fileName))
         {
             var existingPath = Path.Combine(pathToSaveFiles, fileName);
-            if (File.Exists(existingPath))
+            RestoreInterruptedLocalizationInstall(existingPath);
+            if (File.Exists(existingPath) && downloadState.ValidateInstalledLocalizationFile(fileName, existingPath))
             {
-                if (!downloadState.ValidateInstalledLocalizationFile(fileName, existingPath))
-                {
-                    Debug.LogWarning($"Preserving existing localization file with invalid structure: {fileName}");
-                }
-
                 ++numberOfFilesDownloaded;
                 downloadPresenter.SetFileDownloaded(fileName);
                 downloadPresenter.UpdateView(numberOfFilesDownloaded, numberOfFilesToDownload);
@@ -174,15 +170,50 @@ public class DirectoryDownloader : DownloaderBase
 
         try
         {
-            // Existing game data is preserved. The updater only installs absent files.
-            if (!File.Exists(finalPath))
+            // Keep the original until both the replacement and its checksum are installed.
+            var backupPath = finalPath + ".localization-backup";
+            var checksumPath = finalPath + ".sha256";
+            var checksumBackupPath = checksumPath + ".localization-backup";
+            RestoreInterruptedLocalizationInstall(finalPath);
+
+            bool backedUpFile = false;
+            bool backedUpChecksum = false;
+            try
             {
+                if (File.Exists(finalPath))
+                {
+                    File.Move(finalPath, backupPath);
+                    backedUpFile = true;
+                }
+                if (File.Exists(checksumPath))
+                {
+                    File.Move(checksumPath, checksumBackupPath);
+                    backedUpChecksum = true;
+                }
                 File.Move(temporaryPath, finalPath);
                 DownloadState.RecordLocalizationChecksum(finalPath);
             }
-            else
+            catch
             {
-                File.Delete(temporaryPath);
+                if (File.Exists(finalPath))
+                    File.Delete(finalPath);
+                if (backedUpFile && File.Exists(backupPath))
+                    File.Move(backupPath, finalPath);
+                if (File.Exists(checksumPath))
+                    File.Delete(checksumPath);
+                if (backedUpChecksum && File.Exists(checksumBackupPath))
+                    File.Move(checksumBackupPath, checksumPath);
+                throw;
+            }
+
+            try
+            {
+                if (File.Exists(backupPath)) File.Delete(backupPath);
+                if (File.Exists(checksumBackupPath)) File.Delete(checksumBackupPath);
+            }
+            catch (IOException exception)
+            {
+                Debug.LogWarning($"Old localization backup cleanup failed: {exception.Message}");
             }
 
             Debug.Log($"Downloaded and validated localization file {fileName} ({downloadedBytes} bytes).");
@@ -193,6 +224,26 @@ public class DirectoryDownloader : DownloaderBase
         catch (Exception exception)
         {
             RetryOrStop(fileName, requestUri, exception.Message);
+        }
+    }
+
+    internal static void RestoreInterruptedLocalizationInstall(string finalPath)
+    {
+        var backupPath = finalPath + ".localization-backup";
+        var checksumPath = finalPath + ".sha256";
+        var checksumBackupPath = checksumPath + ".localization-backup";
+        if (File.Exists(backupPath))
+        {
+            // A previous install ended before backup cleanup. Prefer the
+            // original file and its matching checksum until replacement is complete.
+            if (File.Exists(finalPath)) File.Delete(finalPath);
+            File.Move(backupPath, finalPath);
+            if (File.Exists(checksumPath)) File.Delete(checksumPath);
+        }
+        if (File.Exists(checksumBackupPath))
+        {
+            if (File.Exists(checksumPath)) File.Delete(checksumBackupPath);
+            else File.Move(checksumBackupPath, checksumPath);
         }
     }
 

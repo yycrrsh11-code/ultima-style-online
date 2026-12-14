@@ -49,7 +49,7 @@ public class Init : MonoBehaviour
                 var list = Newtonsoft.Json.JsonConvert.DeserializeObject<List<ServerConfiguration>>(json);
                 if (list != null && list.Count > 0)
                 {
-                    supportedServerConfigurationsList = list;
+                    supportedServerConfigurationsList = MergeBundledConfigurations(list);
                 }
             }
             catch (Exception e)
@@ -60,37 +60,68 @@ public class Init : MonoBehaviour
         
         ServerConfigurationModel.Initialize(supportedServerConfigurationsList);
         StartCoroutine(FetchUpdatedSupportedServerConfigurations());
-        
-        StateManager.GoToState<BootState>();
-        
+
         ExternalStoragePath = GetAndroidExternalFilesDir();
+        StateManager.GoToState<BootState>();
     }
 
     private IEnumerator FetchUpdatedSupportedServerConfigurations()
     {
-        var request = new UnityWebRequest(supportedServerConfigurationsUrl);
-        request.downloadHandler = new DownloadHandlerBuffer();
-        yield return request.SendWebRequest();
-        if (string.IsNullOrEmpty(request.downloadHandler.error) == false)
+        using (var request = UnityWebRequest.Get(supportedServerConfigurationsUrl))
         {
-            Debug.LogError(request.downloadHandler.error);
-            yield break;
-        }
-        
-        try
-        {
-            var json = request.downloadHandler.text;
-            var list = Newtonsoft.Json.JsonConvert.DeserializeObject<List<ServerConfiguration>>(json);
-            if (list != null && list.Count > 0)
+            request.timeout = 8;
+            yield return request.SendWebRequest();
+            if (request.result != UnityWebRequest.Result.Success)
             {
-                ServerConfigurationModel.SupportedServerConfigurations = list;
-                PlayerPrefs.SetString(downloadedSupportedServerConfigurationsPrefKey, json);
+                Debug.LogWarning($"Supported server list unavailable: {request.error}");
+                yield break;
+            }
+
+            try
+            {
+                var json = request.downloadHandler.text;
+                var list = Newtonsoft.Json.JsonConvert.DeserializeObject<List<ServerConfiguration>>(json);
+                if (list != null && list.Count > 0)
+                {
+                    ServerConfigurationModel.SupportedServerConfigurations = MergeBundledConfigurations(list);
+                    PlayerPrefs.SetString(downloadedSupportedServerConfigurationsPrefKey, json);
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogError(e);
             }
         }
-        catch (Exception e)
+    }
+
+    // A downloaded community list must never remove or override the dedicated
+    // shard bundled with this client. Preserve other downloaded entries.
+    private List<ServerConfiguration> MergeBundledConfigurations(List<ServerConfiguration> downloaded)
+    {
+        var merged = new List<ServerConfiguration>();
+        if (downloaded != null)
         {
-            Debug.LogError(e);
+            foreach (var configuration in downloaded)
+            {
+                if (configuration != null && !string.IsNullOrEmpty(configuration.Name))
+                    merged.Add(configuration);
+            }
         }
+
+        foreach (var bundled in supportedServerConfigurations.ServerConfigurations)
+        {
+            if (bundled == null || string.IsNullOrEmpty(bundled.Name))
+                continue;
+
+            var index = merged.FindIndex(configuration =>
+                string.Equals(configuration.Name, bundled.Name, StringComparison.Ordinal));
+            if (index >= 0)
+                merged[index] = bundled;
+            else
+                merged.Add(bundled);
+        }
+
+        return merged;
     }
 
     private static string GetAndroidExternalFilesDir()

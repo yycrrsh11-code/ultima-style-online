@@ -26,6 +26,8 @@ public class DownloadState : IState
     
     private ServerConfiguration serverConfiguration;
     private DownloaderBase downloader;
+    private UnityWebRequest listingRequest;
+    private bool isActive;
     private const string H_REF_PATTERN = @"<a\shref=[^>]*>([^<]*)<\/a>";
 
     public DownloadState(DownloadPresenter downloadPresenter)
@@ -55,10 +57,19 @@ public class DownloadState : IState
 
     public void Enter()
     {
+        isActive = true;
         Screen.sleepTimeout = SleepTimeout.NeverSleep;
         serverConfiguration = ServerConfigurationModel.ActiveConfiguration;
+        if (serverConfiguration == null ||
+            !int.TryParse(serverConfiguration.FileDownloadServerPort, out var port) ||
+            port < 1 || port > 65535 ||
+            string.IsNullOrWhiteSpace(serverConfiguration.FileDownloadServerUrl))
+        {
+            downloadPresenter.gameObject.SetActive(true);
+            StopAndShowError("파일 다운로드 서버 설정이 올바르지 않습니다.");
+            return;
+        }
         Debug.Log($"Downloading files to {serverConfiguration.GetPathToSaveFiles()}");
-        var port = int.Parse(serverConfiguration.FileDownloadServerPort);
         
         if (Application.isEditor && string.IsNullOrEmpty(serverConfiguration.ClientPathForUnityEditor) == false)
         {
@@ -98,45 +109,36 @@ public class DownloadState : IState
                 //Get list of files to download from server
                 var uri = GetUri(serverConfiguration.FileDownloadServerUrl, port);
                 var request = UnityWebRequest.Get(uri);
+                listingRequest = request;
                 //This request should not take more than 5 seconds, the amount of data being received is very small
                 request.timeout = 5;
                 request.SendWebRequest().completed += operation =>
                 {
-                    if (request.isHttpError || request.isNetworkError)
-                    {
-                        var error = $"Error while making initial request to server: {request.error}";
-                        StopAndShowError(error);
+                    if (!isActive || listingRequest != request)
                         return;
-                    }
 
-                    var headers = request.GetResponseHeaders();
-
-                    if (headers.TryGetValue("Content-Type", out var contentType))
+                    listingRequest = null;
+                    try
                     {
-                        if (contentType.Contains("application/json"))
+                        if (request.result != UnityWebRequest.Result.Success)
                         {
-                            //Parse json response to get list of files
-                            Debug.Log($"Json response: {request.downloadHandler.text}");
-                            FilesToDownload = Newtonsoft.Json.JsonConvert.DeserializeObject<List<string>>(request.downloadHandler.text);
+                            StopAndShowError($"Error while making initial request to server: {request.error}");
+                            return;
                         }
-                        else if (contentType.Contains("text/html"))
-                        {
-                            FilesToDownload = new List<string>(Regex
-                                .Matches(request.downloadHandler.text, H_REF_PATTERN, RegexOptions.IgnoreCase)
-                                .Cast<Match>()
-                                .Select(match => match.Groups[1].Value));
-                        }
-                    }
 
-                    if (FilesToDownload != null)
-                    {
-                        FilesToDownload.RemoveAll(file => NeededUoFileExtensions.Any(file.Contains) == false
-                            || file != Path.GetFileName(file) || file.Contains("/") || file.Contains("\\"));
+                        FilesToDownload = ParseFileList(request);
+                        FilesToDownload.RemoveAll(file => string.IsNullOrEmpty(file) ||
+                            NeededUoFileExtensions.Any(file.Contains) == false ||
+                            file != Path.GetFileName(file) || file.Contains("/") || file.Contains("\\"));
                         SetFileListAndDownload(FilesToDownload);
                     }
-                    else
+                    catch (Exception exception)
                     {
-                        StopAndShowError("Could not determine file list to download");
+                        StopAndShowError($"Could not read file list: {exception.Message}");
+                    }
+                    finally
+                    {
+                        request.Dispose();
                     }
                 };
             }
@@ -172,16 +174,29 @@ public class DownloadState : IState
     {
         var dataPath = serverConfiguration.GetPathToSaveFiles();
         var missing = new List<string>();
+        var hasInvalidInstalledFile = false;
         foreach (var file in KoreanLocalizationFiles)
         {
             var path = Path.Combine(dataPath, file);
+            try
+            {
+                DirectoryDownloader.RestoreInterruptedLocalizationInstall(path);
+            }
+            catch (IOException exception)
+            {
+                downloadPresenter.gameObject.SetActive(true);
+                StopAndShowError($"한국어 파일 복구에 실패했습니다: {exception.Message}");
+                return;
+            }
             if (!File.Exists(path))
             {
                 missing.Add(file);
             }
             else if (!ValidateInstalledLocalizationFile(file, path))
             {
-                Debug.LogWarning($"Installed localization file failed integrity checks and was preserved: {file}");
+                Debug.LogWarning($"Installed localization file failed integrity checks; requesting a verified replacement: {file}");
+                hasInvalidInstalledFile = true;
+                missing.Add(file);
             }
         }
 
@@ -192,31 +207,54 @@ public class DownloadState : IState
         }
 
         var request = UnityWebRequest.Get(GetUri(serverConfiguration.FileDownloadServerUrl, port));
+        listingRequest = request;
         request.timeout = 5;
         request.SendWebRequest().completed += operation =>
         {
-            if (request.result != UnityWebRequest.Result.Success)
+            if (!isActive || listingRequest != request)
+                return;
+
+            listingRequest = null;
+            try
             {
-                Debug.LogWarning($"Korean client data list unavailable; continuing with installed files: {request.error}");
+                if (request.result != UnityWebRequest.Result.Success)
+                {
+                    if (hasInvalidInstalledFile)
+                        StopAndShowError($"손상된 한국어 파일을 다시 받을 수 없습니다: {request.error}");
+                    else
+                        StateManager.GoToState<GameState>();
+                    return;
+                }
+
+                var available = ParseFileList(request);
+                var filesToFetch = missing
+                    .Where(file => available.Any(remote => string.Equals(Path.GetFileName(remote), file, StringComparison.OrdinalIgnoreCase)))
+                    .ToList();
+
+                if (filesToFetch.Count == 0)
+                {
+                    Debug.LogWarning("File server listing did not advertise the missing Korean Cliloc or Unicode font files.");
+                    if (hasInvalidInstalledFile)
+                        StopAndShowError("손상된 한국어 파일이 서버 목록에 없습니다.");
+                    else
+                        StateManager.GoToState<GameState>();
+                    return;
+                }
+
+                SetLocalizationFilesAndDownload(filesToFetch);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning($"Could not read Korean file list: {exception.Message}");
+                if (hasInvalidInstalledFile)
+                    StopAndShowError($"손상된 한국어 파일 목록을 읽을 수 없습니다: {exception.Message}");
+                else
+                    StateManager.GoToState<GameState>();
+            }
+            finally
+            {
                 request.Dispose();
-                StateManager.GoToState<GameState>();
-                return;
             }
-
-            var available = ParseFileList(request);
-            request.Dispose();
-            var filesToFetch = missing
-                .Where(file => available.Any(remote => string.Equals(Path.GetFileName(remote), file, StringComparison.OrdinalIgnoreCase)))
-                .ToList();
-
-            if (filesToFetch.Count == 0)
-            {
-                Debug.LogWarning("File server listing did not advertise the missing Korean Cliloc or Unicode font files.");
-                StateManager.GoToState<GameState>();
-                return;
-            }
-
-            SetLocalizationFilesAndDownload(filesToFetch);
         };
     }
 
@@ -295,7 +333,8 @@ public class DownloadState : IState
         var checksumPath = path + ".sha256";
         if (File.Exists(checksumPath))
         {
-            return string.Equals(ComputeSha256(path), File.ReadAllText(checksumPath, Encoding.ASCII).Trim(), StringComparison.OrdinalIgnoreCase);
+            return ValidateLocalizationFile(fileName, path) &&
+                string.Equals(ComputeSha256(path), File.ReadAllText(checksumPath, Encoding.ASCII).Trim(), StringComparison.OrdinalIgnoreCase);
         }
 
         if (!ValidateLocalizationFile(fileName, path))
@@ -434,6 +473,10 @@ public class DownloadState : IState
 
     public void Exit()
     {
+        isActive = false;
+        listingRequest?.Abort();
+        listingRequest?.Dispose();
+        listingRequest = null;
         Screen.sleepTimeout = SleepTimeout.SystemSetting;
         
         downloadPresenter.ClearFileList();

@@ -30,7 +30,19 @@ public static class ServerConfigurationModel
     public static void Initialize(List<ServerConfiguration> serverConfigurations)
     {
         var json = PlayerPrefs.GetString(serverConfigurationsKey, string.Empty);
-        ServerConfigurations = string.IsNullOrEmpty(json) == false ? JsonConvert.DeserializeObject<List<ServerConfiguration>>(json) : new List<ServerConfiguration>();
+        try
+        {
+            ServerConfigurations = string.IsNullOrEmpty(json)
+                ? new List<ServerConfiguration>()
+                : JsonConvert.DeserializeObject<List<ServerConfiguration>>(json) ?? new List<ServerConfiguration>();
+        }
+        catch (JsonException exception)
+        {
+            // Keep the stored value for diagnosis; boot with the bundled shard.
+            Debug.LogWarning($"Saved server list could not be read: {exception.Message}");
+            ServerConfigurations = new List<ServerConfiguration>();
+        }
+        ServerConfigurations.RemoveAll(configuration => configuration == null);
         DefaultConfiguration = GetDefaultConfiguration();
         SupportedServerConfigurations = new List<ServerConfiguration>(serverConfigurations);
     }

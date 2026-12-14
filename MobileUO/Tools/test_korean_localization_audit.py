@@ -31,10 +31,11 @@ class KoreanLocalizationAuditTests(unittest.TestCase):
         self.assertEqual(report["missing_entries"], 0)
         self.assertEqual(report["placeholder_mismatches"], 0)
 
-    def test_location_examples_use_localized_resource(self):
+    def test_location_examples_show_korean_label_without_missing_dll_member(self):
         source = (ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client/Game/UI/Gumps/LocationGoGump.cs").read_text(encoding="utf-8")
         catalog = json.loads((ROOT / "ClassicUO.Resources/Localization/ko-KR/ResGumps.json").read_text(encoding="utf-8"))
-        self.assertIn("ResGumps.LocationExamples", source)
+        self.assertIn('new Label("좌표 예시"', source)
+        self.assertNotIn("ResGumps.LocationExamples", source)
         self.assertEqual(catalog["LocationExamples"], "예시:")
 
     def test_font_audit_ignores_nonprinting_control_characters(self):
