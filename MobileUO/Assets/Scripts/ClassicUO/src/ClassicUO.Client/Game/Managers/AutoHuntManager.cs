@@ -88,6 +88,11 @@ namespace ClassicUO.Game.Managers
                     settings.ExcludedGraphics = new List<ushort>();
                 }
 
+                if (settings.AllowedGraphics == null)
+                {
+                    settings.AllowedGraphics = new List<ushort>();
+                }
+
                 return settings;
             }
         }
@@ -292,6 +297,36 @@ namespace ClassicUO.Game.Managers
                 Settings.ExcludedGraphics.Add(selected.Graphic);
                 _lastReason = "선택한 몬스터 종류를 제외했습니다";
             }
+        }
+
+        public void AddCurrentTargetType()
+        {
+            Mobile selected = _world.Mobiles.Get(_world.TargetManager.SelectedTarget);
+            if (selected == null || selected == _world.Player || selected.IsHuman || selected.IsRenamable)
+            {
+                _lastReason = "대상 목록에 추가할 몬스터를 먼저 선택하세요";
+                return;
+            }
+
+            if (!Settings.AllowedGraphics.Contains(selected.Graphic))
+            {
+                Settings.AllowedGraphics.Add(selected.Graphic);
+            }
+
+            Settings.UseAllowedGraphics = true;
+            _lastReason = "선택한 몬스터 종류만 대상으로 설정했습니다";
+        }
+
+        public void ToggleAllowedGraphics()
+        {
+            if (!Settings.UseAllowedGraphics && Settings.AllowedGraphics.Count == 0)
+            {
+                _lastReason = "먼저 몬스터 종류를 추가하세요";
+                return;
+            }
+
+            Settings.UseAllowedGraphics = !Settings.UseAllowedGraphics;
+            _lastReason = Settings.UseAllowedGraphics ? "대상 목록 필터를 켰습니다" : "대상 목록 필터를 껐습니다";
         }
 
         public string GetStatusText()
@@ -747,6 +782,11 @@ namespace ClassicUO.Game.Managers
         private bool IsAttackable(Mobile mobile)
         {
             if (mobile == null || mobile == _world.Player || mobile.IsDead || mobile.IsHuman || mobile.IsRenamable || Settings.ExcludedGraphics.Contains(mobile.Graphic))
+            {
+                return false;
+            }
+
+            if (Settings.UseAllowedGraphics && !Settings.AllowedGraphics.Contains(mobile.Graphic))
             {
                 return false;
             }

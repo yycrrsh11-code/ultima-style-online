@@ -142,7 +142,7 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
 
     def test_running_hunt_switches_to_compact_status_with_stop_control(self):
         self.assertIn("if (active && !_wasActive)", self.gump)
-        self.assertIn("_background.Height = _compactMode ? 170 : 455", self.gump)
+        self.assertIn("_background.Height = _compactMode ? 170 : 500", self.gump)
         self.assertIn("_status.Y = 78", self.gump)
         self.assertIn("_stopButton", self.gump)
 
@@ -152,6 +152,13 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
         self.assertIn("UsePets = preset == AutoHuntPreset.Tamer || preset == AutoHuntPreset.Hybrid", self.settings)
         self.assertIn("UseDiscordance = preset == AutoHuntPreset.Bard || preset == AutoHuntPreset.Hybrid", self.settings)
         self.assertIn("SpellDefinition.FullIndexGetSpell(Settings.SpellID)", self.manager)
+
+    def test_target_selection_allow_list_is_persisted_and_enforced(self):
+        self.assertIn("AllowedGraphics", self.settings)
+        self.assertIn("AddCurrentTargetType()", self.manager)
+        self.assertIn("Settings.UseAllowedGraphics && !Settings.AllowedGraphics.Contains(mobile.Graphic)", self.manager)
+        self.assertIn("ButtonAllowTargetType", self.gump)
+        self.assertIn("ButtonTargetFilter", self.gump)
 
     def test_auto_training_and_gathering_are_not_implemented_in_this_phase(self):
         self.assertFalse((CLIENT / "Game/Managers/AutoTrainingManager.cs").exists())

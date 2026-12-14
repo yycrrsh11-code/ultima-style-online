@@ -35,6 +35,8 @@ namespace ClassicUO.Configuration
         public int PetStopAtPercent { get; set; } = 25;
         public int ManaRestAtPercent { get; set; } = 20;
         public List<ushort> ExcludedGraphics { get; set; } = new List<ushort>();
+        public bool UseAllowedGraphics { get; set; }
+        public List<ushort> AllowedGraphics { get; set; } = new List<ushort>();
 
         public void ApplyPreset(AutoHuntPreset preset)
         {
