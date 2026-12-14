@@ -220,10 +220,79 @@ namespace ClassicUO.Network
             Statistics.Update();
         }
 
+        // Synchronous automatic action scope. Capture only known combat/item
+        // packets; unrelated manual traffic and safety cleanup stay on the native path.
+        [ThreadStatic] private static System.Collections.Generic.List<byte[]> _autoActionPackets;
+        [ThreadStatic] private static uint _autoActionToken;
+
+        internal void BeginAutoAction(uint token)
+        {
+            if (_autoActionPackets != null) throw new InvalidOperationException("Nested auto action scope");
+            _autoActionToken = token;
+            _autoActionPackets = new System.Collections.Generic.List<byte[]>(2);
+        }
+
+        internal void EndAutoAction(bool completed)
+        {
+            var packets = _autoActionPackets;
+            uint token = _autoActionToken;
+            _autoActionPackets = null;
+            _autoActionToken = 0;
+            if (!completed || token == 0 || packets == null || packets.Count == 0 || packets.Count > 2) return;
+            foreach (var packet in packets) if (packet.Length < 5 || packet.Length > 64) return;
+            if (packets.Count == 2 && (packets[0][0] != 0x07 || packets[1][0] != 0x08)) return;
+            if (packets.Count == 1 && (packets[0][0] == 0x07 || packets[0][0] == 0x08)) return;
+            int size = 11;
+            foreach (var packet in packets) size += 1 + packet.Length;
+            var envelope = new byte[size];
+            envelope[0] = 0xBF;
+            envelope[1] = (byte)(size >> 8);
+            envelope[2] = (byte)size;
+            envelope[3] = 0x7F;
+            envelope[4] = 0x13;
+            envelope[5] = 2;
+            envelope[6] = (byte)(token >> 24);
+            envelope[7] = (byte)(token >> 16);
+            envelope[8] = (byte)(token >> 8);
+            envelope[9] = (byte)token;
+            envelope[10] = (byte)packets.Count;
+            int offset = 11;
+            foreach (var packet in packets)
+            {
+                envelope[offset++] = (byte)packet.Length;
+                Array.Copy(packet, 0, envelope, offset, packet.Length);
+                offset += packet.Length;
+            }
+            Send(envelope, true);
+        }
+
+        private static bool IsAutoActionPacket(Span<byte> message)
+        {
+            switch (message[0])
+            {
+                case 0x05: case 0x06: case 0x07: case 0x08:
+                case 0x12: case 0x6C: case 0xD7: return true;
+                case 0xBF:
+                    return message.Length >= 5 && message[3] == 0
+                        && (message[4] == 0x1C || message[4] == 0x09 || message[4] == 0x0A);
+                default: return false;
+            }
+        }
+
         public void Send(Span<byte> message, bool ignorePlugin = false, bool skipEncryption = false)
         {
             if (!IsConnected || message.IsEmpty)
             {
+                return;
+            }
+
+            if (_autoActionPackets != null && IsAutoActionPacket(message))
+            {
+                // Invalid/oversized batches must never escape as unverified native actions.
+                if (message.Length >= 5 && message.Length <= 64 && _autoActionPackets.Count < 3)
+                    _autoActionPackets.Add(message.ToArray());
+                else if (_autoActionPackets.Count < 3)
+                    _autoActionPackets.Add(new byte[1]);
                 return;
             }
 
