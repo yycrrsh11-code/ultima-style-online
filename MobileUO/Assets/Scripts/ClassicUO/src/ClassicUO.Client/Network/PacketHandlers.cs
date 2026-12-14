@@ -4166,6 +4166,10 @@ namespace ClassicUO.Network
                     ReadAutoHuntSlayerInstrumentResult(world, ref p);
                     break;
 
+                case 0x7F10: // server-authoritative AutoHunt session state
+                    ReadAutoHuntSessionResult(world, ref p);
+                    break;
+
                 case 0:
                     break;
 
@@ -4826,6 +4830,19 @@ namespace ClassicUO.Network
             uint targetSerial = p.ReadUInt32BE();
             bool accepted = p.ReadUInt8() != 0;
             world.AutoHuntManager.ReceivePetOrderResult(petSerial, order, targetSerial, accepted);
+        }
+
+        private static void ReadAutoHuntSessionResult(World world, ref StackDataReader p)
+        {
+            if (world?.AutoHuntManager == null || p.Remaining < 7 || p.ReadUInt8() != 1)
+            {
+                return;
+            }
+
+            byte operation = p.ReadUInt8();
+            bool accepted = p.ReadUInt8() != 0;
+            uint token = p.ReadUInt32BE();
+            world.AutoHuntManager.ReceiveServerSessionResult(operation, accepted, token);
         }
 
         private static void ReadAutoHuntBardStatus(World world, ref StackDataReader p)

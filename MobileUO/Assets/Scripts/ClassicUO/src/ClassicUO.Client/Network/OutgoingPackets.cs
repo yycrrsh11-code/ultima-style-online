@@ -1131,6 +1131,43 @@ namespace ClassicUO.Network
             writer.Dispose();
         }
 
+        public static void Send_AutoHuntSessionRequest(this NetClient socket, byte operation, byte radius, uint token)
+        {
+            const byte ID = 0xBF;
+            const ushort SUBCOMMAND = 0x7F0F;
+            var writer = new StackDataWriter(12);
+            writer.WriteUInt8(ID);
+            writer.WriteZero(2);
+            writer.WriteUInt16BE(SUBCOMMAND);
+            writer.WriteUInt8(1);
+            writer.WriteUInt8(operation);
+            writer.WriteUInt8(radius);
+            writer.WriteUInt32BE(token);
+            writer.Seek(1, SeekOrigin.Begin);
+            writer.WriteUInt16BE((ushort)writer.BytesWritten);
+            socket.Send(writer.BufferWritten);
+            writer.Dispose();
+        }
+
+        public static void Send_AutoHuntSessionPetOrderRequest(this NetClient socket, uint token, byte order, uint petSerial, uint targetSerial)
+        {
+            const byte ID = 0xBF;
+            const ushort SUBCOMMAND = 0x7F11;
+            var writer = new StackDataWriter(19);
+            writer.WriteUInt8(ID);
+            writer.WriteZero(2);
+            writer.WriteUInt16BE(SUBCOMMAND);
+            writer.WriteUInt8(1);
+            writer.WriteUInt32BE(token);
+            writer.WriteUInt8(order);
+            writer.WriteUInt32BE(petSerial);
+            writer.WriteUInt32BE(targetSerial);
+            writer.Seek(1, SeekOrigin.Begin);
+            writer.WriteUInt16BE((ushort)writer.BytesWritten);
+            socket.Send(writer.BufferWritten);
+            writer.Dispose();
+        }
+
         public static void Send_AutoHuntBardStatusRequest(this NetClient socket, uint targetSerial)
         {
             const byte ID = 0xBF;

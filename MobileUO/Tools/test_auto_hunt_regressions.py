@@ -401,5 +401,18 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
         self.assertIn("cliloc == 1049532", self.manager)
 
 
+    def test_automatic_pet_orders_wait_for_server_session_and_use_session_token(self):
+        self.assertIn("Send_AutoHuntSessionRequest(1", self.manager)
+        self.assertIn("ReceiveServerSessionResult", self.manager)
+        self.assertIn("_serverSessionDeadline", self.manager)
+        self.assertIn("Send_AutoHuntSessionRequest(2", self.manager)
+        self.assertIn("Send_AutoHuntSessionRequest(3", self.manager)
+        auto_order = self.manager.split("private bool SendAutomaticPetOrder", 1)[1].split("private bool EnsurePetRetreat", 1)[0]
+        self.assertIn("SendPetOrderRequest(snapshot.Serial, order, targetSerial, true)", auto_order)
+        self.assertIn("Send_AutoHuntSessionPetOrderRequest(_serverSessionToken", self.manager)
+        self.assertIn("ReadAutoHuntSessionResult", self.packet_handlers)
+        self.assertIn("0x7F0F", self.outgoing)
+        self.assertIn("0x7F11", self.outgoing)
+
 if __name__ == "__main__":
     unittest.main()

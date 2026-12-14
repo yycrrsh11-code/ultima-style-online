@@ -99,6 +99,10 @@ namespace ClassicUO.Game.Managers
         private long _nextIncomingAttackersRequest;
         private long _nextMasteryStatusRequest;
         private long _masteryStatusDeadline;
+        private long _serverSessionDeadline;
+        private long _nextServerSessionHeartbeat;
+        private uint _serverSessionToken;
+        private bool _awaitingServerSession;
         private uint _pendingMasteryStatusSpellID;
         private long _instrumentRequestDeadline;
         private long _bardResultDeadline;
@@ -335,10 +339,53 @@ namespace ClassicUO.Game.Managers
             _itemsCollected = 0;
             _leatherCollected = 0;
             _imbuingMaterialsCollected = 0;
-            _lastReason = "사냥 중";
-            State = AutoHuntState.Searching;
+            _serverSessionToken = 0;
+            _awaitingServerSession = true;
+            _serverSessionDeadline = Now + 5000;
+            _nextServerSessionHeartbeat = 0;
+            _lastReason = "서버 자동사냥 세션 승인 대기";
+            _action = "서버 세션 확인";
+            State = AutoHuntState.Paused;
+            NetClient.Socket.Send_AutoHuntSessionRequest(1, (byte)settings.Radius, 0);
             RefreshPetRoster();
             return true;
+        }
+
+        public void ReceiveServerSessionResult(byte operation, bool accepted, uint token)
+        {
+            if (operation == 1)
+            {
+                if (!_awaitingServerSession || State == AutoHuntState.Stopped) return;
+                _awaitingServerSession = false;
+                if (!accepted || token == 0)
+                {
+                    Stop("서버 자동사냥 세션이 거부되었습니다. 서버 패치를 적용했는지 확인하세요");
+                    return;
+                }
+                _serverSessionToken = token;
+                _nextServerSessionHeartbeat = Now + 5000;
+                State = AutoHuntState.Searching;
+                _nextTick = 0;
+                _lastReason = "서버 자동사냥 세션 승인됨";
+                _action = "대상 탐색";
+                return;
+            }
+            if (operation == 2)
+            {
+                if (_serverSessionToken == 0 || token != _serverSessionToken) return;
+                if (!accepted)
+                {
+                    Stop("서버 자동사냥 세션이 만료되었거나 사냥 반경을 벗어났습니다");
+                    return;
+                }
+                _nextServerSessionHeartbeat = Now + 5000;
+                return;
+            }
+            if (operation == 3 && token == 0)
+            {
+                _serverSessionToken = 0;
+                _awaitingServerSession = false;
+            }
         }
 
         public void RefreshPetRoster()
@@ -679,7 +726,12 @@ namespace ClassicUO.Game.Managers
 
         private bool SendPetOrderRequest(uint serial, AutoHuntPetOrder order, uint targetSerial)
         {
-            if (!IsOwnedPetSerial(serial) || !NetClient.Socket.IsConnected)
+            return SendPetOrderRequest(serial, order, targetSerial, false);
+        }
+
+        private bool SendPetOrderRequest(uint serial, AutoHuntPetOrder order, uint targetSerial, bool requireSession)
+        {
+            if (!IsOwnedPetSerial(serial) || !NetClient.Socket.IsConnected || (requireSession && _serverSessionToken == 0))
             {
                 return false;
             }
@@ -701,7 +753,14 @@ namespace ClassicUO.Game.Managers
                 _petAttackTargets.Remove(serial);
             }
 
-            NetClient.Socket.Send_AutoHuntPetOrderRequest(orderCode, serial, targetSerial);
+            if (requireSession)
+            {
+                NetClient.Socket.Send_AutoHuntSessionPetOrderRequest(_serverSessionToken, orderCode, serial, targetSerial);
+            }
+            else
+            {
+                NetClient.Socket.Send_AutoHuntPetOrderRequest(orderCode, serial, targetSerial);
+            }
             return true;
         }
 
@@ -758,6 +817,11 @@ namespace ClassicUO.Game.Managers
             {
                 return false;
             }
+            if (_serverSessionToken == 0 || _awaitingServerSession)
+            {
+                _lastReason = "서버 자동사냥 세션을 확인할 수 없어 재개하지 않았습니다";
+                return false;
+            }
 
             if (!_coordinator.TryAcquire(AutomationMode.AutoHunt))
             {
@@ -777,6 +841,7 @@ namespace ClassicUO.Game.Managers
             {
                 ClearPendingBardAction();
                 ClearPendingBardStatus();
+                EndServerSession();
                 State = AutoHuntState.Stopped;
                 _lastReason = reason;
                 return;
@@ -803,6 +868,7 @@ namespace ClassicUO.Game.Managers
             ClearPendingBardAction();
             ClearPendingBardStatus();
             _coordinator.Release(AutomationMode.AutoHunt);
+            EndServerSession();
             State = AutoHuntState.Stopped;
             _lastReason = reason;
             _action = "중단";
@@ -814,6 +880,16 @@ namespace ClassicUO.Game.Managers
             {
                 Pause("수동 조작으로 일시정지");
             }
+        }
+
+        private void EndServerSession()
+        {
+            if (_serverSessionToken != 0 && NetClient.Socket.IsConnected)
+            {
+                NetClient.Socket.Send_AutoHuntSessionRequest(3, (byte)Settings.Radius, _serverSessionToken);
+            }
+            _serverSessionToken = 0;
+            _awaitingServerSession = false;
         }
 
         public void PerformAutomaticAction(Action action)
@@ -998,23 +1074,13 @@ namespace ClassicUO.Game.Managers
 
         public void Update()
         {
-            if (!IsActive || State == AutoHuntState.Paused || !_world.InGame)
-            {
-                return;
-            }
-
+            if (!IsActive) return;
             long tick = Now;
-            if (tick < _nextTick)
+            if (!_world.InGame)
             {
+                Stop("게임 세션 종료");
                 return;
             }
-            _nextTick = tick + 200;
-            if (_nextRetreatAttempt.Count > 64)
-            {
-                foreach (uint serial in _nextRetreatAttempt.Where(pair => pair.Value <= tick).Select(pair => pair.Key).ToArray())
-                    _nextRetreatAttempt.Remove(serial);
-            }
-
             if (!NetClient.Socket.IsConnected)
             {
                 Stop("서버 연결 해제");
@@ -1030,6 +1096,32 @@ namespace ClassicUO.Game.Managers
                 _incomingAttackerSerials.Clear();
                 ClearPendingBardAction();
                 return;
+            }
+            if (_awaitingServerSession)
+            {
+                if (tick >= _serverSessionDeadline) Stop("서버 자동사냥 세션 응답 시간 초과");
+                return;
+            }
+            if (_serverSessionToken == 0)
+            {
+                Stop("서버 자동사냥 세션이 없어 안전 중단했습니다");
+                return;
+            }
+            if (tick >= _nextServerSessionHeartbeat)
+            {
+                _nextServerSessionHeartbeat = tick + 5000;
+                NetClient.Socket.Send_AutoHuntSessionRequest(2, (byte)Settings.Radius, _serverSessionToken);
+            }
+            if (State == AutoHuntState.Paused) return;
+            if (tick < _nextTick)
+            {
+                return;
+            }
+            _nextTick = tick + 200;
+            if (_nextRetreatAttempt.Count > 64)
+            {
+                foreach (uint serial in _nextRetreatAttempt.Where(pair => pair.Value <= tick).Select(pair => pair.Key).ToArray())
+                    _nextRetreatAttempt.Remove(serial);
             }
 
             if (_world.Player.IsDead)
@@ -3342,7 +3434,7 @@ namespace ClassicUO.Game.Managers
                 return false;
             }
 
-            return SendPetOrderRequest(snapshot.Serial, order, targetSerial);
+            return SendPetOrderRequest(snapshot.Serial, order, targetSerial, true);
         }
 
         private bool EnsurePetRetreat(AutoHuntPetSnapshot snapshot, Mobile pet)
