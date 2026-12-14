@@ -8,7 +8,8 @@ namespace ClassicUO.Game.Managers
         Follow,
         Stay,
         Guard,
-        Stop
+        Stop,
+        Retreat
     }
 
     internal sealed class AutoHuntPetSnapshot

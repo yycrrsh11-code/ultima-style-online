@@ -4144,6 +4144,26 @@ namespace ClassicUO.Network
                     ReadAutoHuntPetOrderResult(world, ref p);
                     break;
 
+                case 0x7F06: // server-authoritative bard effect state
+                    ReadAutoHuntBardStatus(world, ref p);
+                    break;
+
+                case 0x7F08: // server-validated instrument selection result
+                    ReadAutoHuntInstrumentResult(world, ref p);
+                    break;
+
+                case 0x7F0A: // server-authoritative current attackers
+                    ReadAutoHuntAggressors(world, ref p);
+                    break;
+
+                case 0x7F0C: // server-authoritative mastery readiness and active effect
+                    ReadAutoHuntMasteryStatus(world, ref p);
+                    break;
+
+                case 0x7F0E: // server-selected slayer instrument for the target
+                    ReadAutoHuntSlayerInstrumentResult(world, ref p);
+                    break;
+
                 case 0:
                     break;
 
@@ -4806,6 +4826,77 @@ namespace ClassicUO.Network
             world.AutoHuntManager.ReceivePetOrderResult(petSerial, order, targetSerial, accepted);
         }
 
+        private static void ReadAutoHuntBardStatus(World world, ref StackDataReader p)
+        {
+            if (world?.AutoHuntManager == null || p.Remaining < 6 || p.ReadUInt8() != 1)
+            {
+                return;
+            }
+
+            uint serial = p.ReadUInt32BE();
+            byte flags = p.ReadUInt8();
+            world.AutoHuntManager.ReceiveBardStatus(serial, (flags & 0x01) != 0, (flags & 0x02) != 0);
+        }
+
+        private static void ReadAutoHuntInstrumentResult(World world, ref StackDataReader p)
+        {
+            if (world?.AutoHuntManager == null || p.Remaining < 6 || p.ReadUInt8() != 1)
+            {
+                return;
+            }
+
+            uint serial = p.ReadUInt32BE();
+            bool accepted = p.ReadUInt8() != 0;
+            world.AutoHuntManager.ReceiveInstrumentSelectionResult(serial, accepted);
+        }
+
+        private static void ReadAutoHuntAggressors(World world, ref StackDataReader p)
+        {
+            if (world?.AutoHuntManager == null || p.Remaining < 3 || p.ReadUInt8() != 1)
+            {
+                return;
+            }
+
+            ushort count = p.ReadUInt16BE();
+            if (count > 32 || p.Remaining < count * 4)
+            {
+                return;
+            }
+
+            uint[] serials = new uint[count];
+            for (int i = 0; i < count; i++)
+            {
+                serials[i] = p.ReadUInt32BE();
+            }
+
+            world.AutoHuntManager.ReceiveIncomingAttackers(serials);
+        }
+
+        private static void ReadAutoHuntMasteryStatus(World world, ref StackDataReader p)
+        {
+            if (world?.AutoHuntManager == null || p.Remaining < 6 || p.ReadUInt8() != 1)
+            {
+                return;
+            }
+
+            uint spellID = p.ReadUInt32BE();
+            byte flags = p.ReadUInt8();
+            world.AutoHuntManager.ReceiveMasteryStatus(spellID, (flags & 0x01) != 0, (flags & 0x02) != 0, (flags & 0x04) != 0);
+        }
+
+        private static void ReadAutoHuntSlayerInstrumentResult(World world, ref StackDataReader p)
+        {
+            if (world?.AutoHuntManager == null || p.Remaining < 10 || p.ReadUInt8() != 1)
+            {
+                return;
+            }
+
+            uint targetSerial = p.ReadUInt32BE();
+            uint instrumentSerial = p.ReadUInt32BE();
+            bool accepted = p.ReadUInt8() != 0;
+            world.AutoHuntManager.ReceiveSlayerInstrumentSelectionResult(targetSerial, instrumentSerial, accepted);
+        }
+
         private static void DisplayClilocString(World world, ref StackDataReader p)
         {
             if (world.Player == null)
@@ -4857,6 +4948,8 @@ namespace ClassicUO.Network
             {
                 return;
             }
+
+            world.AutoHuntManager?.ReceiveCliloc(serial, (int)cliloc);
 
             if (!string.IsNullOrWhiteSpace(affix))
             {

@@ -18,6 +18,8 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
         cls.settings = source("Configuration/AutoHuntSettings.cs")
         cls.gump = source("Game/UI/Gumps/AutoHuntGump.cs")
         cls.pet_gump = source("Game/UI/Gumps/AutoHuntPetGump.cs")
+        cls.bard_gump = source("Game/UI/Gumps/AutoHuntBardGump.cs")
+        cls.priority_gump = source("Game/UI/Gumps/AutoHuntPriorityGump.cs")
         cls.pet_snapshot = source("Game/Managers/AutoHuntPetSnapshot.cs")
         cls.spellbook = source("Game/UI/Gumps/SpellbookGump.cs")
         cls.packet_handlers = source("Network/PacketHandlers.cs")
@@ -85,7 +87,7 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
         for method in (
             "GameActions.Attack(_world, target.Serial)",
             "GameActions.CastSpell(spell.ID)",
-            "GameActions.UseSkill(discordance)",
+            "GameActions.UseSkill(_pendingBardSkillIndex)",
             "GameActions.DoubleClick(_world, bandage.Serial)",
             "GameActions.GrabItem(_world, gold.Serial, gold.Amount)",
         ):
@@ -152,7 +154,7 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
 
     def test_running_hunt_switches_to_compact_status_with_stop_control(self):
         self.assertIn("if (active && !_wasActive)", self.gump)
-        self.assertIn("_background.Height = _compactMode ? 170 : 500", self.gump)
+        self.assertIn("_background.Height = _compactMode ? 170 : 525", self.gump)
         self.assertIn("_status.Y = 78", self.gump)
         self.assertIn("_stopButton", self.gump)
 
@@ -161,7 +163,7 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
         self.assertIn("UseMagery = preset == AutoHuntPreset.Mage || preset == AutoHuntPreset.Hybrid", self.settings)
         self.assertIn("UsePets = preset == AutoHuntPreset.Tamer || preset == AutoHuntPreset.Hybrid", self.settings)
         self.assertIn("UseDiscordance = preset == AutoHuntPreset.Bard || preset == AutoHuntPreset.Hybrid", self.settings)
-        self.assertIn("SpellDefinition.FullIndexGetSpell(Settings.SpellID)", self.manager)
+        self.assertIn("SpellDefinition.FullIndexGetSpell(spellId)", self.manager)
 
     def test_target_selection_allow_list_is_persisted_and_enforced(self):
         self.assertIn("AllowedGraphics", self.settings)
@@ -234,7 +236,8 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
 
     def test_pet_recovery_orders_danger_retreat_cure_then_lowest_health(self):
         healing = self.manager.split("private bool UpdateHealing()", 1)[1].split("private bool TryUsePetSpell", 1)[0]
-        self.assertLess(healing.index("SendAutomaticPetOrder(snapshot, AutoHuntPetOrder.Stop"), healing.index("SendAutomaticPetOrder(snapshot, AutoHuntPetOrder.Follow"))
+        self.assertIn("EnsurePetRetreat(snapshot, pet)", healing)
+        self.assertIn("AutoHuntPetOrder.Retreat", self.manager)
         self.assertLess(healing.index("KeyValuePair<AutoHuntPetSnapshot, Mobile> poisoned"), healing.index("KeyValuePair<AutoHuntPetSnapshot, Mobile> injured"))
         self.assertIn("OrderBy(pair => Percent(pair.Value.Hits, pair.Value.HitsMax))", healing)
         self.assertIn("Settings.PetResumeAtPercent", healing)
@@ -269,7 +272,7 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
         self.assertIn("World.AutoHuntManager.RefreshPetRoster()", self.pet_gump)
 
     def test_pet_recovery_spellbook_check_preserves_magery_book_identity(self):
-        self.assertIn("SpellBookType.Magery && spellID > 0", self.spellbook)
+        self.assertIn("if (_spellBookType == SpellBookType.Magery)", self.spellbook)
         self.assertIn("_spells[spellID - 1]", self.spellbook)
         self.assertIn("item.Graphic != 0x0EFA", self.manager)
 
@@ -290,6 +293,111 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
         self.assertIn("BeginTargetedAction(TargetType.Beneficial, pet.Serial, () => GameActions.CastSpell(spell.ID))", self.manager)
         self.assertIn("GameActions.DoubleClick(_world, bandage.Serial)", self.manager)
         self.assertIn("spell.ManaCost", self.manager)
+
+    def test_retreat_waits_for_server_ack_and_actual_position_with_bounded_retries(self):
+        self.assertIn("if (order == 6 && _retreatingPets.TryGetValue", self.manager)
+        self.assertIn("retreat.CommandAccepted = accepted", self.manager)
+        self.assertIn("Distance(pet.X, pet.Y, _world.Player.X, _world.Player.Y) <= 3", self.manager)
+        self.assertIn("progress.Attempts < 3", self.manager)
+        self.assertIn("복귀가 확인되지 않아 자동사냥을 안전 중단했습니다", self.manager)
+
+    def test_danger_retreat_pet_keeps_healing_until_resume_threshold(self):
+        healing = self.manager.split("private bool UpdateHealing()", 1)[1].split("private bool TryUsePetSpell", 1)[0]
+        self.assertIn("Percent(pair.Value.Hits, pair.Value.HitsMax) < Settings.PetResumeAtPercent", healing)
+        self.assertIn("progress.CommandAccepted && progress.Arrived && petHealth >= Settings.PetResumeAtPercent", healing)
+        self.assertIn("!entry.Value.IsPoisoned && !entry.Key.IsPoisoned", healing)
+
+    def test_pet_attack_target_is_committed_only_after_server_accepts(self):
+        send_method = self.manager.split("private bool SendPetOrderRequest", 1)[1].split("public void SendSelectedPetOrder", 1)[0]
+        result_method = self.manager.split("public void ReceivePetOrderResult", 1)[1].split("private bool SendPetOrderRequest", 1)[0]
+        self.assertNotIn("_petAttackTargets[serial] = targetSerial", send_method)
+        self.assertIn("_petAttackTargets[serial] = targetSerial", result_method)
+
+    def test_bard_and_instrument_server_protocol_handlers_are_connected(self):
+        for text in ("0x7F05", "0x7F07", "Send_AutoHuntBardStatusRequest", "Send_AutoHuntInstrumentSelectRequest"):
+            self.assertIn(text, self.outgoing)
+        for text in ("0x7F06", "0x7F08", "ReadAutoHuntBardStatus", "ReadAutoHuntInstrumentResult"):
+            self.assertIn(text, self.packet_handlers)
+        self.assertIn("ReceiveBardStatus(serial", self.packet_handlers)
+        self.assertIn("ReceiveInstrumentSelectionResult(serial, accepted)", self.packet_handlers)
+
+    def test_server_qualified_mastery_and_attacker_target_protocols_are_connected(self):
+        for text in ("0x7F09", "0x7F0B", "Send_AutoHuntAggressorRequest", "Send_AutoHuntMasteryStatusRequest"):
+            self.assertIn(text, self.outgoing)
+        for text in ("0x7F0A", "0x7F0C", "ReadAutoHuntAggressors", "ReadAutoHuntMasteryStatus"):
+            self.assertIn(text, self.packet_handlers)
+        self.assertIn("ReceiveIncomingAttackers(serials)", self.packet_handlers)
+        self.assertIn("ReceiveMasteryStatus(spellID", self.packet_handlers)
+        self.assertIn("_incomingAttackerSerials", self.manager)
+
+    def test_monster_slayer_instrument_uses_server_slayers_and_real_selected_item(self):
+        self.assertIn("UseSlayerInstrumentByTarget", self.settings)
+        self.assertIn("몬스터별 슬레이어 악기", self.bard_gump)
+        self.assertIn("Send_AutoHuntSlayerInstrumentRequest", self.manager)
+        self.assertIn("ReceiveSlayerInstrumentSelectionResult", self.packet_handlers)
+
+    def test_failed_instrument_selection_fallback_excludes_the_rejected_item(self):
+        self.assertIn("TrySendBackupInstrument(_pendingInstrumentSerial)", self.manager)
+        self.assertIn("GetAvailableInstruments().FirstOrDefault(item => item.Serial != excludedInstrumentSerial)", self.manager)
+        self.assertIn("0x7F0D", self.outgoing)
+        self.assertIn("0x7F0E", self.packet_handlers)
+
+    def test_priority_actions_can_be_added_removed_and_select_valid_targets_and_spells(self):
+        for text in ("AddNextAction", "RestoreDefaultActionPriority", "TargetSelection", "SpellID"):
+            self.assertIn(text, self.settings)
+        for text in ("행동 추가", "삭제", "대상 유형 변경", "주문 선택 변경"):
+            self.assertIn(text, self.priority_gump)
+        for text in ("CycleActionTarget", "CycleActionSpell", "ResolveActionTarget", "IncomingAttacker", "LowestHealthPet", "PoisonedPet"):
+            self.assertIn(text, self.manager)
+
+    def test_meditation_runs_only_when_safe_and_is_ordered_after_combat_actions(self):
+        self.assertNotIn('"명상으로 마나 회복"', self.manager)
+        self.assertIn("TryUseMeditationPriority()", self.manager)
+        self.assertIn("CountNearbyAttackers() > 0", self.manager)
+        self.assertIn("_incomingAttackerSerials.Any", self.manager)
+
+    def test_mastery_candidates_include_active_neutral_spells_but_exclude_passive_page(self):
+        self.assertIn("spell.TargetType == TargetType.Neutral", self.manager)
+        self.assertIn("SpellsMastery.SpellbookIndices[5]", self.manager)
+        self.assertIn("RequireFreshMasteryStatus((uint)masterySpellId)", self.manager)
+        self.assertIn("masteryStatus.Active", self.manager)
+
+    def test_bard_skills_wait_for_server_target_stages_and_results(self):
+        for skill in ("Discordance", "Peacemaking", "Provocation"):
+            self.assertIn('FindSkill("' + skill + '"', self.manager)
+        for phase in ("ProvocationFirst", "ProvocationSecond", "ProvocationResult"):
+            self.assertIn("AutoHuntBardAction." + phase, self.manager)
+        for cliloc in ("1049539", "1049532", "500615", "501602"):
+            self.assertIn("cliloc == " + cliloc, self.manager)
+        self.assertIn("world.AutoHuntManager?.ReceiveCliloc(serial, (int)cliloc)", self.packet_handlers)
+
+    def test_bard_gump_exposes_enabled_skills_and_real_instrument_selection(self):
+        for phrase in ("불협화음", "진정", "도발", "마스터리 선택", "기본 악기 선택", "예비 악기 선택"):
+            self.assertIn(phrase, self.bard_gump)
+        self.assertIn("Send_AutoHuntInstrumentSelectRequest", self.manager)
+        self.assertIn("item.RootContainer == backpack.Serial", self.manager)
+
+    def test_mastery_cast_requires_a_learned_mastery_book_entry(self):
+        self.assertIn("HasMasterySpell(masterySpellId)", self.manager)
+        self.assertIn("item.Graphic != 0x225A && item.Graphic != 0x225B", self.manager)
+        self.assertIn("GameActions.CastSpell(spell.ID)", self.manager)
+        self.assertIn("if (_spellBookType == SpellBookType.Mastery)", self.spellbook)
+
+    def test_action_priority_list_is_saved_edited_and_drives_supported_actions(self):
+        self.assertIn("List<AutoHuntActionPriority> ActionPriority", self.settings)
+        self.assertIn("foreach (AutoHuntActionPriority rule in Settings.ActionPriority)", self.manager)
+        self.assertIn("settings.ActionPriority.RemoveAt(index)", self.priority_gump)
+        self.assertIn("SkipIfEffectActive", self.priority_gump)
+        self.assertIn("RetryOnFailure", self.priority_gump)
+        for action in ("Discordance", "PeacemakingSingle", "PeacemakingArea", "Provocation", "Mastery", "PetAttack", "AttackSpell", "WeaponAbility"):
+            self.assertIn("AutoHuntActionId." + action, self.manager)
+
+    def test_localized_skill_results_reach_automatic_action_state(self):
+        self.assertIn("ReceiveCliloc(serial, (int)cliloc)", self.packet_handlers)
+        self.assertIn("status.DiscordanceActive", self.manager)
+        self.assertIn("status.Pacified", self.manager)
+        self.assertIn("cliloc == 1049539", self.manager)
+        self.assertIn("cliloc == 1049532", self.manager)
 
 
 if __name__ == "__main__":

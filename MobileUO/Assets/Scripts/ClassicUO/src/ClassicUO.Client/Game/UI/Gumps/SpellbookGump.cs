@@ -81,7 +81,18 @@ namespace ClassicUO.Game.UI.Gumps
 
         public bool HasSpell(int spellID)
         {
-            return _spellBookType == SpellBookType.Magery && spellID > 0 && spellID <= _spells.Length && _spells[spellID - 1];
+            if (_spellBookType == SpellBookType.Magery)
+            {
+                return spellID > 0 && spellID <= _spells.Length && _spells[spellID - 1];
+            }
+
+            if (_spellBookType == SpellBookType.Mastery)
+            {
+                int bookIndex = spellID - 700;
+                return bookIndex > 0 && bookIndex <= SpellsMastery.MaxSpellCount && bookIndex <= _spells.Length && _spells[bookIndex - 1];
+            }
+
+            return false;
         }
 
         public override void Save(XmlTextWriter writer)

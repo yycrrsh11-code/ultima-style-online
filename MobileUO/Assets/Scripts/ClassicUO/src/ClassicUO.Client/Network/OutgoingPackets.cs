@@ -1131,6 +1131,87 @@ namespace ClassicUO.Network
             writer.Dispose();
         }
 
+        public static void Send_AutoHuntBardStatusRequest(this NetClient socket, uint targetSerial)
+        {
+            const byte ID = 0xBF;
+            const ushort SUBCOMMAND = 0x7F05;
+            var writer = new StackDataWriter(10);
+            writer.WriteUInt8(ID);
+            writer.WriteZero(2);
+            writer.WriteUInt16BE(SUBCOMMAND);
+            writer.WriteUInt8(1);
+            writer.WriteUInt32BE(targetSerial);
+            writer.Seek(1, SeekOrigin.Begin);
+            writer.WriteUInt16BE((ushort)writer.BytesWritten);
+            socket.Send(writer.BufferWritten);
+            writer.Dispose();
+        }
+
+        public static void Send_AutoHuntInstrumentSelectRequest(this NetClient socket, uint instrumentSerial)
+        {
+            const byte ID = 0xBF;
+            const ushort SUBCOMMAND = 0x7F07;
+            var writer = new StackDataWriter(10);
+            writer.WriteUInt8(ID);
+            writer.WriteZero(2);
+            writer.WriteUInt16BE(SUBCOMMAND);
+            writer.WriteUInt8(1);
+            writer.WriteUInt32BE(instrumentSerial);
+            writer.Seek(1, SeekOrigin.Begin);
+            writer.WriteUInt16BE((ushort)writer.BytesWritten);
+            socket.Send(writer.BufferWritten);
+            writer.Dispose();
+        }
+
+        public static void Send_AutoHuntAggressorRequest(this NetClient socket)
+        {
+            const byte ID = 0xBF;
+            const ushort SUBCOMMAND = 0x7F09;
+            var writer = new StackDataWriter(8);
+            writer.WriteUInt8(ID);
+            writer.WriteZero(2);
+            writer.WriteUInt16BE(SUBCOMMAND);
+            writer.WriteUInt8(1);
+            writer.Seek(1, SeekOrigin.Begin);
+            writer.WriteUInt16BE((ushort)writer.BytesWritten);
+            socket.Send(writer.BufferWritten);
+            writer.Dispose();
+        }
+
+        public static void Send_AutoHuntMasteryStatusRequest(this NetClient socket, uint spellID)
+        {
+            const byte ID = 0xBF;
+            const ushort SUBCOMMAND = 0x7F0B;
+            var writer = new StackDataWriter(10);
+            writer.WriteUInt8(ID);
+            writer.WriteZero(2);
+            writer.WriteUInt16BE(SUBCOMMAND);
+            writer.WriteUInt8(1);
+            writer.WriteUInt32BE(spellID);
+            writer.Seek(1, SeekOrigin.Begin);
+            writer.WriteUInt16BE((ushort)writer.BytesWritten);
+            socket.Send(writer.BufferWritten);
+            writer.Dispose();
+        }
+
+        public static void Send_AutoHuntSlayerInstrumentRequest(this NetClient socket, uint targetSerial, uint primarySerial, uint backupSerial)
+        {
+            const byte ID = 0xBF;
+            const ushort SUBCOMMAND = 0x7F0D;
+            var writer = new StackDataWriter(18);
+            writer.WriteUInt8(ID);
+            writer.WriteZero(2);
+            writer.WriteUInt16BE(SUBCOMMAND);
+            writer.WriteUInt8(1);
+            writer.WriteUInt32BE(targetSerial);
+            writer.WriteUInt32BE(primarySerial);
+            writer.WriteUInt32BE(backupSerial);
+            writer.Seek(1, SeekOrigin.Begin);
+            writer.WriteUInt16BE((ushort)writer.BytesWritten);
+            socket.Send(writer.BufferWritten);
+            writer.Dispose();
+        }
+
         public static void Send_CastSpellFromBook(this NetClient socket, int idx, uint serial)
         {
             const byte ID = 0x12;

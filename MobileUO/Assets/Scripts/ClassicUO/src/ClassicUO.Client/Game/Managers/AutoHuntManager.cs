@@ -11,6 +11,18 @@ using ClassicUO.Utility;
 
 namespace ClassicUO.Game.Managers
 {
+    internal enum AutoHuntBardAction
+    {
+        None,
+        Discordance,
+        PeacemakingSingle,
+        PeacemakingArea,
+        ProvocationFirst,
+        ProvocationSecond,
+        ProvocationResult,
+        Mastery
+    }
+
     internal enum AutoHuntState
     {
         Idle,
@@ -41,7 +53,14 @@ namespace ClassicUO.Game.Managers
         private readonly List<AutoHuntPetSnapshot> _petRoster = new List<AutoHuntPetSnapshot>();
         private readonly Dictionary<uint, uint> _petAttackTargets = new Dictionary<uint, uint>();
         private readonly Dictionary<uint, long> _petBandageCureCooldown = new Dictionary<uint, long>();
-        private readonly HashSet<uint> _retreatingPets = new HashSet<uint>();
+        private readonly Dictionary<uint, RetreatProgress> _retreatingPets = new Dictionary<uint, RetreatProgress>();
+        private readonly Dictionary<uint, BardTargetStatus> _bardTargetStatuses = new Dictionary<uint, BardTargetStatus>();
+        private readonly Queue<uint> _bardStatusQueue = new Queue<uint>();
+        private readonly HashSet<uint> _queuedBardStatusSerials = new HashSet<uint>();
+        private readonly HashSet<uint> _pacificationStatusPending = new HashSet<uint>();
+        private readonly Dictionary<uint, MasteryStatus> _masteryStatuses = new Dictionary<uint, MasteryStatus>();
+        private readonly HashSet<uint> _incomingAttackerSerials = new HashSet<uint>();
+        private readonly Dictionary<AutoHuntActionId, long> _actionCooldowns = new Dictionary<AutoHuntActionId, long>();
         private readonly AutoHuntSettings _fallbackSettings = new AutoHuntSettings();
         private bool _performingAutomaticAction;
         private bool _awaitingTargetCursor;
@@ -54,6 +73,26 @@ namespace ClassicUO.Game.Managers
         private long _nextPathAttempt;
         private long _nextBardAction;
         private long _nextPetRosterRequest;
+        private long _nextBardStatusRequest;
+        private long _bardStatusDeadline;
+        private uint _pendingBardStatusSerial;
+        private long _nextIncomingAttackersRequest;
+        private long _nextMasteryStatusRequest;
+        private long _masteryStatusDeadline;
+        private uint _pendingMasteryStatusSpellID;
+        private long _instrumentRequestDeadline;
+        private long _bardResultDeadline;
+        private bool _awaitingInstrumentSelection;
+        private bool _awaitingSlayerInstrumentSelection;
+        private bool _instrumentFallbackTried;
+        private bool _awaitingBardResult;
+        private uint _pendingInstrumentSerial;
+        private uint _pendingBardTargetSerial;
+        private uint _provocationSecondTargetSerial;
+        private int _pendingBardSkillIndex = -1;
+        private TargetType _pendingBardTargetType;
+        private AutoHuntBardAction _pendingBardAction;
+        private string _pendingBardActionName;
         private long _startedAt;
         private uint _targetSerial;
         private uint _attackRequestedTarget;
@@ -100,6 +139,8 @@ namespace ClassicUO.Game.Managers
                 {
                     settings.SelectedPetSerials = new List<uint>();
                 }
+
+                settings.EnsureActionPriority();
 
                 settings.PetHealAtPercent = Clamp(settings.PetHealAtPercent, 10, 95);
                 settings.PetStopAtPercent = Clamp(settings.PetStopAtPercent, 5, Math.Min(90, settings.PetHealAtPercent - 5));
@@ -175,10 +216,14 @@ namespace ClassicUO.Game.Managers
             _targetSerial = 0;
             _attackRequestedTarget = 0;
             _nextBardAction = 0;
+            _nextBardStatusRequest = 0;
             _discordanceTargetSerial = 0;
             _petAttackTargets.Clear();
             _petBandageCureCooldown.Clear();
             _retreatingPets.Clear();
+            _bardTargetStatuses.Clear();
+            _actionCooldowns.Clear();
+            ClearPendingBardAction();
             _abilityTargetSerial = 0;
             _kills = 0;
             _goldCollected = 0;
@@ -238,11 +283,20 @@ namespace ClassicUO.Game.Managers
                 return;
             }
 
-            foreach (uint serial in _retreatingPets.ToArray())
+            foreach (uint serial in _retreatingPets.Keys.ToArray())
             {
                 if (!IsOwnedPetSerial(serial))
                 {
                     _retreatingPets.Remove(serial);
+                    _petAttackTargets.Remove(serial);
+                    continue;
+                }
+
+                AutoHuntPetSnapshot pet = _petRoster.FirstOrDefault(item => item.Serial == serial);
+                Mobile localPet = _world.Mobiles.Get(serial);
+                if (pet != null && localPet != null && pet.MapIndex == _world.MapIndex && localPet.MapIndex == _world.MapIndex)
+                {
+                    _retreatingPets[serial].Arrived = Distance(pet.X, pet.Y, _world.Player.X, _world.Player.Y) <= 3;
                 }
             }
 
@@ -250,6 +304,172 @@ namespace ClassicUO.Game.Managers
             {
                 _petAttackTargets.Remove(serial);
             }
+        }
+
+        public void ReceiveBardStatus(uint serial, bool discordanceActive, bool pacified)
+        {
+            if (serial == 0 || serial != _pendingBardStatusSerial || !_world.Mobiles.ContainsKey(serial))
+            {
+                return;
+            }
+
+            _pendingBardStatusSerial = 0;
+            _bardStatusDeadline = 0;
+            _queuedBardStatusSerials.Remove(serial);
+            _pacificationStatusPending.Remove(serial);
+            _bardTargetStatuses[serial] = new BardTargetStatus(discordanceActive, pacified, Now);
+        }
+
+        public void ReceiveIncomingAttackers(IReadOnlyList<uint> serials)
+        {
+            _incomingAttackerSerials.Clear();
+            if (serials == null)
+            {
+                return;
+            }
+
+            foreach (uint serial in serials)
+            {
+                if (_world.Mobiles.TryGetValue(serial, out Mobile attacker) && IsAttackable(attacker))
+                {
+                    _incomingAttackerSerials.Add(serial);
+                }
+            }
+        }
+
+        public void ReceiveMasteryStatus(uint spellID, bool ready, bool active, bool passive)
+        {
+            if (_pendingMasteryStatusSpellID != 0 && spellID != _pendingMasteryStatusSpellID)
+            {
+                return;
+            }
+
+            _masteryStatuses[spellID] = new MasteryStatus(ready, active, passive, Now);
+            if (spellID == _pendingMasteryStatusSpellID)
+            {
+                _pendingMasteryStatusSpellID = 0;
+                _masteryStatusDeadline = 0;
+            }
+        }
+
+        private void RefreshPacifiedTargets()
+        {
+            if (!NetClient.Socket.IsConnected)
+            {
+                return;
+            }
+
+            if (_pendingBardStatusSerial != 0 && Now >= _bardStatusDeadline)
+            {
+                uint expiredSerial = _pendingBardStatusSerial;
+                _pendingBardStatusSerial = 0;
+                _bardStatusDeadline = 0;
+                _queuedBardStatusSerials.Remove(expiredSerial);
+                _pacificationStatusPending.Remove(expiredSerial);
+            }
+
+            if (_pendingBardStatusSerial != 0 || Now < _nextBardStatusRequest)
+            {
+                return;
+            }
+
+            foreach (KeyValuePair<uint, BardTargetStatus> pair in _bardTargetStatuses)
+            {
+                if (pair.Value.Pacified && _world.Mobiles.ContainsKey(pair.Key) && Now - pair.Value.UpdatedAt >= 1500)
+                {
+                    QueueBardStatus(pair.Key, false);
+                }
+            }
+
+            while (_bardStatusQueue.Count > 0)
+            {
+                uint serial = _bardStatusQueue.Dequeue();
+                if (!_world.Mobiles.ContainsKey(serial))
+                {
+                    _queuedBardStatusSerials.Remove(serial);
+                    _pacificationStatusPending.Remove(serial);
+                    continue;
+                }
+
+                _pendingBardStatusSerial = serial;
+                _bardStatusDeadline = Now + 2500;
+                _nextBardStatusRequest = Now + 750;
+                NetClient.Socket.Send_AutoHuntBardStatusRequest(serial);
+                return;
+            }
+        }
+
+        private void QueueBardStatus(uint serial, bool waitForPacificationCheck)
+        {
+            if (serial == 0 || !_world.Mobiles.ContainsKey(serial) || serial == _pendingBardStatusSerial || !_queuedBardStatusSerials.Add(serial))
+            {
+                return;
+            }
+
+            if (waitForPacificationCheck)
+            {
+                _pacificationStatusPending.Add(serial);
+            }
+
+            _bardStatusQueue.Enqueue(serial);
+        }
+
+        public void ReceiveInstrumentSelectionResult(uint serial, bool accepted)
+        {
+            if (!_awaitingInstrumentSelection || serial != _pendingInstrumentSerial)
+            {
+                return;
+            }
+
+            _awaitingInstrumentSelection = false;
+            if (!accepted && !TrySendBackupInstrument(_pendingInstrumentSerial))
+            {
+                ClearPendingBardAction();
+                _lastReason = "서버에서 선택한 악기를 확인하지 못했습니다. 보유 악기와 가방을 확인하세요";
+                State = AutoHuntState.Searching;
+                return;
+            }
+
+            if (accepted)
+            {
+                _pendingInstrumentSerial = 0;
+                UsePendingBardSkill();
+            }
+        }
+
+        public void ReceiveSlayerInstrumentSelectionResult(uint targetSerial, uint instrumentSerial, bool accepted)
+        {
+            if (!_awaitingInstrumentSelection || !_awaitingSlayerInstrumentSelection || targetSerial != _pendingBardTargetSerial)
+            {
+                return;
+            }
+
+            _awaitingInstrumentSelection = false;
+            _awaitingSlayerInstrumentSelection = false;
+            if (!accepted || instrumentSerial == 0)
+            {
+                if (!TrySendBackupInstrument(_pendingInstrumentSerial))
+                {
+                    ClearPendingBardAction();
+                    _lastReason = "대상에 맞는 악기 또는 예비 악기를 확인하지 못했습니다";
+                    State = AutoHuntState.Searching;
+                }
+                return;
+            }
+
+            _pendingInstrumentSerial = instrumentSerial;
+            UsePendingBardSkill();
+        }
+
+        private void UsePendingBardSkill()
+        {
+            _action = "서버가 악기를 확인했습니다";
+            PerformAutomaticAction(() => GameActions.UseSkill(_pendingBardSkillIndex));
+            _awaitingTargetCursor = true;
+            _expectedTargetType = TargetType.Neutral;
+            _targetForCursor = _pendingBardTargetSerial;
+            _cursorDeadline = Now + TargetTimeoutMs;
+            _nextAction = Now + ActionIntervalMs;
         }
 
         public bool IsOwnedPetSerial(uint serial)
@@ -315,6 +535,22 @@ namespace ClassicUO.Game.Managers
                 return;
             }
 
+            if (order == 6 && _retreatingPets.TryGetValue(serial, out RetreatProgress retreat))
+            {
+                retreat.AwaitingAcknowledgement = false;
+                retreat.CommandAccepted = accepted;
+                retreat.NextAttemptAt = accepted ? Now + 4500 : Now + 1200;
+                if (!accepted)
+                {
+                    _lastReason = "서버가 펫 복귀 명령을 거부했습니다. 제한된 재시도를 진행합니다";
+                }
+                else
+                {
+                    _lastReason = "서버가 복귀 명령을 접수했습니다. 펫의 실제 위치를 확인 중입니다";
+                }
+                return;
+            }
+
             if (!accepted)
             {
                 if (_petAttackTargets.TryGetValue(serial, out uint requestedTarget) && requestedTarget == targetSerial)
@@ -353,14 +589,11 @@ namespace ClassicUO.Game.Managers
                 case AutoHuntPetOrder.Stay: orderCode = 3; break;
                 case AutoHuntPetOrder.Guard: orderCode = 4; break;
                 case AutoHuntPetOrder.Stop: orderCode = 5; break;
+                case AutoHuntPetOrder.Retreat: orderCode = 6; break;
                 default: return false;
             }
 
-            if (order == AutoHuntPetOrder.Attack && targetSerial != 0)
-            {
-                _petAttackTargets[serial] = targetSerial;
-            }
-            else if (order != AutoHuntPetOrder.Attack)
+            if (order != AutoHuntPetOrder.Attack)
             {
                 _petAttackTargets.Remove(serial);
             }
@@ -407,6 +640,8 @@ namespace ClassicUO.Game.Managers
             _world.Player?.Pathfinder.StopAutoWalk();
             CancelPendingAutomaticTarget();
             ClearPendingTarget();
+            ClearPendingBardAction();
+            ClearPendingBardStatus();
             State = AutoHuntState.Paused;
             _lastReason = reason;
             _action = "일시정지";
@@ -434,6 +669,8 @@ namespace ClassicUO.Game.Managers
         {
             if (!IsActive && State != AutoHuntState.Paused)
             {
+                ClearPendingBardAction();
+                ClearPendingBardStatus();
                 State = AutoHuntState.Stopped;
                 _lastReason = reason;
                 return;
@@ -444,6 +681,8 @@ namespace ClassicUO.Game.Managers
                 _world.Player.Pathfinder.StopAutoWalk();
                 CancelPendingAutomaticTarget();
                 ClearPendingTarget();
+                ClearPendingBardAction();
+                ClearPendingBardStatus();
                 State = AutoHuntState.Returning;
                 _lastReason = reason;
                 _action = "시작 위치로 복귀";
@@ -453,6 +692,8 @@ namespace ClassicUO.Game.Managers
             _world.Player?.Pathfinder.StopAutoWalk();
             CancelPendingAutomaticTarget();
             ClearPendingTarget();
+            ClearPendingBardAction();
+            ClearPendingBardStatus();
             _coordinator.Release(AutomationMode.AutoHunt);
             State = AutoHuntState.Stopped;
             _lastReason = reason;
@@ -495,13 +736,59 @@ namespace ClassicUO.Game.Managers
 
             if (!CanUseCursorTarget(serial, type))
             {
+                if (_pendingBardAction != AutoHuntBardAction.None)
+                {
+                    string action = _pendingBardActionName;
+                    ClearPendingBardAction();
+                    _lastReason = action + " 대상이 변경되어 취소했습니다";
+                }
                 State = AutoHuntState.Searching;
-                _lastReason = "대상이 변경되어 행동을 취소했습니다";
                 return false;
             }
 
             PerformAutomaticAction(() => _world.TargetManager.Target(serial));
-            _action = "서버 대상 지정 완료";
+            if (_pendingBardAction == AutoHuntBardAction.Mastery)
+            {
+                string masteryName = _pendingBardActionName;
+                ClearPendingBardAction();
+                State = AutoHuntState.Combat;
+                _nextAction = Now + ActionIntervalMs;
+                _lastReason = masteryName + " 대상 지정 요청을 서버에 전달했습니다";
+                return true;
+            }
+
+            if (_pendingBardAction == AutoHuntBardAction.ProvocationFirst)
+            {
+                _pendingBardAction = AutoHuntBardAction.ProvocationSecond;
+                _awaitingTargetCursor = true;
+                _targetForCursor = _provocationSecondTargetSerial;
+                _expectedTargetType = TargetType.Neutral;
+                _cursorDeadline = Now + TargetTimeoutMs;
+                _action = "도발 첫 대상 지정: 두 번째 서버 요청 대기";
+                _lastReason = "서버의 두 번째 도발 대상 커서를 기다립니다";
+                return true;
+            }
+
+            if (_pendingBardAction == AutoHuntBardAction.ProvocationSecond)
+            {
+                _pendingBardAction = AutoHuntBardAction.ProvocationResult;
+                _awaitingBardResult = true;
+                _bardResultDeadline = Now + TargetTimeoutMs;
+                _action = "도발 두 대상 지정: 서버 결과 대기";
+                _lastReason = "두 번째 대상까지 서버에 지정했습니다";
+                return true;
+            }
+
+            if (_pendingBardAction != AutoHuntBardAction.None)
+            {
+                _awaitingBardResult = true;
+                _bardResultDeadline = Now + TargetTimeoutMs;
+                _action = _pendingBardActionName + " 서버 결과 대기";
+            }
+            else
+            {
+                _action = "서버 대상 지정 완료";
+            }
             _nextAction = Now + (actionState == AutoHuntState.Healing ? 6000 : actionState == AutoHuntState.Casting ? 2500 : ActionIntervalMs);
             return true;
         }
@@ -511,6 +798,14 @@ namespace ClassicUO.Game.Managers
             if (_awaitingTargetCursor)
             {
                 ClearPendingTarget();
+                if (_pendingBardAction != AutoHuntBardAction.None)
+                {
+                    string action = _pendingBardActionName;
+                    ClearPendingBardAction();
+                    _lastReason = action + " 대상 지정이 취소되었습니다";
+                    State = AutoHuntState.Searching;
+                    return;
+                }
                 State = AutoHuntState.Searching;
                 _lastReason = "대상 지정이 취소되었습니다";
             }
@@ -599,6 +894,12 @@ namespace ClassicUO.Game.Managers
                 _petAttackTargets.Clear();
                 _petBandageCureCooldown.Clear();
                 _retreatingPets.Clear();
+                _bardTargetStatuses.Clear();
+                ClearPendingBardStatus();
+                _masteryStatuses.Clear();
+                _pendingMasteryStatusSpellID = 0;
+                _incomingAttackerSerials.Clear();
+                ClearPendingBardAction();
                 return;
             }
 
@@ -606,6 +907,13 @@ namespace ClassicUO.Game.Managers
             {
                 Stop("캐릭터 사망");
                 return;
+            }
+
+            if (Settings.ActionPriority.Any(rule => rule != null && rule.Enabled && rule.TargetSelection == AutoHuntTargetSelection.IncomingAttacker)
+                && tick >= _nextIncomingAttackersRequest)
+            {
+                _nextIncomingAttackersRequest = tick + 1200;
+                NetClient.Socket.Send_AutoHuntAggressorRequest();
             }
 
             if (Settings.HasCenter && Settings.CenterMap != _world.MapIndex)
@@ -629,6 +937,37 @@ namespace ClassicUO.Game.Managers
                 }
             }
 
+            if (_awaitingInstrumentSelection)
+            {
+                if (Now >= _instrumentRequestDeadline)
+                {
+                    _awaitingInstrumentSelection = false;
+                    if (!TrySendBackupInstrument())
+                    {
+                        ClearPendingBardAction();
+                        _lastReason = "악기 선택 서버 응답 시간 초과";
+                        State = AutoHuntState.Searching;
+                    }
+                }
+                return;
+            }
+
+            if (_awaitingBardResult)
+            {
+                if (Now >= _bardResultDeadline)
+                {
+                    _awaitingBardResult = false;
+                    _lastReason = _pendingBardActionName + " 결과 응답 시간 초과";
+                    ClearPendingBardAction();
+                    State = AutoHuntState.Combat;
+                    _nextAction = Now + ActionIntervalMs;
+                }
+                else
+                {
+                    return;
+                }
+            }
+
             if (_world.Player.Gold > _lastGoldAmount)
             {
                 _goldCollected += _world.Player.Gold - _lastGoldAmount;
@@ -645,8 +984,14 @@ namespace ClassicUO.Game.Managers
             {
                 CancelPendingAutomaticTarget();
                 ClearPendingTarget();
+                if (_pendingBardAction != AutoHuntBardAction.None)
+                {
+                    string action = _pendingBardActionName;
+                    ClearPendingBardAction();
+                    _lastReason = action + " 대상 지정 시간 초과";
+                }
                 State = AutoHuntState.Searching;
-                _lastReason = "대상 지정 시간 초과";
+                if (string.IsNullOrEmpty(_lastReason)) _lastReason = "대상 지정 시간 초과";
             }
 
             // Do not issue another skill/item/loot request while the server still owns
@@ -679,6 +1024,8 @@ namespace ClassicUO.Game.Managers
                 return;
             }
 
+            RefreshPacifiedTargets();
+
             UpdateLoot();
             if (State == AutoHuntState.Looting)
             {
@@ -702,6 +1049,10 @@ namespace ClassicUO.Game.Managers
             {
                 State = AutoHuntState.Searching;
                 _action = "주변 몬스터 탐색";
+                if (TryUseMeditationPriority())
+                {
+                    return;
+                }
                 if (Settings.ReturnToStart && _kills > 0)
                 {
                     State = AutoHuntState.Returning;
@@ -795,15 +1146,16 @@ namespace ClassicUO.Game.Managers
                     AutoHuntPetSnapshot snapshot = entry.Key;
                     Mobile pet = entry.Value;
                     int petHealth = Percent(pet.Hits, pet.HitsMax);
-                    if (petHealth <= Settings.PetStopAtPercent)
+                    if (petHealth <= Settings.PetStopAtPercent || _retreatingPets.ContainsKey(pet.Serial))
                     {
-                        if (_retreatingPets.Add(pet.Serial))
+                        if (!_retreatingPets.ContainsKey(pet.Serial))
                         {
-                            SendAutomaticPetOrder(snapshot, AutoHuntPetOrder.Stop, 0);
-                            SendAutomaticPetOrder(snapshot, AutoHuntPetOrder.Follow, 0);
-                            _action = snapshot.Name + " 위험 대응: 공격 중단 및 복귀";
-                            _lastReason = snapshot.Name + " 체력이 위험해 따라오기 명령을 보냈습니다";
-                            _nextAction = Now + 900;
+                            _retreatingPets.Add(pet.Serial, new RetreatProgress { NextAttemptAt = Now });
+                            _petAttackTargets.Remove(pet.Serial);
+                        }
+
+                        if (!EnsurePetRetreat(snapshot, pet))
+                        {
                             return true;
                         }
                     }
@@ -829,7 +1181,8 @@ namespace ClassicUO.Game.Managers
                 }
 
                 KeyValuePair<AutoHuntPetSnapshot, Mobile> injured = pets
-                    .FirstOrDefault(pair => Percent(pair.Value.Hits, pair.Value.HitsMax) <= Settings.PetHealAtPercent);
+                    .FirstOrDefault(pair => Percent(pair.Value.Hits, pair.Value.HitsMax) <= Settings.PetHealAtPercent
+                        || _retreatingPets.ContainsKey(pair.Value.Serial) && Percent(pair.Value.Hits, pair.Value.HitsMax) < Settings.PetResumeAtPercent);
                 if (injured.Key != null)
                 {
                     int injuryPercent = Percent(injured.Value.Hits, injured.Value.HitsMax);
@@ -861,7 +1214,9 @@ namespace ClassicUO.Game.Managers
                     }
 
                     int petHealth = Percent(entry.Value.Hits, entry.Value.HitsMax);
-                    if (_retreatingPets.Contains(entry.Value.Serial) && petHealth >= Settings.PetResumeAtPercent && !entry.Value.IsPoisoned)
+                    if (_retreatingPets.TryGetValue(entry.Value.Serial, out RetreatProgress progress)
+                        && progress.CommandAccepted && progress.Arrived && petHealth >= Settings.PetResumeAtPercent
+                        && !entry.Value.IsPoisoned && !entry.Key.IsPoisoned)
                     {
                         _retreatingPets.Remove(entry.Value.Serial);
                         _petAttackTargets.Remove(entry.Value.Serial);
@@ -870,20 +1225,32 @@ namespace ClassicUO.Game.Managers
                 }
             }
 
-            if (Settings.ManaRestAtPercent > 0 && Percent(_world.Player.Mana, _world.Player.ManaMax) <= Settings.ManaRestAtPercent)
+            return false;
+        }
+
+        private bool TryUseMeditationPriority()
+        {
+            AutoHuntActionPriority rule = Settings.ActionPriority.FirstOrDefault(item => item != null && item.Action == AutoHuntActionId.Meditation);
+            if (rule == null || !rule.Enabled || Settings.ManaRestAtPercent <= 0
+                || Percent(_world.Player.Mana, _world.Player.ManaMax) > Settings.ManaRestAtPercent
+                || CountNearbyAttackers() > 0 || _incomingAttackerSerials.Any(serial => _world.Mobiles.TryGetValue(serial, out Mobile attacker) && IsAttackable(attacker))
+                || Now < GetActionCooldown(rule.Action))
             {
-                int meditation = FindSkill("Meditation", "명상");
-                if (meditation >= 0)
-                {
-                    State = AutoHuntState.Resting;
-                    _action = "명상으로 마나 회복";
-                    PerformAutomaticAction(() => GameActions.UseSkill(meditation));
-                    _nextAction = Now + 5000;
-                    return true;
-                }
+                return false;
             }
 
-            return false;
+            int meditation = FindSkill("Meditation", "명상");
+            if (meditation < 0)
+            {
+                return false;
+            }
+
+            State = AutoHuntState.Resting;
+            _action = "안전한 상태에서 명상으로 마나 회복";
+            PerformAutomaticAction(() => GameActions.UseSkill(meditation));
+            _nextAction = Now + 5000;
+            SetActionCooldown(rule);
+            return true;
         }
 
         private bool TryUsePetSpell(AutoHuntPetSnapshot snapshot, Mobile pet, int[] spellIds, string action)
@@ -964,63 +1331,780 @@ namespace ClassicUO.Game.Managers
 
         private bool TryUseCombatAction(Mobile target)
         {
-            if (Settings.UseDiscordance && _discordanceTargetSerial != target.Serial && Now >= _nextBardAction)
+            if (_pendingBardAction != AutoHuntBardAction.None || _awaitingInstrumentSelection || _awaitingBardResult)
             {
-                int discordance = FindSkill("Discordance", "불협화음");
-                if (discordance >= 0)
-                {
-                    _nextBardAction = Now + 10000;
-                    _discordanceTargetSerial = target.Serial;
-                    State = AutoHuntState.Casting;
-                    _action = "불협화음 사용";
-                    BeginTargetedAction(TargetType.Harmful, target.Serial, () => GameActions.UseSkill(discordance));
-                    return true;
-                }
-            }
-
-            if (Settings.UsePets)
-            {
-                foreach (KeyValuePair<AutoHuntPetSnapshot, Mobile> entry in GetSelectedPetMobiles())
-                {
-                    AutoHuntPetSnapshot pet = entry.Key;
-                    if (entry.Value == null || entry.Value.IsDead || _retreatingPets.Contains(pet.Serial))
-                    {
-                        continue;
-                    }
-
-                    if (!_petAttackTargets.TryGetValue(pet.Serial, out uint commandedTarget) || commandedTarget != target.Serial)
-                    {
-                        State = AutoHuntState.PetCommand;
-                        _action = pet.Name + " 공격 명령";
-                        SendAutomaticPetOrder(pet, AutoHuntPetOrder.Attack, target.Serial);
-                        _nextAction = Now + ActionIntervalMs;
-                        return true;
-                    }
-                }
-            }
-
-            if (Settings.UseMagery && Now >= _nextAction)
-            {
-                SpellDefinition spell = SpellDefinition.FullIndexGetSpell(Settings.SpellID);
-                if (spell != null && spell.ID > 0 && spell.TargetType == TargetType.Harmful && _world.Player.Mana >= spell.ManaCost)
-                {
-                    State = AutoHuntState.Casting;
-                    _action = "마법 시전: " + KoreanGameNames.Spell(spell.Name);
-                    BeginTargetedAction(TargetType.Harmful, target.Serial, () => GameActions.CastSpell(spell.ID));
-                    return true;
-                }
-            }
-
-            if (Settings.UsePrimaryAbility && _abilityTargetSerial != target.Serial && _world.Player.PrimaryAbility != Ability.Invalid)
-            {
-                _abilityTargetSerial = target.Serial;
-                _action = "무기 특수 기술";
-                PerformAutomaticAction(() => GameActions.UsePrimaryAbility(_world));
-                _nextAction = Now + ActionIntervalMs;
                 return true;
             }
 
+            Settings.EnsureActionPriority();
+            foreach (AutoHuntActionPriority rule in Settings.ActionPriority)
+            {
+                if (rule == null || !rule.Enabled || Now < GetActionCooldown(rule.Action) || !PassesActionConditions(rule))
+                {
+                    continue;
+                }
+
+                switch (rule.Action)
+                {
+                    case AutoHuntActionId.Discordance:
+                        if (TryUseDiscordance(target, rule)) return true;
+                        break;
+                    case AutoHuntActionId.PeacemakingSingle:
+                        if (TryUsePeacemaking(target, rule, false)) return true;
+                        break;
+                    case AutoHuntActionId.PeacemakingArea:
+                        if (TryUsePeacemaking(target, rule, true)) return true;
+                        break;
+                    case AutoHuntActionId.Provocation:
+                        if (TryUseProvocation(rule)) return true;
+                        break;
+                    case AutoHuntActionId.Mastery:
+                        if (TryUseMastery(target, rule)) return true;
+                        break;
+                    case AutoHuntActionId.PetAttack:
+                        if (TryCommandPetsToAttack(target, rule)) return true;
+                        break;
+                    case AutoHuntActionId.AttackSpell:
+                        if (TryUseAttackSpell(target, rule)) return true;
+                        break;
+                    case AutoHuntActionId.WeaponAbility:
+                        if (TryUseWeaponAbility(target, rule)) return true;
+                        break;
+                }
+            }
+
             return false;
+        }
+
+        private bool TryUseDiscordance(Mobile target, AutoHuntActionPriority rule)
+        {
+            target = ResolveActionTarget(rule, TargetType.Harmful, target);
+            if (!Settings.UseDiscordance || target == null)
+            {
+                return false;
+            }
+
+            if (rule.SkipIfEffectActive && !RequireFreshBardStatus(target.Serial))
+            {
+                return true;
+            }
+
+            if (rule.SkipIfEffectActive && _bardTargetStatuses.TryGetValue(target.Serial, out BardTargetStatus status) && status.DiscordanceActive)
+            {
+                return false;
+            }
+
+            int skill = FindSkill("Discordance", "불협화음");
+            if (skill < 0)
+            {
+                return false;
+            }
+
+            return BeginBardSkill(AutoHuntBardAction.Discordance, "불협화음", skill, target.Serial, 0, TargetType.Neutral, rule);
+        }
+
+        private bool TryUsePeacemaking(Mobile target, AutoHuntActionPriority rule, bool area)
+        {
+            if (!Settings.UsePeacemaking || !IsPeaceDanger() || area && !Settings.UseAreaPeacemaking)
+            {
+                return false;
+            }
+
+            if (!area)
+            {
+                target = ResolveActionTarget(rule, TargetType.Harmful, target);
+                if (target == null) return false;
+            }
+
+            if (!area && Settings.UseAreaPeacemaking && CountNearbyAttackers() >= Math.Max(Settings.PeaceAtIncomingMonsters, rule.MinimumTargets))
+            {
+                return false;
+            }
+
+            if (rule.SkipIfEffectActive && !RequireFreshBardStatus(target.Serial))
+            {
+                return true;
+            }
+
+            if (rule.SkipIfEffectActive && _bardTargetStatuses.TryGetValue(target.Serial, out BardTargetStatus status) && status.Pacified)
+            {
+                return false;
+            }
+
+            int skill = FindSkill("Peacemaking", "진정");
+            if (skill < 0)
+            {
+                return false;
+            }
+
+            uint selected = area ? _world.Player.Serial : target.Serial;
+            return BeginBardSkill(area ? AutoHuntBardAction.PeacemakingArea : AutoHuntBardAction.PeacemakingSingle,
+                area ? "광역 진정" : "단일 대상 진정", skill, selected, 0, TargetType.Neutral, rule);
+        }
+
+        private bool TryUseProvocation(AutoHuntActionPriority rule)
+        {
+            if (!Settings.UseProvocation)
+            {
+                return false;
+            }
+
+            int skill = FindSkill("Provocation", "도발");
+            if (skill < 0)
+            {
+                return false;
+            }
+
+            int bardRange = BardRange("Provocation", "도발");
+            Mobile[] candidates = _world.Mobiles.Values.Where(IsAttackable)
+                .Where(mobile => mobile.Distance <= bardRange)
+                .OrderBy(mobile => mobile.Distance).Take(8).ToArray();
+            if (candidates.Length < Math.Max(2, rule.MinimumTargets))
+            {
+                return false;
+            }
+
+            return BeginBardSkill(AutoHuntBardAction.ProvocationFirst, "도발 1단계", skill,
+                candidates[0].Serial, candidates[1].Serial, TargetType.Neutral, rule);
+        }
+
+        private bool TryUseMastery(Mobile target, AutoHuntActionPriority rule)
+        {
+            int masterySpellId = rule.SpellID > 0 ? rule.SpellID : Settings.MasterySpellID;
+            if (!Settings.UseMastery || masterySpellId < 701 || masterySpellId > 745 || IsPassiveMastery(masterySpellId))
+            {
+                return false;
+            }
+
+            SpellDefinition spell = SpellDefinition.FullIndexGetSpell(masterySpellId);
+            if (spell == null || spell.ID != masterySpellId || _world.Player.Mana < spell.ManaCost || !HasMasterySpell(masterySpellId))
+            {
+                return false;
+            }
+
+            if (!RequireFreshMasteryStatus((uint)masterySpellId))
+            {
+                _lastReason = "서버에서 마스터리 습득·계열·효과 상태를 확인하고 있습니다";
+                return true;
+            }
+
+            if (!_masteryStatuses.TryGetValue((uint)masterySpellId, out MasteryStatus masteryStatus) || masteryStatus.Passive || !masteryStatus.Ready)
+            {
+                _lastReason = "현재 활성 계열, 습득 상태 또는 기술 요구치를 충족하지 않아 마스터리를 건너뜁니다";
+                _actionCooldowns[AutoHuntActionId.Mastery] = Now + 5000;
+                return false;
+            }
+
+            if (rule.SkipIfEffectActive && masteryStatus.Active)
+            {
+                return false;
+            }
+
+            Mobile selectedTarget = spell.TargetType == TargetType.Neutral ? null : ResolveActionTarget(rule, spell.TargetType, target);
+            if (spell.TargetType != TargetType.Neutral && selectedTarget == null)
+            {
+                return false;
+            }
+
+            uint serial = selectedTarget?.Serial ?? 0;
+            _pendingBardAction = AutoHuntBardAction.Mastery;
+            _pendingBardActionName = "마스터리: " + KoreanGameNames.Spell(spell.Name);
+            _pendingBardTargetSerial = serial;
+            _pendingBardTargetType = spell.TargetType;
+            State = AutoHuntState.Casting;
+            _action = _pendingBardActionName;
+            _awaitingTargetCursor = spell.TargetType != TargetType.Neutral;
+            if (_awaitingTargetCursor)
+            {
+                _expectedTargetType = spell.TargetType;
+                _targetForCursor = serial;
+                _cursorDeadline = Now + TargetTimeoutMs;
+            }
+            PerformAutomaticAction(() => GameActions.CastSpell(spell.ID));
+            SetActionCooldown(rule);
+            if (spell.TargetType == TargetType.Neutral)
+            {
+                string masteryName = _pendingBardActionName;
+                ClearPendingBardAction();
+                State = AutoHuntState.Combat;
+                _nextAction = Now + ActionIntervalMs;
+                _lastReason = masteryName + " 시전 요청을 서버에 전달했습니다";
+            }
+            return true;
+        }
+
+        private bool TryCommandPetsToAttack(Mobile target, AutoHuntActionPriority rule)
+        {
+            if (!Settings.UsePets)
+            {
+                return false;
+            }
+
+            target = ResolveActionTarget(rule, TargetType.Harmful, target);
+            if (target == null) return false;
+
+            foreach (KeyValuePair<AutoHuntPetSnapshot, Mobile> entry in GetSelectedPetMobiles())
+            {
+                AutoHuntPetSnapshot pet = entry.Key;
+                if (entry.Value == null || entry.Value.IsDead || _retreatingPets.ContainsKey(pet.Serial))
+                {
+                    continue;
+                }
+
+                if (!_petAttackTargets.TryGetValue(pet.Serial, out uint commandedTarget) || commandedTarget != target.Serial)
+                {
+                    State = AutoHuntState.PetCommand;
+                    _action = pet.Name + " 공격 명령";
+                    if (!SendAutomaticPetOrder(pet, AutoHuntPetOrder.Attack, target.Serial))
+                    {
+                        _lastReason = pet.Name + " 공격 명령을 전송하지 못했습니다";
+                    }
+                    _nextAction = Now + ActionIntervalMs;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool TryUseAttackSpell(Mobile target, AutoHuntActionPriority rule)
+        {
+            if (!Settings.UseMagery || Now < _nextAction)
+            {
+                return false;
+            }
+
+            int spellId = rule.SpellID > 0 ? rule.SpellID : Settings.SpellID;
+            SpellDefinition spell = SpellDefinition.FullIndexGetSpell(spellId);
+            if (spell == null || spell.ID <= 0 || spell.TargetType == TargetType.Neutral
+                || _world.Player.Mana < spell.ManaCost || !HasMagerySpell(spellId))
+            {
+                return false;
+            }
+
+            Mobile spellTarget = ResolveActionTarget(rule, spell.TargetType, target);
+            if (spellTarget == null) return false;
+
+            State = AutoHuntState.Casting;
+            _action = "마법 시전: " + KoreanGameNames.Spell(spell.Name);
+            BeginTargetedAction(spell.TargetType, spellTarget.Serial, () => GameActions.CastSpell(spell.ID));
+            SetActionCooldown(rule);
+            return true;
+        }
+
+        private bool TryUseWeaponAbility(Mobile target, AutoHuntActionPriority rule)
+        {
+            if (!Settings.UsePrimaryAbility || _abilityTargetSerial == target.Serial || _world.Player.PrimaryAbility == Ability.Invalid || Now < _nextAction)
+            {
+                return false;
+            }
+
+            _abilityTargetSerial = target.Serial;
+            _action = "무기 특수 기술";
+            PerformAutomaticAction(() => GameActions.UsePrimaryAbility(_world));
+            _nextAction = Now + ActionIntervalMs;
+            SetActionCooldown(rule);
+            return true;
+        }
+
+        private bool BeginBardSkill(AutoHuntBardAction action, string label, int skillIndex, uint targetSerial, uint secondTargetSerial, TargetType targetType, AutoHuntActionPriority rule)
+        {
+            uint instrument = ResolveInstrumentSerial();
+            if (instrument == 0 || !NetClient.Socket.IsConnected)
+            {
+                _lastReason = "사용할 악기를 찾지 못했습니다. 악기를 가방에 넣고 바드 설정을 확인하세요";
+                return false;
+            }
+
+            _pendingBardAction = action;
+            _pendingBardActionName = label;
+            _pendingBardSkillIndex = skillIndex;
+            _pendingBardTargetSerial = targetSerial;
+            _provocationSecondTargetSerial = secondTargetSerial;
+            _pendingBardTargetType = targetType;
+            _instrumentFallbackTried = false;
+            _pendingInstrumentSerial = instrument;
+            _awaitingInstrumentSelection = true;
+            _instrumentRequestDeadline = Now + 3000;
+            State = AutoHuntState.Casting;
+            _action = label + " / 악기 선택 확인";
+            _lastReason = label + " 실행 조건을 서버에 요청했습니다";
+            _awaitingSlayerInstrumentSelection = Settings.UseSlayerInstrumentByTarget
+                && action != AutoHuntBardAction.PeacemakingArea && targetSerial != 0 && targetSerial != _world.Player.Serial;
+            if (_awaitingSlayerInstrumentSelection)
+            {
+                NetClient.Socket.Send_AutoHuntSlayerInstrumentRequest(targetSerial, instrument, Settings.BackupInstrumentSerial);
+            }
+            else
+            {
+                NetClient.Socket.Send_AutoHuntInstrumentSelectRequest(instrument);
+            }
+            SetActionCooldown(rule);
+            return true;
+        }
+
+        private bool TrySendBackupInstrument(uint excludedInstrumentSerial = 0)
+        {
+            if (_instrumentFallbackTried || !NetClient.Socket.IsConnected)
+            {
+                return false;
+            }
+
+            if (excludedInstrumentSerial == 0)
+            {
+                excludedInstrumentSerial = _pendingInstrumentSerial;
+            }
+
+            _instrumentFallbackTried = true;
+            _awaitingSlayerInstrumentSelection = false;
+            uint backup = Settings.BackupInstrumentSerial;
+            if (backup == 0 || backup == excludedInstrumentSerial || !GetAvailableInstruments().Any(item => item.Serial == backup))
+            {
+                backup = GetAvailableInstruments().FirstOrDefault(item => item.Serial != excludedInstrumentSerial)?.Serial ?? 0;
+            }
+
+            if (backup == 0)
+            {
+                return false;
+            }
+
+            _pendingInstrumentSerial = backup;
+            _awaitingInstrumentSelection = true;
+            _instrumentRequestDeadline = Now + 3000;
+            _action = _pendingBardActionName + " / 예비 악기 확인";
+            NetClient.Socket.Send_AutoHuntInstrumentSelectRequest(backup);
+            return true;
+        }
+
+        private uint ResolveInstrumentSerial()
+        {
+            List<Item> instruments = GetAvailableInstruments();
+            if (instruments.Count == 0) return 0;
+            if (Settings.InstrumentSerial != 0 && instruments.Any(item => item.Serial == Settings.InstrumentSerial)) return Settings.InstrumentSerial;
+            if (Settings.BackupInstrumentSerial != 0 && instruments.Any(item => item.Serial == Settings.BackupInstrumentSerial)) return Settings.BackupInstrumentSerial;
+            return instruments[0].Serial;
+        }
+
+        private List<Item> GetAvailableInstruments()
+        {
+            Item backpack = _world.Player?.FindItemByLayer(Layer.Backpack);
+            if (backpack == null) return new List<Item>();
+            return _world.Items.Values.Where(item => item != null && item.RootContainer == backpack.Serial && IsInstrumentGraphic(item.Graphic))
+                .OrderBy(item => item.Name ?? string.Empty).ThenBy(item => item.Serial).ToList();
+        }
+
+        public void CycleInstrument(bool backup)
+        {
+            List<Item> items = GetAvailableInstruments();
+            if (items.Count == 0)
+            {
+                _lastReason = "가방에서 악기를 찾지 못했습니다";
+                return;
+            }
+
+            uint current = backup ? Settings.BackupInstrumentSerial : Settings.InstrumentSerial;
+            int index = items.FindIndex(item => item.Serial == current);
+            Item next = items[(index + 1 + items.Count) % items.Count];
+            if (backup) Settings.BackupInstrumentSerial = next.Serial;
+            else Settings.InstrumentSerial = next.Serial;
+            _lastReason = (backup ? "예비 악기: " : "기본 악기: ") + (next.Name ?? next.Graphic.ToString("X4"));
+        }
+
+        public string GetInstrumentText(bool backup)
+        {
+            uint serial = backup ? Settings.BackupInstrumentSerial : Settings.InstrumentSerial;
+            Item item = _world.Items.Get(serial);
+            return item == null ? "자동 선택" : item.Name ?? item.Graphic.ToString("X4");
+        }
+
+        private static bool IsInstrumentGraphic(ushort graphic)
+        {
+            return graphic == 0x0E9C || graphic == 0x0E9D || graphic == 0x0E9E || graphic == 0x0E9F
+                || graphic == 0x0EA0 || graphic == 0x0EA1 || graphic == 0x0EB1 || graphic == 0x0EB2
+                || graphic == 0x0EB3 || graphic == 0x0EB4;
+        }
+
+        private bool HasMasterySpell(int spellId)
+        {
+            int index = spellId - 700;
+            if (index < 1 || index > 45) return false;
+            foreach (Item item in _world.Items.Values)
+            {
+                if (item.Graphic != 0x225A && item.Graphic != 0x225B) continue;
+                SpellbookGump book = UIManager.GetGump<SpellbookGump>(item.Serial);
+                if (book != null && book.HasSpell(spellId)) return true;
+                for (LinkedObject node = item.Items; node != null; node = node.Next)
+                {
+                    if (node is Item mastery && mastery.Amount == index) return true;
+                }
+            }
+            return false;
+        }
+
+        private static bool IsPassiveMastery(int spellId)
+        {
+            return SpellsMastery.SpellbookIndices[5].Any(bookIndex => SpellsMastery.GetSpell(bookIndex)?.ID == spellId);
+        }
+
+        private bool RequireFreshBardStatus(uint serial)
+        {
+            if (_bardTargetStatuses.TryGetValue(serial, out BardTargetStatus status) && Now - status.UpdatedAt <= 2500)
+            {
+                return true;
+            }
+
+            if (NetClient.Socket.IsConnected)
+            {
+                QueueBardStatus(serial, false);
+                RefreshPacifiedTargets();
+                _action = "서버 바드 효과 확인";
+                _nextAction = Now + 300;
+            }
+            return false;
+        }
+
+        private bool RequireFreshMasteryStatus(uint spellID)
+        {
+            if (_masteryStatuses.TryGetValue(spellID, out MasteryStatus status) && Now - status.UpdatedAt <= 3000)
+            {
+                return true;
+            }
+
+            if (_pendingMasteryStatusSpellID != 0 && Now >= _masteryStatusDeadline)
+            {
+                _pendingMasteryStatusSpellID = 0;
+                _masteryStatusDeadline = 0;
+            }
+
+            if (_pendingMasteryStatusSpellID == spellID)
+            {
+                return false;
+            }
+
+            if (NetClient.Socket.IsConnected && Now >= _nextMasteryStatusRequest)
+            {
+                _pendingMasteryStatusSpellID = spellID;
+                _masteryStatusDeadline = Now + 2500;
+                _nextMasteryStatusRequest = Now + 750;
+                NetClient.Socket.Send_AutoHuntMasteryStatusRequest(spellID);
+            }
+
+            return false;
+        }
+
+        public void CycleMasterySpell()
+        {
+            int candidate = Settings.MasterySpellID;
+            for (int i = 0; i < 45; i++)
+            {
+                candidate = candidate >= 745 ? 701 : candidate + 1;
+                SpellDefinition spell = SpellDefinition.FullIndexGetSpell(candidate);
+                if (spell != null && spell.ID == candidate && !IsPassiveMastery(candidate)
+                    && (spell.TargetType == TargetType.Harmful || spell.TargetType == TargetType.Beneficial || spell.TargetType == TargetType.Neutral)
+                    && HasMasterySpell(candidate))
+                {
+                    Settings.MasterySpellID = candidate;
+                    _lastReason = "선택 마스터리: " + KoreanGameNames.Spell(spell.Name);
+                    return;
+                }
+            }
+
+            _lastReason = "가방에서 배운 마스터리를 찾지 못했습니다";
+        }
+
+        public void CycleActionSpell(int index)
+        {
+            if (index < 0 || index >= Settings.ActionPriority.Count) return;
+            AutoHuntActionPriority rule = Settings.ActionPriority[index];
+            if (rule.Action == AutoHuntActionId.Mastery)
+            {
+                CycleMasterySpell();
+                rule.SpellID = Settings.MasterySpellID;
+                return;
+            }
+
+            if (rule.Action != AutoHuntActionId.AttackSpell) return;
+            int candidate = rule.SpellID > 0 ? rule.SpellID : Settings.SpellID;
+            for (int i = 0; i < 799; i++)
+            {
+                candidate = candidate >= 799 ? 1 : candidate + 1;
+                SpellDefinition spell = SpellDefinition.FullIndexGetSpell(candidate);
+                if (spell != null && spell.ID == candidate && spell.TargetType != TargetType.Neutral && HasMagerySpell(candidate))
+                {
+                    rule.SpellID = candidate;
+                    rule.TargetSelection = spell.TargetType == TargetType.Beneficial
+                        ? AutoHuntTargetSelection.Player
+                        : AutoHuntTargetSelection.CurrentTarget;
+                    _lastReason = "우선순위 주문: " + KoreanGameNames.Spell(spell.Name);
+                    return;
+                }
+            }
+
+            _lastReason = "가방에 선택할 수 있는 주문이 없습니다";
+        }
+
+        public void CycleActionTarget(int index)
+        {
+            if (index < 0 || index >= Settings.ActionPriority.Count) return;
+            AutoHuntActionPriority rule = Settings.ActionPriority[index];
+            AutoHuntTargetSelection[] choices;
+            if (rule.Action == AutoHuntActionId.AttackSpell || rule.Action == AutoHuntActionId.Mastery)
+            {
+                int spellID = rule.SpellID > 0 ? rule.SpellID
+                    : rule.Action == AutoHuntActionId.Mastery ? Settings.MasterySpellID : Settings.SpellID;
+                SpellDefinition spell = SpellDefinition.FullIndexGetSpell(spellID);
+                if (spell == null || spell.TargetType == TargetType.Neutral) return;
+                choices = spell.TargetType == TargetType.Beneficial
+                    ? new[] { AutoHuntTargetSelection.Player, AutoHuntTargetSelection.SelectedPet, AutoHuntTargetSelection.LowestHealthPet, AutoHuntTargetSelection.PoisonedPet }
+                    : new[] { AutoHuntTargetSelection.CurrentTarget, AutoHuntTargetSelection.IncomingAttacker, AutoHuntTargetSelection.NearbyAttackable };
+            }
+            else if (rule.Action == AutoHuntActionId.Meditation || rule.Action == AutoHuntActionId.PeacemakingArea)
+            {
+                choices = new[] { AutoHuntTargetSelection.Player };
+            }
+            else if (rule.Action == AutoHuntActionId.PetAttack || rule.Action == AutoHuntActionId.Discordance
+                || rule.Action == AutoHuntActionId.PeacemakingSingle || rule.Action == AutoHuntActionId.Provocation)
+            {
+                choices = new[] { AutoHuntTargetSelection.CurrentTarget, AutoHuntTargetSelection.IncomingAttacker, AutoHuntTargetSelection.NearbyAttackable };
+            }
+            else
+            {
+                return;
+            }
+
+            int current = Array.IndexOf(choices, rule.TargetSelection);
+            rule.TargetSelection = choices[(current + 1 + choices.Length) % choices.Length];
+            _lastReason = "행동 대상: " + GetActionTargetText(rule);
+        }
+
+        public bool CanCycleActionTarget(int index)
+        {
+            if (index < 0 || index >= Settings.ActionPriority.Count) return false;
+            AutoHuntActionPriority rule = Settings.ActionPriority[index];
+            if (rule.Action == AutoHuntActionId.AttackSpell || rule.Action == AutoHuntActionId.Mastery)
+            {
+                int spellID = rule.SpellID > 0 ? rule.SpellID
+                    : rule.Action == AutoHuntActionId.Mastery ? Settings.MasterySpellID : Settings.SpellID;
+                SpellDefinition spell = SpellDefinition.FullIndexGetSpell(spellID);
+                return spell != null && spell.TargetType != TargetType.Neutral;
+            }
+
+            return rule.Action == AutoHuntActionId.PetAttack || rule.Action == AutoHuntActionId.Discordance
+                || rule.Action == AutoHuntActionId.PeacemakingSingle || rule.Action == AutoHuntActionId.Provocation;
+        }
+
+        public bool CanCycleActionSpell(int index)
+        {
+            return index >= 0 && index < Settings.ActionPriority.Count
+                && (Settings.ActionPriority[index].Action == AutoHuntActionId.AttackSpell || Settings.ActionPriority[index].Action == AutoHuntActionId.Mastery);
+        }
+
+        public string GetActionTargetText(AutoHuntActionPriority rule)
+        {
+            if (rule == null) return "없음";
+            switch (rule.TargetSelection)
+            {
+                case AutoHuntTargetSelection.Player: return "본체";
+                case AutoHuntTargetSelection.SelectedPet: return "선택 펫";
+                case AutoHuntTargetSelection.LowestHealthPet: return "체력 낮은 펫";
+                case AutoHuntTargetSelection.PoisonedPet: return "중독된 펫";
+                case AutoHuntTargetSelection.IncomingAttacker: return "본체·펫 공격자";
+                case AutoHuntTargetSelection.NearbyAttackable: return "주변 공격 가능 대상";
+                default: return "현재 대상";
+            }
+        }
+
+        public string GetActionSpellText(AutoHuntActionPriority rule)
+        {
+            if (rule == null || (rule.Action != AutoHuntActionId.AttackSpell && rule.Action != AutoHuntActionId.Mastery)) return "선택 불필요";
+            int spellID = rule.SpellID > 0 ? rule.SpellID
+                : rule.Action == AutoHuntActionId.Mastery ? Settings.MasterySpellID : Settings.SpellID;
+            SpellDefinition spell = SpellDefinition.FullIndexGetSpell(spellID);
+            return spell == null || spell.ID != spellID ? "없음" : KoreanGameNames.Spell(spell.Name);
+        }
+
+        public string GetMasteryText()
+        {
+            SpellDefinition spell = SpellDefinition.FullIndexGetSpell(Settings.MasterySpellID);
+            return spell == null || spell.ID != Settings.MasterySpellID ? "선택 없음" : KoreanGameNames.Spell(spell.Name);
+        }
+
+        private int BardRange(string english, string korean)
+        {
+            Skill skill = _world.Player.Skills.FirstOrDefault(item => item.Name == english || item.Name == korean || KoreanGameNames.Skill(item.Name) == korean);
+            return skill == null ? 10 : 8 + skill.Value / 15;
+        }
+
+        private bool IsPeaceDanger()
+        {
+            if (Percent(_world.Player.Hits, _world.Player.HitsMax) <= Settings.PeaceAtPlayerHealthPercent)
+            {
+                return true;
+            }
+
+            if (GetSelectedPetMobiles().Any(pair => pair.Value != null && !pair.Value.IsDead && Percent(pair.Value.Hits, pair.Value.HitsMax) <= Settings.PeaceAtPetHealthPercent))
+            {
+                return true;
+            }
+
+            return CountNearbyAttackers() >= Settings.PeaceAtIncomingMonsters;
+        }
+
+        private int CountNearbyAttackers()
+        {
+            return _world.Mobiles.Values.Count(mobile => IsAttackable(mobile) && mobile.Distance <= 8);
+        }
+
+        private bool PassesActionConditions(AutoHuntActionPriority rule)
+        {
+            if (rule.Action != AutoHuntActionId.Meditation && rule.MinimumMana > 0 && Percent(_world.Player.Mana, _world.Player.ManaMax) < rule.MinimumMana)
+            {
+                return false;
+            }
+            if (rule.Action == AutoHuntActionId.Meditation)
+            {
+                return Settings.ManaRestAtPercent > 0 && Percent(_world.Player.Mana, _world.Player.ManaMax) <= Settings.ManaRestAtPercent;
+            }
+            if (rule.MinimumTargets > 1 && CountNearbyAttackers() < rule.MinimumTargets)
+            {
+                return false;
+            }
+            return rule.HealthAtOrBelow <= 0 || Percent(_world.Player.Hits, _world.Player.HitsMax) <= rule.HealthAtOrBelow;
+        }
+
+        private sealed class BardTargetStatus
+        {
+            public BardTargetStatus(bool discordanceActive, bool pacified, long updatedAt)
+            {
+                DiscordanceActive = discordanceActive;
+                Pacified = pacified;
+                UpdatedAt = updatedAt;
+            }
+
+            public bool DiscordanceActive { get; }
+            public bool Pacified { get; }
+            public long UpdatedAt { get; }
+        }
+
+        private sealed class MasteryStatus
+        {
+            public MasteryStatus(bool ready, bool active, bool passive, long updatedAt)
+            {
+                Ready = ready;
+                Active = active;
+                Passive = passive;
+                UpdatedAt = updatedAt;
+            }
+
+            public bool Ready { get; }
+            public bool Active { get; }
+            public bool Passive { get; }
+            public long UpdatedAt { get; }
+        }
+
+        private long GetActionCooldown(AutoHuntActionId action)
+        {
+            return _actionCooldowns.TryGetValue(action, out long until) ? until : 0;
+        }
+
+        private void SetActionCooldown(AutoHuntActionPriority rule)
+        {
+            if (rule != null) _actionCooldowns[rule.Action] = Now + rule.CooldownMilliseconds;
+        }
+
+        public void ReceiveCliloc(uint sourceSerial, int cliloc)
+        {
+            if (sourceSerial != _world.Player?.Serial || _pendingBardAction == AutoHuntBardAction.None
+                || State == AutoHuntState.Paused || State == AutoHuntState.Stopped)
+            {
+                return;
+            }
+
+            bool success = false;
+            bool failure = false;
+            switch (_pendingBardAction)
+            {
+                case AutoHuntBardAction.Discordance:
+                    success = cliloc == 1049539 || cliloc == 1049537;
+                    failure = cliloc == 1049540 || cliloc == 500612 || cliloc == 1049535;
+                    if (success && _bardTargetStatuses.TryGetValue(_pendingBardTargetSerial, out BardTargetStatus discord))
+                        _bardTargetStatuses[_pendingBardTargetSerial] = new BardTargetStatus(true, discord.Pacified, Now);
+                    break;
+                case AutoHuntBardAction.PeacemakingSingle:
+                    success = cliloc == 1049532;
+                    failure = cliloc == 1049531 || cliloc == 1049526 || cliloc == 1049527 || cliloc == 1049528 || cliloc == 500612;
+                    break;
+                case AutoHuntBardAction.PeacemakingArea:
+                    success = cliloc == 500615;
+                    failure = cliloc == 500613 || cliloc == 1049648 || cliloc == 500612;
+                    break;
+                case AutoHuntBardAction.ProvocationSecond:
+                case AutoHuntBardAction.ProvocationResult:
+                    success = cliloc == 501602;
+                    failure = cliloc == 501599 || cliloc == 1049446 || cliloc == 501589 || cliloc == 501593 || cliloc == 500612;
+                    break;
+                case AutoHuntBardAction.ProvocationFirst:
+                    failure = cliloc == 1049446 || cliloc == 501589 || cliloc == 500612;
+                    break;
+                case AutoHuntBardAction.Mastery:
+                    failure = cliloc == 1115709 || cliloc == 1115664 || cliloc == 1060174 || cliloc == 502632;
+                    break;
+            }
+
+            if (!success && !failure) return;
+            string label = _pendingBardActionName;
+            AutoHuntActionId actionId = _pendingBardAction == AutoHuntBardAction.Discordance ? AutoHuntActionId.Discordance
+                : _pendingBardAction == AutoHuntBardAction.PeacemakingArea ? AutoHuntActionId.PeacemakingArea
+                : _pendingBardAction == AutoHuntBardAction.PeacemakingSingle ? AutoHuntActionId.PeacemakingSingle
+                : _pendingBardAction == AutoHuntBardAction.ProvocationFirst || _pendingBardAction == AutoHuntBardAction.ProvocationSecond || _pendingBardAction == AutoHuntBardAction.ProvocationResult ? AutoHuntActionId.Provocation
+                : AutoHuntActionId.Mastery;
+            AutoHuntActionPriority actionRule = Settings.ActionPriority.FirstOrDefault(rule => rule != null && rule.Action == actionId);
+            if (failure && actionRule != null && !actionRule.RetryOnFailure)
+            {
+                _actionCooldowns[actionId] = Now + 60000;
+            }
+            if (success && _pendingBardAction == AutoHuntBardAction.PeacemakingSingle
+                && _bardTargetStatuses.TryGetValue(_pendingBardTargetSerial, out BardTargetStatus peace))
+            {
+                _bardTargetStatuses[_pendingBardTargetSerial] = new BardTargetStatus(peace.DiscordanceActive, true, Now);
+            }
+            else if (success && _pendingBardAction == AutoHuntBardAction.PeacemakingArea)
+            {
+                foreach (Mobile nearby in _world.Mobiles.Values.Where(IsAttackable).Where(mobile => mobile.Distance <= BardRange("Peacemaking", "진정")))
+                {
+                    QueueBardStatus(nearby.Serial, true);
+                }
+            }
+            ClearPendingBardAction();
+            _awaitingBardResult = false;
+            State = AutoHuntState.Combat;
+            _lastReason = success ? label + " 서버 성공 응답" : label + " 서버 실패 응답";
+            _action = success ? label + " 성공 확인" : label + " 실패 확인";
+            _nextAction = Now + ActionIntervalMs;
+        }
+
+        private void ClearPendingBardAction()
+        {
+            _pendingBardAction = AutoHuntBardAction.None;
+            _pendingBardActionName = null;
+            _pendingBardSkillIndex = -1;
+            _pendingBardTargetSerial = 0;
+            _provocationSecondTargetSerial = 0;
+            _pendingBardTargetType = TargetType.Neutral;
+            _awaitingInstrumentSelection = false;
+            _awaitingSlayerInstrumentSelection = false;
+            _awaitingBardResult = false;
+            _instrumentFallbackTried = false;
+            _pendingInstrumentSerial = 0;
+        }
+
+        private void ClearPendingBardStatus()
+        {
+            _bardStatusQueue.Clear();
+            _queuedBardStatusSerials.Clear();
+            _pacificationStatusPending.Clear();
+            _pendingBardStatusSerial = 0;
+            _bardStatusDeadline = 0;
         }
 
         private void BeginTargetedAction(TargetType type, uint serial, Action action)
@@ -1184,6 +2268,16 @@ namespace ClassicUO.Game.Managers
                 return false;
             }
 
+            if (_bardTargetStatuses.TryGetValue(mobile.Serial, out BardTargetStatus bardStatus) && bardStatus.Pacified)
+            {
+                return false;
+            }
+
+            if (_pacificationStatusPending.Contains(mobile.Serial))
+            {
+                return false;
+            }
+
             return mobile.NotorietyFlag == NotorietyFlag.Gray
                 || mobile.NotorietyFlag == NotorietyFlag.Criminal
                 || mobile.NotorietyFlag == NotorietyFlag.Murderer
@@ -1212,18 +2306,92 @@ namespace ClassicUO.Game.Managers
             return pets;
         }
 
-        private void SendAutomaticPetOrder(AutoHuntPetSnapshot snapshot, AutoHuntPetOrder order, uint targetSerial)
+        private bool SendAutomaticPetOrder(AutoHuntPetSnapshot snapshot, AutoHuntPetOrder order, uint targetSerial)
         {
             if (snapshot == null || !IsOwnedPetSerial(snapshot.Serial) || !NetClient.Socket.IsConnected)
             {
-                return;
+                return false;
             }
 
-            SendPetOrderRequest(snapshot.Serial, order, targetSerial);
+            return SendPetOrderRequest(snapshot.Serial, order, targetSerial);
+        }
+
+        private bool EnsurePetRetreat(AutoHuntPetSnapshot snapshot, Mobile pet)
+        {
+            if (!_retreatingPets.TryGetValue(snapshot.Serial, out RetreatProgress progress))
+            {
+                return true;
+            }
+
+            if (progress.AwaitingAcknowledgement && Now >= progress.AcknowledgementDeadline)
+            {
+                progress.AwaitingAcknowledgement = false;
+                progress.CommandAccepted = false;
+                progress.NextAttemptAt = Now + 1000;
+            }
+
+            if (progress.AwaitingAcknowledgement)
+            {
+                _action = snapshot.Name + " 복귀 명령 확인 대기";
+                return true;
+            }
+
+            if (progress.Arrived && progress.CommandAccepted)
+            {
+                _action = snapshot.Name + " 복귀 위치 확인 / 회복 중";
+                return false;
+            }
+
+            if (Now >= progress.NextAttemptAt && progress.Attempts < 3)
+            {
+                progress.Attempts++;
+                progress.AwaitingAcknowledgement = true;
+                progress.AcknowledgementDeadline = Now + 3000;
+                if (!SendAutomaticPetOrder(snapshot, AutoHuntPetOrder.Retreat, 0))
+                {
+                    progress.AwaitingAcknowledgement = false;
+                    progress.NextAttemptAt = Now + 1000;
+                }
+                _action = snapshot.Name + " 복귀 요청 " + progress.Attempts + "/3";
+                _lastReason = snapshot.Name + " 복귀 응답과 실제 이동을 확인하고 있습니다";
+                _nextAction = Now + 500;
+                return true;
+            }
+
+            if (progress.Attempts >= 3 && Now >= progress.NextAttemptAt)
+            {
+                Stop(snapshot.Name + " 복귀가 확인되지 않아 자동사냥을 안전 중단했습니다");
+                return true;
+            }
+
+            _action = snapshot.Name + " 실제 복귀 확인 대기";
+            return true;
         }
 
         private bool CanUseCursorTarget(uint serial, TargetType type)
         {
+            if (_pendingBardAction == AutoHuntBardAction.PeacemakingArea)
+            {
+                return type == TargetType.Neutral && serial == _world.Player?.Serial;
+            }
+
+            if (_pendingBardAction == AutoHuntBardAction.Discordance || _pendingBardAction == AutoHuntBardAction.PeacemakingSingle)
+            {
+                return type == TargetType.Neutral && _world.Mobiles.TryGetValue(serial, out Mobile bardTarget) && IsAttackable(bardTarget);
+            }
+
+            if (_pendingBardAction == AutoHuntBardAction.ProvocationFirst)
+            {
+                return type == TargetType.Neutral && serial == _pendingBardTargetSerial
+                    && _world.Mobiles.TryGetValue(serial, out Mobile first) && IsAttackable(first);
+            }
+
+            if (_pendingBardAction == AutoHuntBardAction.ProvocationSecond)
+            {
+                return type == TargetType.Neutral && serial == _provocationSecondTargetSerial && serial != _pendingBardTargetSerial
+                    && _world.Mobiles.TryGetValue(serial, out Mobile second) && IsAttackable(second);
+            }
+
             if (type == TargetType.Harmful)
             {
                 return _world.Mobiles.TryGetValue(serial, out Mobile target) && IsAttackable(target);
@@ -1232,6 +2400,13 @@ namespace ClassicUO.Game.Managers
             if (type == TargetType.Beneficial)
             {
                 return serial == _world.Player.Serial || (Settings.UsePets && IsPetSelected(serial));
+            }
+
+            if (_pendingBardAction == AutoHuntBardAction.Mastery && type == _pendingBardTargetType)
+            {
+                return type == TargetType.Harmful
+                    ? _world.Mobiles.TryGetValue(serial, out Mobile masteryTarget) && IsAttackable(masteryTarget)
+                    : serial == _world.Player.Serial || Settings.UsePets && IsPetSelected(serial);
             }
 
             return false;
@@ -1273,6 +2448,51 @@ namespace ClassicUO.Game.Managers
             }
         }
 
+        private Mobile ResolveActionTarget(AutoHuntActionPriority rule, TargetType targetType, Mobile currentTarget)
+        {
+            if (rule == null || targetType == TargetType.Neutral)
+            {
+                return null;
+            }
+
+            switch (rule.TargetSelection)
+            {
+                case AutoHuntTargetSelection.Player:
+                    return targetType == TargetType.Beneficial ? _world.Player : null;
+                case AutoHuntTargetSelection.SelectedPet:
+                    return targetType == TargetType.Beneficial
+                        ? GetSelectedPetMobiles().FirstOrDefault(pair => pair.Value != null && !pair.Value.IsDead).Value
+                        : null;
+                case AutoHuntTargetSelection.LowestHealthPet:
+                    return targetType == TargetType.Beneficial
+                        ? GetSelectedPetMobiles().Where(pair => pair.Value != null && !pair.Value.IsDead)
+                            .OrderBy(pair => Percent(pair.Value.Hits, pair.Value.HitsMax)).Select(pair => pair.Value).FirstOrDefault()
+                        : null;
+                case AutoHuntTargetSelection.PoisonedPet:
+                    return targetType == TargetType.Beneficial
+                        ? GetSelectedPetMobiles().FirstOrDefault(pair => pair.Value != null && !pair.Value.IsDead && (pair.Value.IsPoisoned || pair.Key.IsPoisoned)).Value
+                        : null;
+                case AutoHuntTargetSelection.CurrentTarget:
+                    if (targetType == TargetType.Harmful)
+                    {
+                        return IsAttackable(currentTarget) ? currentTarget : null;
+                    }
+                    return targetType == TargetType.Beneficial && currentTarget == _world.Player ? currentTarget : null;
+                case AutoHuntTargetSelection.IncomingAttacker:
+                    return targetType == TargetType.Harmful
+                        ? _incomingAttackerSerials.Select(serial => _world.Mobiles.Get(serial)).Where(IsAttackable)
+                            .OrderBy(mobile => mobile.Distance).FirstOrDefault()
+                        : null;
+                case AutoHuntTargetSelection.NearbyAttackable:
+                    return targetType == TargetType.Harmful
+                        ? _world.Mobiles.Values.Where(IsAttackable).Where(mobile => mobile.Distance <= Settings.Radius)
+                            .OrderBy(mobile => mobile.Distance).FirstOrDefault()
+                        : null;
+                default:
+                    return null;
+            }
+        }
+
         private int FindSkill(string english, string korean)
         {
             Skill skill = _world.Player.Skills.FirstOrDefault(item => item.Name == english || item.Name == korean || KoreanGameNames.Skill(item.Name) == korean);
@@ -1292,6 +2512,16 @@ namespace ClassicUO.Game.Managers
         private static int Clamp(int value, int min, int max)
         {
             return Math.Max(min, Math.Min(max, value));
+        }
+
+        private sealed class RetreatProgress
+        {
+            public int Attempts;
+            public long AcknowledgementDeadline;
+            public bool AwaitingAcknowledgement;
+            public bool CommandAccepted;
+            public bool Arrived;
+            public long NextAttemptAt;
         }
 
         private static string StateText(AutoHuntState state)
