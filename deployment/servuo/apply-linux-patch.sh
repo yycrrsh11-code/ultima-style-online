@@ -102,6 +102,21 @@ def set_public_account_policy():
         write_text(p, updated)
 
 set_public_account_policy()
+
+replace(
+    'Scripts/Misc/CharacterCreation.cs',
+    'var city = args.City;',
+    '''var city = args.City;
+			if (!Siege.SiegeShard && !TestCenter.Enabled && Map.Trammel.CanSpawnMobile(1602, 1591, 20))
+				city = new CityInfo("Britain", "The Wayfarer's Inn", 1075074, 1602, 1591, 20, Map.Trammel);''',
+)
+replace(
+    'Scripts/Misc/CharacterCreation.cs',
+    'new WelcomeTimer(newChar).Start();',
+    '''new WelcomeTimer(newChar).Start();
+			if (!TestCenter.Enabled && newChar is PlayerMobile beginner && beginner.AccessLevel == AccessLevel.Player)
+				Server.Custom.BeginnerGuide.OnCreated(beginner);''',
+)
 replace('Config/Compiler.cfg', 'Dynamic=True', 'Dynamic=False')
 set_data_path()
 set_player_caps()
@@ -234,6 +249,11 @@ test -s "$SERVUO_DIR/Scripts/Custom/DungeonTravel.cs"
 AUTO_HUNT_CUSTOM_URL="${SERVUO_AUTO_HUNT_SOURCE_URL:-https://raw.githubusercontent.com/yycrrsh11-code/ultima-style-online/servuo-production/deployment/servuo/custom/AutoHuntPets.cs}"
 curl --connect-timeout 15 --max-time 120 -fsSL "$AUTO_HUNT_CUSTOM_URL" -o "$SERVUO_DIR/Scripts/Custom/AutoHuntPets.cs"
 test -s "$SERVUO_DIR/Scripts/Custom/AutoHuntPets.cs"
+
+BEGINNER_URL="${SERVUO_BEGINNER_SOURCE_URL:-https://raw.githubusercontent.com/yycrrsh11-code/ultima-style-online/servuo-production/deployment/servuo/custom/BeginnerGuide.cs}"
+curl --connect-timeout 15 --max-time 120 -fsSL "$BEGINNER_URL" -o "$SERVUO_DIR/Scripts/Custom/BeginnerGuide.cs"
+test -s "$SERVUO_DIR/Scripts/Custom/BeginnerGuide.cs"
+
 
 # Apply source-level economy and Korean localization fixes to this existing checkout.
 # update.sh creates and verifies a rollback backup before invoking this script.
