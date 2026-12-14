@@ -1,0 +1,2 @@
+-keep class com.yycrrsh11.ultima.updates.UpdateBridge { public *; }
+-keep class com.yycrrsh11.ultima.updates.ApkProvider { *; }
