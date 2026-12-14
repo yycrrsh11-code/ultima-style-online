@@ -6,6 +6,7 @@ using Server.Gumps;
 using Server.Items;
 using Server.Mobiles;
 using Server.Network;
+using Server.Spells;
 
 namespace Server.Custom
 {
@@ -171,6 +172,8 @@ namespace Server.Custom
             if (e.Mobile is PlayerMobile player)
             {
                 player.CloseGump(typeof(DungeonTravelGump));
+                player.CloseGump(typeof(DungeonTravelConfirmGump));
+                player.CloseGump(typeof(DungeonTravelInfoGump));
                 player.SendGump(new DungeonTravelGump(player));
             }
         }
@@ -199,8 +202,11 @@ namespace Server.Custom
             if (index < 0 || index >= _towns.Length)
                 return;
 
+            if (player == null || player.Map == null || player.Map == Map.Internal)
+                return;
+
             TownDestination town = _towns[index];
-            Map map = player != null && player.Map == Map.Trammel ? Map.Trammel : Map.Felucca;
+            Map map = player.Map == Map.Felucca ? Map.Felucca : Map.Trammel;
             int z = map.GetAverageZ(town.X, town.Y);
             TryTravelTo(player, town.Name, 2000, town.X, town.Y, z, map);
         }
@@ -244,7 +250,7 @@ namespace Server.Custom
                     return;
                 }
 
-                if (player.Combatant != null)
+                if (player.Combatant != null || SpellHelper.CheckCombat(player))
                 {
                     player.SendMessage(38, "전투 중에는 이동할 수 없습니다.");
                     return;
@@ -257,7 +263,31 @@ namespace Server.Custom
                 }
 
                 Point3D location = new Point3D(x, y, z);
-                if (!map.CanFit(location, 16, true, false))
+                if (player.Map == map && player.InRange(location, 2))
+                {
+                    player.SendMessage(38, "이미 목적지 근처에 있습니다. 비용은 차감하지 않았습니다.");
+                    return;
+                }
+
+                if (player.Criminal || player.Spell != null || player.Holding != null || player.Frozen || player.Paralyzed
+                    || Server.Factions.Sigil.ExistsOn(player) || Server.Misc.WeightOverloading.IsOverloaded(player)
+                    || Server.Engines.CityLoyalty.CityTradeSystem.HasTrade(player))
+                {
+                    player.SendMessage(38, "현재 상태에서는 순간이동할 수 없습니다.");
+                    return;
+                }
+
+                if ((map == Map.Felucca && player.Young) || (SpellHelper.RestrictRedTravel && player.Murderer && map.Rules != MapRules.FeluccaRules))
+                {
+                    player.SendMessage(38, "현재 캐릭터는 해당 지역에 이동할 수 없습니다.");
+                    return;
+                }
+
+                if (!SpellHelper.CheckTravel(player, TravelCheckType.RecallFrom)
+                    || !SpellHelper.CheckTravel(player, map, location, TravelCheckType.RecallTo))
+                    return;
+
+                if (!map.CanFit(location, 16, true, false) || !map.CanSpawnMobile(x, y, z) || SpellHelper.CheckMulti(location, map))
                 {
                     player.SendMessage(38, "목적지 좌표가 안전하지 않아 이동할 수 없습니다.");
                     return;
@@ -269,7 +299,10 @@ namespace Server.Custom
                     return;
                 }
 
+                // Use the same controlled-pet transport path as ServUO Recall.
+                BaseCreature.TeleportPets(player, location, map, true);
                 player.MoveToWorld(location, map);
+                player.Warmode = false;
                 lock (_travelLock)
                     _lastTravel[player] = now;
                 player.SendMessage(68, "{0}(으)로 이동했습니다. ({1} 골드)", name, cost);
@@ -330,60 +363,882 @@ namespace Server.Custom
 
     public sealed class DungeonTravelGump : Gump
     {
+        private const int PageSize = 6;
         private readonly int _page;
+        private readonly int _offset;
 
-        public DungeonTravelGump(PlayerMobile player, int page = 0) : base(60, 50)
+        public DungeonTravelGump(PlayerMobile player, int page = 0, int offset = 0) : base(30, 30)
         {
             _page = page == 1 ? 1 : 0;
+            int count = _page == 0 ? DungeonTravel.TownCount : DungeonTravel.Destinations.Count;
+            _offset = Math.Max(0, Math.Min(offset, Math.Max(0, (count - 1) / PageSize) * PageSize));
             AddPage(0);
-            int rows = _page == 0 ? DungeonTravel.TownCount : DungeonTravel.Destinations.Count;
-            AddBackground(0, 0, 440, 120 + rows * 28, 5054);
-            AddLabel(25, 15, 1153, "골드 이동");
-            AddButton(25, 40, 4005, 4007, 1000, GumpButtonType.Reply, 0);
-            AddLabel(60, 40, _page == 0 ? 63 : 1153, "마을 (2,000 골드)");
-            AddButton(230, 40, 4005, 4007, 1001, GumpButtonType.Reply, 0);
-            AddLabel(265, 40, _page == 1 ? 63 : 1153, "던전");
+            AddBackground(0, 0, 360, 366, 5054);
+            AddLabel(20, 12, 1153, "순간이동");
+            AddButton(180, 12, 4005, 4007, 1004, GumpButtonType.Reply, 0);
+            AddLabel(215, 12, 1153, "전체 지역 정보");
+            AddButton(20, 42, 4005, 4007, 1000, GumpButtonType.Reply, 0);
+            AddLabel(55, 42, _page == 0 ? 63 : 1153, "마을");
+            AddButton(180, 42, 4005, 4007, 1001, GumpButtonType.Reply, 0);
+            AddLabel(215, 42, _page == 1 ? 63 : 1153, "던전");
+            Map townMap = player.Map == Map.Felucca ? Map.Felucca : Map.Trammel;
+            AddLabel(20, 67, 1153, _page == 0 ? "마을: 2,000 골드 / " + FacetName(townMap) : "던전 입구 이동 / 지역 및 비용 확인");
+            int y = 94;
+            for (int i = _offset; i < Math.Min(count, _offset + PageSize); i++)
+            {
+                AddButton(20, y, 4005, 4007, i + 1, GumpButtonType.Reply, 0);
+                if (_page == 0)
+                {
+                    AddLabel(55, y, 1153, DungeonTravel.GetTownName(i));
+                }
+                else
+                {
+                    DungeonDestination d = DungeonTravel.Destinations[i];
+                    AddLabel(55, y, 1153, String.Format("{0} / {1}", KoreanDungeonName(d.Name), d.Difficulty));
+                    AddLabel(55, y + 19, 1153, String.Format("{0:N0} 골드 / {1}", d.Cost, FacetName(d.Map)));
+                }
+                y += 38;
+            }
+            if (_offset > 0)
+            {
+                AddButton(20, 331, 4014, 4016, 1002, GumpButtonType.Reply, 0);
+                AddLabel(55, 331, 1153, "이전");
+            }
+            if (_offset + PageSize < count)
+            {
+                AddButton(234, 331, 4005, 4007, 1003, GumpButtonType.Reply, 0);
+                AddLabel(269, 331, 1153, "다음");
+            }
+        }
 
-            int y = 72;
-            if (_page == 0)
-            {
-                for (int i = 0; i < DungeonTravel.TownCount; ++i)
-                {
-                    AddButton(25, y, 4005, 4007, i + 1, GumpButtonType.Reply, 0);
-                    AddLabel(60, y, 1153, String.Format("{0} - 2,000 골드", DungeonTravel.GetTownName(i)));
-                    y += 28;
-                }
-            }
-            else
-            {
-                for (int i = 0; i < DungeonTravel.Destinations.Count; ++i)
-                {
-                    DungeonDestination destination = DungeonTravel.Destinations[i];
-                    AddButton(25, y, 4005, 4007, i + 1, GumpButtonType.Reply, 0);
-                    AddLabel(60, y, 1153, String.Format("{0} · {1} - {2:N0} 골드", destination.Name, destination.Difficulty, destination.Cost));
-                    y += 28;
-                }
-            }
+        internal static string FacetName(Map map)
+        {
+            return map == Map.Felucca ? "펠루카 (PvP)" : map == Map.Trammel ? "트라멜" : map == null ? "알 수 없음" : map.Name;
+        }
+
+        internal static string KoreanDungeonName(string name)
+        {
+            return name.Replace("Wrong", "롱").Replace("Despise", "디스파이즈").Replace("Deceit", "디시트")
+                .Replace("Covetous", "커비터스").Replace("Shame", "셰임").Replace("Destard", "데스타드");
         }
 
         public override void OnResponse(NetState sender, RelayInfo info)
         {
             PlayerMobile player = sender.Mobile as PlayerMobile;
-            if (player == null)
+            if (player == null || player.Deleted)
                 return;
-
-            if (info.ButtonID == 1000 || info.ButtonID == 1001)
-            {
-                player.CloseGump(typeof(DungeonTravelGump));
+            if (info.ButtonID == 1004)
+                player.SendGump(new SourceRegionCatalogGump(player, 0, 0));
+            else if (info.ButtonID == 1000 || info.ButtonID == 1001)
                 player.SendGump(new DungeonTravelGump(player, info.ButtonID == 1001 ? 1 : 0));
-            }
-            else if (info.ButtonID >= 1)
+            else if (info.ButtonID == 1002 || info.ButtonID == 1003)
+                player.SendGump(new DungeonTravelGump(player, _page, _offset + (info.ButtonID == 1002 ? -PageSize : PageSize)));
+            else if (info.ButtonID > 0)
             {
-                if (_page == 0)
-                    DungeonTravel.TryTravelTown(player, info.ButtonID - 1);
-                else
-                    DungeonTravel.TryTravel(player, info.ButtonID - 1);
+                int index = info.ButtonID - 1;
+                int count = _page == 0 ? DungeonTravel.TownCount : DungeonTravel.Destinations.Count;
+                if (index >= _offset && index < Math.Min(count, _offset + PageSize))
+                {
+                    player.CloseGump(typeof(DungeonTravelConfirmGump));
+                    if (_page == 1)
+                    {
+                        player.CloseGump(typeof(DungeonTravelInfoGump));
+                        player.SendGump(new DungeonTravelInfoGump(player, _offset, index));
+                    }
+                    else
+                        player.SendGump(new DungeonTravelConfirmGump(player, _page, _offset, index));
+                }
             }
+        }
+    }
+
+    // Reference only: upstream pub57 Felucca spawn definitions, not a live-world scan.
+    // The fee tier is deliberately independent from this advisory combat rating.
+    internal sealed class DungeonReferenceInfo
+    {
+        internal readonly string Threat, Training, Monsters1, Monsters2, Stats, Taming, Loot1, Loot2, Champion;
+        internal DungeonReferenceInfo(string threat, string training, string monsters1, string monsters2,
+            string stats, string taming, string loot1, string loot2, string champion)
+        {
+            Threat = threat; Training = training; Monsters1 = monsters1; Monsters2 = monsters2;
+            Stats = stats; Taming = taming; Loot1 = loot1; Loot2 = loot2; Champion = champion;
+        }
+
+        // Source revision d76bf4443cf76d081ddaf8f57c87ff33749256af.
+        // Recommendations are editorial, not enforced skill requirements.
+        internal static DungeonReferenceInfo Find(DungeonDestination d)
+        {
+            if (d == null || d.Map != Map.Felucca || String.IsNullOrEmpty(d.Name))
+                return null;
+
+            // Only match existing known entrance coordinates. A custom destination must not
+            // inherit misleading reference data merely because its displayed name is similar.
+            if (Matches(d, "Wrong", 2043, 238, 10))
+                return new DungeonReferenceInfo("중상급 / 마법 공격 주의", "주 전투 기술 80~100 권장",
+                    "주카 전사 · 주카 로드", "주카 마법사 · 골렘",
+                    "주카 로드 기본 체력 241~300", "주요 표본 조련 대상 없음",
+                    "아케인 보석 · 일반 전리품", "임뷰잉: 분해 가능한 장비 별도 확인",
+                    "챔피언 설정 확인되지 않음");
+            if (Matches(d, "Despise", 1293, 1080, 0))
+                return new DungeonReferenceInfo("초급~중급 / 깊은 층 주의", "주 전투 기술 50~80 권장",
+                    "리자드맨 · 에틴 · 트롤", "대지 정령 · 오우거 로드",
+                    "리자드맨 58~72 / 에틴 82~99 HP", "주요 표본 조련 대상 없음",
+                    "가시 원피(리자드맨) · 광석", "보석 · 일반 전리품",
+                    "챔피언: 해충 군단 / 보상 조건부");
+            if (Matches(d, "Deceit", 4111, 432, 5))
+                return new DungeonReferenceInfo("중급~상급 / 언데드·마법", "주 전투 기술 70~100 권장",
+                    "스켈레톤 · 구울 · 좀비", "레이스 · 리치 · 리치 로드",
+                    "구울 46~60 / 리치 103~120 HP", "주요 표본 조련 대상 없음",
+                    "무기 · 주문 스크롤", "임뷰잉: 분해 가능한 장비 별도 확인",
+                    "챔피언: 불경한 공포 / 보상 조건부");
+            if (Matches(d, "Covetous", 2499, 919, 0))
+                return new DungeonReferenceInfo("중급~상급 / 거미·언데드", "주 전투 기술 70~100 권장",
+                    "게이저 · 스켈레톤 · 미라", "거대 거미 · 드레드 스파이더",
+                    "게이저 기본 체력 58~75", "조련: 거대 거미 59.1 / 드레드 96.0",
+                    "거미줄 · 나이트셰이드 · 물약", "임뷰잉: 분해 가능한 장비 별도 확인",
+                    "챔피언 설정 확인되지 않음");
+            if (Matches(d, "Shame", 514, 1564, 0))
+                return new DungeonReferenceInfo("초급~최상급 / 층별 편차 큼", "입구 60~80 / 심층 100 이상 권장",
+                    "대지 · 불 · 물 · 공기 정령", "독·피 정령 · 크라켄 · 전갈",
+                    "대지 76~93 / 독 256~309 HP", "조련: 전갈 47.1",
+                    "광석 · 보석 · 마법 시약", "임뷰잉: 분해 가능한 장비 별도 확인",
+                    "챔피언 설정 확인되지 않음");
+            if (Matches(d, "Destard", 1176, 2639, 0))
+                return new DungeonReferenceInfo("최상급 / 용의 숨결 주의", "주 전투 기술 100~120 권장",
+                    "드레이크 · 와이번 · 드래곤", "그레이터 드래곤 · 에이션트 웜",
+                    "드래곤 478~495 / 상급 용 1000~2000",
+                    "조련: 드레이크 84.3 / 드래곤 93.9",
+                    "드레이크 뿔 원피 / 용 미늘 원피", "상급 용 조련 104.7 / 비늘 · 보석",
+                    "챔피언: 냉혈 / 보상 조건부");
+            return null;
+        }
+
+        private static bool Matches(DungeonDestination d, string name, int x, int y, int z)
+        {
+            return d.Name.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0 &&
+                d.X == x && d.Y == y && d.Z == z;
+        }
+    }
+
+    internal sealed class DungeonTravelInfoGump : Gump
+    {
+        private readonly PlayerMobile _player;
+        private readonly int _offset, _index, _x, _y, _z, _cost;
+        private readonly string _name;
+        private readonly Map _map, _sourceMap;
+
+        public DungeonTravelInfoGump(PlayerMobile player, int offset, int index) : base(30, 30)
+        {
+            _player = player; _offset = offset; _index = index; _sourceMap = player.Map;
+            DungeonDestination d = DungeonTravel.Destinations[index];
+            _name = d.Name; _x = d.X; _y = d.Y; _z = d.Z; _map = d.Map; _cost = d.Cost;
+            DungeonReferenceInfo reference = DungeonReferenceInfo.Find(d);
+            AddPage(0);
+            AddBackground(0, 0, 380, 414, 5054);
+            AddLabel(18, 12, 1153, DungeonTravelGump.KoreanDungeonName(d.Name));
+            AddLabel(18, 36, 1153, String.Format("요금 등급: {0} / {1:N0} 골드", d.Difficulty, d.Cost));
+            AddLabel(18, 59, 1153, DungeonTravelGump.FacetName(d.Map));
+            if (reference != null)
+            {
+                AddLabel(18, 84, 63, "원본 펠루카 기준 (실제 스폰 미검증)");
+                AddLabel(18, 107, 1153, "위험도: " + reference.Threat);
+                AddLabel(18, 130, 1153, reference.Training);
+                AddLabel(18, 153, 1153, reference.Monsters1);
+                AddLabel(18, 176, 1153, reference.Monsters2);
+                AddLabel(18, 199, 1153, reference.Stats);
+                AddLabel(18, 222, 1153, reference.Taming);
+                AddLabel(18, 245, 1153, reference.Loot1);
+                AddLabel(18, 268, 1153, reference.Loot2);
+                AddLabel(18, 291, 1153, reference.Champion);
+                AddLabel(18, 314, 1153, reference.Champion.StartsWith("챔피언:") ? "파워스크롤·아티팩트: 챔피언 조건부" : "파워스크롤·아티팩트: 미확인");
+            }
+            else
+            {
+                AddLabel(18, 90, 1153, "사용자 지정 목적지 또는 다른 지역입니다.");
+                AddLabel(18, 114, 1153, "현재 위치의 몬스터 정보는 미확인입니다.");
+            }
+            AddLabel(18, 337, 1153, "권장 숙련도는 참고값 / 드랍 보장 없음");
+            AddButton(18, 370, 4005, 4007, 1, GumpButtonType.Reply, 0);
+            AddLabel(53, 370, 1153, "이동 확인");
+            AddButton(220, 370, 4017, 4019, 2, GumpButtonType.Reply, 0);
+            AddLabel(255, 370, 1153, "목록");
+        }
+
+        public override void OnResponse(NetState sender, RelayInfo info)
+        {
+            if (sender.Mobile != _player || _player.Deleted)
+                return;
+            if (info.ButtonID == 2)
+            {
+                _player.SendGump(new DungeonTravelGump(_player, 1, _offset));
+                return;
+            }
+            if (info.ButtonID != 1 || _index < 0 || _index >= DungeonTravel.Destinations.Count)
+                return;
+            DungeonDestination d = DungeonTravel.Destinations[_index];
+            if (_player.Map != _sourceMap || d.Name != _name || d.X != _x || d.Y != _y ||
+                d.Z != _z || d.Map != _map || d.Cost != _cost)
+            {
+                _player.SendMessage(38, "목적지 정보가 변경되었습니다. 다시 선택해 주세요.");
+                _player.SendGump(new DungeonTravelGump(_player, 1, _offset));
+                return;
+            }
+            _player.CloseGump(typeof(DungeonTravelConfirmGump));
+            _player.SendGump(new DungeonTravelConfirmGump(_player, 1, _offset, _index));
+        }
+    }
+
+
+    // Read-only source catalog: Data/Regions.xml and Config/ChampionSpawns.xml
+    // upstream d76bf4443cf76d081ddaf8f57c87ff33749256af. No destination, fee or live spawn is inferred.
+    internal sealed class SourceRegionEntry
+    {
+        internal readonly int Facet;
+        internal readonly string Name, Category, Champion, Objects1, Objects2;
+        internal readonly int SpawnDefinitions;
+        internal SourceRegionEntry(int facet, string name, string category, string champion, int count, string objects1, string objects2)
+        {
+            Facet = facet; Name = name; Category = category; Champion = champion;
+            SpawnDefinitions = count; Objects1 = objects1; Objects2 = objects2;
+        }
+    }
+
+    internal sealed class SourceRegionCatalogGump : Gump
+    {
+        private static readonly string[] Facets = { "펠루카", "트라멜", "일셰나르", "말라스", "토쿠노", "테르무르" };
+        private static readonly SourceRegionEntry[] Entries =
+        {
+            new SourceRegionEntry(0, "BlackthornDungeon", "던전 정의", "", 0, "", ""),
+            new SourceRegionEntry(0, "Blighted Grove", "던전 정의", "", 22, "insanedryad / bogling", "changeling / harpy"),
+            new SourceRegionEntry(0, "Covetous", "던전 정의", "", 43, "Skeleton / Shade", "TreasureLevel3 / Zombie"),
+            new SourceRegionEntry(0, "Deceit", "던전 정의", "UnholyTerror / 그룹 순환", 37, "Ghoul / Skeleton", "Zombie / Wraith"),
+            new SourceRegionEntry(0, "Despise", "던전 정의", "VerminHorde / 그룹 순환", 39, "Ettin / Lizardman", "TreasureLevel2 / TreasureLevel3"),
+            new SourceRegionEntry(0, "Destard", "던전 정의", "ColdBlood / 그룹 순환", 29, "Drake / Wyvern", "Dragon / TreasureLevel3"),
+            new SourceRegionEntry(0, "Fire", "던전 정의", "Abyss / 그룹 순환", 56, "Fireelemental / Evilmage", "Hellhound / Hellcat"),
+            new SourceRegionEntry(0, "Hythloth", "던전 정의", "", 81, "Imp / TreasureLevel1", "TreasureLevel3 / Gargoyle"),
+            new SourceRegionEntry(0, "Ice", "던전 정의", "", 34, "TreasureLevel4 / TreasureLevel3", "Snowelemental / Frosttroll"),
+            new SourceRegionEntry(0, "Khaldun", "던전 정의", "무작위 유형 / 그룹 순환", 94, "Shadowfiend / Zombie", "Cursed / Skeleton"),
+            new SourceRegionEntry(0, "Misc Dungeons", "던전 정의", "", 27, "Bullfrog / sewerrat", "alligator / Dreadspider"),
+            new SourceRegionEntry(0, "Orc Cave", "던전 정의", "", 19, "Orc / Orcishlord", "Orcbomber / Orccaptain"),
+            new SourceRegionEntry(0, "Painted Caves", "던전 정의", "", 5, "troglodyte / cat", "dog / giantrat"),
+            new SourceRegionEntry(0, "Palace of Paroxysmus", "던전 정의", "", 31, "corrosiveslime / plaguebeast", "poisonelemental / toxicelemental"),
+            new SourceRegionEntry(0, "Paroxysmus Exit", "던전 정의", "", 0, "", ""),
+            new SourceRegionEntry(0, "Prism of Light", "던전 정의", "", 39, "wisp / crystaldaemon", "CrystalDaemon / CrystalWisp"),
+            new SourceRegionEntry(0, "Sanctuary", "던전 정의", "", 36, "ratman / titan", "bird / bull"),
+            new SourceRegionEntry(0, "Sanctuary Entrance", "던전 정의", "", 1, "evilhealer", ""),
+            new SourceRegionEntry(0, "Shame", "던전 정의", "", 114, "TreasureLevel2 / TreasureLevel3", "TreasureLevel1 / Earthelemental"),
+            new SourceRegionEntry(0, "Solen Hives", "던전 정의", "", 0, "", ""),
+            new SourceRegionEntry(0, "Terathan Keep", "던전 정의", "", 41, "Terathanavenger / Terathandrone", "Terathanmatriarch / Terathanwarrior"),
+            new SourceRegionEntry(0, "Wrong", "던전 정의", "", 10, "Jukawarrior / Jukalord", "Jukamage / Golem"),
+            new SourceRegionEntry(0, "A Cabbage Field in Britain 1", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "A Cabbage Field in Skara Brae 1", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "A Cabbage Field in Skara Brae 2", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "A Carrot Field in Britain 1", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "A Carrot Field in Britain 2", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "A Carrot Field in Skara Brae", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "A Cotton Field in Moonglow", "일반 지역 / 사냥 여부 미확인", "", 1, "Chicken", ""),
+            new SourceRegionEntry(0, "A Cotton Field in Skara Brae", "일반 지역 / 사냥 여부 미확인", "", 1, "Chicken / Cow", "Sheep"),
+            new SourceRegionEntry(0, "A Farm in Yew", "일반 지역 / 사냥 여부 미확인", "", 1, "Sheep", ""),
+            new SourceRegionEntry(0, "A Field of Sheep in Yew 1", "일반 지역 / 사냥 여부 미확인", "", 1, "Sheep", ""),
+            new SourceRegionEntry(0, "A Field of Sheep in Yew 2", "일반 지역 / 사냥 여부 미확인", "", 1, "Sheep", ""),
+            new SourceRegionEntry(0, "A Turnip Field in Britain 1", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "A Turnip Field in Britain 2", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "A Wheatfield in Britain 1", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "A Wheatfield in Britain 2", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "A Wheatfield in Britain 3", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "A Wheatfield in Britain 4", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "A Wheatfield in Britain 5", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "A Wheatfield in Skara Brae 1", "일반 지역 / 사냥 여부 미확인", "", 1, "Chicken / Cow", "Sheep"),
+            new SourceRegionEntry(0, "A Wheatfield in Skara Brae 2", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "A Wheatfield in Yew 1", "일반 지역 / 사냥 여부 미확인", "", 1, "Chicken", ""),
+            new SourceRegionEntry(0, "A Wheatfield in Yew 2", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "An Onion Field in Britain 1", "일반 지역 / 사냥 여부 미확인", "", 1, "hirepeasant", ""),
+            new SourceRegionEntry(0, "An Onion Field in Skara Brae", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "Avatar Isle Cave", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "Blackthorn Castle", "일반 지역 / 사냥 여부 미확인", "", 2, "Chaosguard", ""),
+            new SourceRegionEntry(0, "Britain", "마을·경비 지역", "", 104, "barkeeper / cook", "tavernkeeper / waiter"),
+            new SourceRegionEntry(0, "Britain Graveyard", "일반 지역 / 사냥 여부 미확인", "", 1, "Skeleton / Spectre", "Wraith / Zombie"),
+            new SourceRegionEntry(0, "Britain Mine 1", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "Britain Mine 2", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "Buccaneer's Den", "마을·경비 지역", "", 16, "architect / barkeeper", "Bird / carpenter"),
+            new SourceRegionEntry(0, "Cave 1", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "Cave 2", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "Cave 3", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "Cave 4", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "Chaos Shrine", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "Cove", "마을·경비 지역", "", 8, "armorer / banker", "Bird / Cat"),
+            new SourceRegionEntry(0, "Covetous Entrance", "일반 지역 / 사냥 여부 미확인", "", 5, "Skeleton / evilhealer", ""),
+            new SourceRegionEntry(0, "Covetous Mine", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "Delucia", "마을·경비 지역", "", 18, "alchemist / banker", "blacksmith / blacksmithguildmaster"),
+            new SourceRegionEntry(0, "Despise Entrance", "일반 지역 / 사냥 여부 미확인", "", 1, "EvilHealer", ""),
+            new SourceRegionEntry(0, "Despise Passage", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "Heartwood", "마을·경비 지역", "", 67, "MiniatureMushroom / bird", "Abbein / Acob"),
+            new SourceRegionEntry(0, "Huntsman's Forest", "일반 지역 / 사냥 여부 미확인", "", 4, "TimberWolf / airelemental", "Bird / BlackBear"),
+            new SourceRegionEntry(0, "Ice Isle Cave 1", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "Ice Isle Cave 2", "일반 지역 / 사냥 여부 미확인", "", 1, "Aminia", ""),
+            new SourceRegionEntry(0, "Jhelom", "마을·경비 지역", "", 38, "armorer / tailor", "tailorguildmaster / weaponsmith"),
+            new SourceRegionEntry(0, "Jhelom Islands", "일반 지역 / 사냥 여부 미확인", "", 9, "fisherman / boar", "bull / chicken"),
+            new SourceRegionEntry(0, "Magincia", "마을·경비 지역", "", 8, "Banker / Bird", "BlackBear / Blacksmith"),
+            new SourceRegionEntry(0, "Minoc", "마을·경비 지역", "", 27, "Bird / Cat", "cobbler / Dog"),
+            new SourceRegionEntry(0, "Minoc Cave 1", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "Minoc Cave 2", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "Minoc Cave 3", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "Minoc Mine", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "Moongates", "마을·경비 지역", "", 1, "EvilWanderingHealer", ""),
+            new SourceRegionEntry(0, "Moonglow", "마을·경비 지역", "", 37, "Giantserpent / alchemist", "Alligator / armorer"),
+            new SourceRegionEntry(0, "Mt Kendall", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "North Territory Cave", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "North Territory Mine 1", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "North Territory Mine 2", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "Nujel'm", "마을·경비 지역", "", 25, "barkeeper / cook", "tavernkeeper / waiter"),
+            new SourceRegionEntry(0, "Ocllo", "마을·경비 지역", "", 23, "alchemist / Bird", "Cat / Dog"),
+            new SourceRegionEntry(0, "Papua", "마을·경비 지역", "", 23, "alchemist / architect", "carpenter / customhairstylist"),
+            new SourceRegionEntry(0, "Sea Market", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "Serpent's Hold", "마을·경비 지역", "", 32, "alchemist / barkeeper", "cook / tavernkeeper"),
+            new SourceRegionEntry(0, "Shrine of Compassion", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "Shrine of Honesty", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "Shrine of Honor", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "Shrine of Humility", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "Shrine of Justice", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "Shrine of Sacrifice", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "Shrine of Spirituality", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "Shrine of Valor", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "Skara Brae", "마을·경비 지역", "", 24, "alchemist / armorer", "butcher / Escortablemage"),
+            new SourceRegionEntry(0, "South Britannian Sea", "일반 지역 / 사냥 여부 미확인", "", 6, "Dolphin / SeaSerpent", "WaterElemental"),
+            new SourceRegionEntry(0, "Trinsic", "마을·경비 지역", "", 31, "animaltrainer / banker", "cobbler / innkeeper"),
+            new SourceRegionEntry(0, "Vesper", "마을·경비 지역", "", 45, "alchemist / mage", "mageguildmaster / tailor"),
+            new SourceRegionEntry(0, "Wind", "마을·경비 지역", "", 18, "alchemist / mage", "mageguildmaster / innkeeper"),
+            new SourceRegionEntry(0, "Wrong Entrance", "일반 지역 / 사냥 여부 미확인", "", 1, "evilhealer", ""),
+            new SourceRegionEntry(0, "Yew", "마을·경비 지역", "", 19, "architect / bowyer", "carpenter / Chicken"),
+            new SourceRegionEntry(0, "Yew Cave", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(0, "미분류 필드", "좌표 매칭 불가 / 세부 위치 미확인", "", 943, "orc / Hind", "Horse / Bird"),
+            new SourceRegionEntry(1, "BlackthornDungeon", "던전 정의", "", 0, "", ""),
+            new SourceRegionEntry(1, "Blighted Grove", "던전 정의", "", 16, "bogling / harpy", "insanedryad / snake"),
+            new SourceRegionEntry(1, "Covetous", "던전 정의", "", 65, "Skeleton / Shade", "TreasureLevel2 / TreasureLevel3"),
+            new SourceRegionEntry(1, "Deceit", "던전 정의", "", 39, "Ghoul / Skeleton", "Zombie / ghoul"),
+            new SourceRegionEntry(1, "Despise", "던전 정의", "", 47, "BirlingBlades / Darkmane", "Echidnite / Hellion"),
+            new SourceRegionEntry(1, "Destard", "던전 정의", "", 34, "Wyvern / Drake", "Dragon / drake"),
+            new SourceRegionEntry(1, "Fire", "던전 정의", "", 68, "Evilmage / Fireelemental", "Hellhound / Hellcat"),
+            new SourceRegionEntry(1, "Hythloth", "던전 정의", "", 130, "Imp / TreasureLevel1", "Hellhound / TreasureLevel3"),
+            new SourceRegionEntry(1, "Ice", "던전 정의", "", 47, "TreasureLevel4 / TreasureLevel3", "Snowelemental / Frosttroll"),
+            new SourceRegionEntry(1, "Khaldun", "던전 정의", "", 0, "", ""),
+            new SourceRegionEntry(1, "Misc Dungeons", "던전 정의", "", 28, "Bullfrog / sewerrat", "alligator / Dreadspider"),
+            new SourceRegionEntry(1, "Orc Cave", "던전 정의", "", 19, "Orc / Orcishlord", "Orcbomber / Orccaptain"),
+            new SourceRegionEntry(1, "Painted Caves", "던전 정의", "", 4, "cat / dog", "rat / troglodyte"),
+            new SourceRegionEntry(1, "Palace of Paroxysmus", "던전 정의", "", 28, "corrosiveslime / plaguebeast", "plaguespawn / poisonelemental"),
+            new SourceRegionEntry(1, "Paroxysmus Exit", "던전 정의", "", 0, "", ""),
+            new SourceRegionEntry(1, "Prism of Light", "던전 정의", "", 30, "wisp / CrystalDaemon", "CrystalWisp / CrystalLatticeSeeker"),
+            new SourceRegionEntry(1, "Sanctuary", "던전 정의", "", 32, "rat / bird", "bull / cow"),
+            new SourceRegionEntry(1, "Sanctuary Entrance", "던전 정의", "", 1, "wanderinghealer", ""),
+            new SourceRegionEntry(1, "Shame", "던전 정의", "", 168, "TreasureLevel2 / treasurelevel2", "TreasureLevel1 / TreasureLevel3"),
+            new SourceRegionEntry(1, "Solen Hives", "던전 정의", "", 0, "", ""),
+            new SourceRegionEntry(1, "Terathan Keep", "던전 정의", "", 71, "Terathanavenger / Terathandrone", "Terathanmatriarch / Terathanwarrior"),
+            new SourceRegionEntry(1, "Wrong", "던전 정의", "", 10, "Jukawarrior / Jukalord", "Jukamage / brigand"),
+            new SourceRegionEntry(1, "A Cabbage Field in Britain 1", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "A Cabbage Field in Skara Brae 1", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "A Cabbage Field in Skara Brae 2", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "A Carrot Field in Britain 1", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "A Carrot Field in Britain 2", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "A Carrot Field in Skara Brae", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "A Cotton Field in Moonglow", "일반 지역 / 사냥 여부 미확인", "", 1, "Chicken", ""),
+            new SourceRegionEntry(1, "A Cotton Field in Skara Brae", "일반 지역 / 사냥 여부 미확인", "", 1, "Chicken / Cow", "Sheep"),
+            new SourceRegionEntry(1, "A Farm in Yew", "일반 지역 / 사냥 여부 미확인", "", 1, "Sheep", ""),
+            new SourceRegionEntry(1, "A Field of Sheep in Yew 1", "일반 지역 / 사냥 여부 미확인", "", 1, "Sheep", ""),
+            new SourceRegionEntry(1, "A Field of Sheep in Yew 2", "일반 지역 / 사냥 여부 미확인", "", 1, "Sheep", ""),
+            new SourceRegionEntry(1, "A Turnip Field in Britain 1", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "A Turnip Field in Britain 2", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "A Wheatfield in Britain 1", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "A Wheatfield in Britain 2", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "A Wheatfield in Britain 3", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "A Wheatfield in Britain 4", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "A Wheatfield in Britain 5", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "A Wheatfield in Skara Brae 1", "일반 지역 / 사냥 여부 미확인", "", 1, "Chicken / Cow", "Sheep"),
+            new SourceRegionEntry(1, "A Wheatfield in Skara Brae 2", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "A Wheatfield in Yew 1", "일반 지역 / 사냥 여부 미확인", "", 1, "Chicken", ""),
+            new SourceRegionEntry(1, "A Wheatfield in Yew 2", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "An Onion Field in Britain 1", "일반 지역 / 사냥 여부 미확인", "", 1, "hirepeasant", ""),
+            new SourceRegionEntry(1, "An Onion Field in Skara Brae", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Avatar Isle Cave", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Blackthorn Castle", "일반 지역 / 사냥 여부 미확인", "", 4, "Chaosguard", ""),
+            new SourceRegionEntry(1, "Bravehorn's drinking pool", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Britain", "마을·경비 지역", "", 109, "Bird / farmer", "rancher / alchemist"),
+            new SourceRegionEntry(1, "Britain Graveyard", "일반 지역 / 사냥 여부 미확인", "", 1, "Skeleton / Spectre", "Wraith / Zombie"),
+            new SourceRegionEntry(1, "Britain Mine 1", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Britain Mine 2", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Buccaneer's Den", "마을·경비 지역", "", 15, "Bird / Cat", "Dog / fisherman"),
+            new SourceRegionEntry(1, "Cave 1", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Cave 2", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Cave 3", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Cave 4", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Chaos Shrine", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Cove", "마을·경비 지역", "", 8, "armorer / banker", "Bird / Cat"),
+            new SourceRegionEntry(1, "Covetous Entrance", "일반 지역 / 사냥 여부 미확인", "", 9, "skeleton / Skeleton", "WanderingHealer"),
+            new SourceRegionEntry(1, "Covetous Mine", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Custeau Perron House", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Delucia", "마을·경비 지역", "", 14, "chicken / alchemist", "animaltrainer / banker"),
+            new SourceRegionEntry(1, "Despise Entrance", "일반 지역 / 사냥 여부 미확인", "", 1, "wanderinghealer", ""),
+            new SourceRegionEntry(1, "Despise Passage", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Enhanced Tracking Skill", "일반 지역 / 사냥 여부 미확인", "", 42, "bird / blackbear", "brownbear / bull"),
+            new SourceRegionEntry(1, "FireIsleCasino", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Gorge's Shop", "일반 지역 / 사냥 여부 미확인", "", 5, "blacksmith / Blacksmith", "blacksmithguildmaster / GeorgeHephaestus"),
+            new SourceRegionEntry(1, "Haven Dojo", "일반 지역 / 사냥 여부 미확인", "", 3, "Chiyo / Jun", "Ryuichi"),
+            new SourceRegionEntry(1, "Haven Island", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Haven Library", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Haven Moongate", "마을·경비 지역", "", 0, "", ""),
+            new SourceRegionEntry(1, "Haven Mountains", "일반 지역 / 사냥 여부 미확인", "", 7, "Ettin / bird", "blackbear / brownbear"),
+            new SourceRegionEntry(1, "Heartwood", "마을·경비 지역", "", 51, "MiniatureMushroom / bird", "Abbein / Acob"),
+            new SourceRegionEntry(1, "Huntsman's Forest", "일반 지역 / 사냥 여부 미확인", "", 6, "TimberWolf / airelemental", "Bird / BlackBear"),
+            new SourceRegionEntry(1, "Ice Isle Cave 1", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Ice Isle Cave 2", "일반 지역 / 사냥 여부 미확인", "", 2, "Aminia", ""),
+            new SourceRegionEntry(1, "Ice Wyrm", "일반 지역 / 사냥 여부 미확인", "", 1, "Arcticogrelord", ""),
+            new SourceRegionEntry(1, "Jhelom", "마을·경비 지역", "", 37, "armorer / weaponsmith", "Bird / blacksmith"),
+            new SourceRegionEntry(1, "Jhelom Islands", "일반 지역 / 사냥 여부 미확인", "", 9, "boar / bull", "chicken / Chicken"),
+            new SourceRegionEntry(1, "Magincia", "마을·경비 지역", "", 9, "Fisherman / Banker", "Bird / BlackBear"),
+            new SourceRegionEntry(1, "Mercutio The Unsavory", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Minoc", "마을·경비 지역", "", 22, "Bird / Cat", "Dog / Rat"),
+            new SourceRegionEntry(1, "Minoc Cave 1", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Minoc Cave 2", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Minoc Cave 3", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Minoc Mine", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Moongates", "마을·경비 지역", "", 1, "WanderingHealer", ""),
+            new SourceRegionEntry(1, "Moonglow", "마을·경비 지역", "", 38, "Giantserpent / alchemist", "herbalist / Alligator"),
+            new SourceRegionEntry(1, "Mt Kendall", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "New Haven", "마을·경비 지역", "", 40, "waiter / baseescortable", "bird / cat"),
+            new SourceRegionEntry(1, "North Territory Cave", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "North Territory Mine 1", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "North Territory Mine 2", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Nujel'm", "마을·경비 지역", "", 22, "barkeeper / blacksmith", "blacksmithguildmaster / cook"),
+            new SourceRegionEntry(1, "Obsidian Wyvern", "일반 지역 / 사냥 여부 미확인", "", 1, "Fireelemental", ""),
+            new SourceRegionEntry(1, "Old Haven Training", "일반 지역 / 사냥 여부 미확인", "", 5, "skeleton / zombie", "Skeleton / spellbinder"),
+            new SourceRegionEntry(1, "Orc Engineer", "일반 지역 / 사냥 여부 미확인", "", 1, "Orc / Orcbomber", ""),
+            new SourceRegionEntry(1, "Papua", "마을·경비 지역", "", 19, "alchemist / animaltrainer", "architect / armorer"),
+            new SourceRegionEntry(1, "Sea Market", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Serpent's Hold", "마을·경비 지역", "", 30, "alchemist / animaltrainer", "barkeeper / cook"),
+            new SourceRegionEntry(1, "Shrine of Compassion", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Shrine of Honesty", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Shrine of Honor", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Shrine of Humility", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Shrine of Justice", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Shrine of Sacrifice", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Shrine of Spirituality", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Shrine of Valor", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Skara Brae", "마을·경비 지역", "", 24, "alchemist / armorer", "butcher / Escortablemage"),
+            new SourceRegionEntry(1, "South Britannian Sea", "일반 지역 / 사냥 여부 미확인", "", 6, "Dolphin / SeaSerpent", "WaterElemental"),
+            new SourceRegionEntry(1, "Springs And Things Workshop", "일반 지역 / 사냥 여부 미확인", "", 3, "Amelia / Nibbet", "tinker / tinkerguildmaster"),
+            new SourceRegionEntry(1, "the New Haven Alchemist", "일반 지역 / 사냥 여부 미확인", "", 3, "alchemist / hairstylist", "herbalist"),
+            new SourceRegionEntry(1, "the New Haven Bank", "일반 지역 / 사냥 여부 미확인", "", 5, "banker / minter", ""),
+            new SourceRegionEntry(1, "the New Haven Bard", "일반 지역 / 사냥 여부 미확인", "", 2, "actor / Bard", ""),
+            new SourceRegionEntry(1, "the New Haven Bowyer", "일반 지역 / 사냥 여부 미확인", "", 3, "AldenArmstrong / MilitiaFighter", "Recaro"),
+            new SourceRegionEntry(1, "the New Haven Carpenter", "일반 지역 / 사냥 여부 미확인", "", 2, "Carpenter / Hargrove", "Lowel"),
+            new SourceRegionEntry(1, "the New Haven Docks", "일반 지역 / 사냥 여부 미확인", "", 5, "fisherman / FisherGuildmaster", "Fisherman / Norton"),
+            new SourceRegionEntry(1, "the New Haven Farm", "일반 지역 / 사냥 여부 미확인", "", 14, "pumpkin / sheep", "Andric / Brigand"),
+            new SourceRegionEntry(1, "the New Haven Inn", "일반 지역 / 사냥 여부 미확인", "", 3, "Asandos / cook", "innkeeper / waiter"),
+            new SourceRegionEntry(1, "the New Haven Mage", "일반 지역 / 사냥 여부 미확인", "", 4, "Herbalist / Kaelynna", "Mage / Mithneral"),
+            new SourceRegionEntry(1, "the New Haven Mapmaker", "일반 지역 / 사냥 여부 미확인", "", 1, "shipwright", ""),
+            new SourceRegionEntry(1, "the New Haven Tailor", "일반 지역 / 사냥 여부 미확인", "", 5, "Clairesse / tailor", "Tailor / tailorguildmaster"),
+            new SourceRegionEntry(1, "the New Haven Warrior", "일반 지역 / 사냥 여부 미확인", "", 12, "noble / Aelorn", "Blacksmith / blacksmithguildmaster"),
+            new SourceRegionEntry(1, "The Scholar's Inn", "일반 지역 / 사냥 여부 미확인", "", 2, "innkeeper", ""),
+            new SourceRegionEntry(1, "Trinsic", "마을·경비 지역", "", 35, "animaltrainer / banker", "Brigand / Brigandcamp"),
+            new SourceRegionEntry(1, "Underwater World", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "Vesper", "마을·경비 지역", "", 38, "alchemist / butcher", "armorer / Bird"),
+            new SourceRegionEntry(1, "Wind", "마을·경비 지역", "", 14, "alchemist / innkeeper", "mage / mageguildmaster"),
+            new SourceRegionEntry(1, "Wrong Entrance", "일반 지역 / 사냥 여부 미확인", "", 1, "WanderingHealer", ""),
+            new SourceRegionEntry(1, "Yew", "마을·경비 지역", "", 18, "bowyer / Chicken", "healer / healerguildmaster"),
+            new SourceRegionEntry(1, "Yew Cave", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(1, "미분류 필드", "좌표 매칭 불가 / 세부 위치 미확인", "", 970, "orc / Hind", "Horse / ettin"),
+            new SourceRegionEntry(2, "Ancient Lair", "던전 정의", "", 6, "fireelemental / lavalizard", "AncientWyrm"),
+            new SourceRegionEntry(2, "Ankh Dungeon", "던전 정의", "", 17, "Evilmage / Imp", "Lich / Skeletalknight"),
+            new SourceRegionEntry(2, "Blood Dungeon", "던전 정의", "", 16, "Imp / Bloodelemental", "Daemon / Hellcat"),
+            new SourceRegionEntry(2, "Exodus Dungeon", "던전 정의", "", 22, "GolemController / ExodusMinion", "ExodusOverseer / GargoyleDestroyer"),
+            new SourceRegionEntry(2, "Rock Dungeon", "던전 정의", "", 15, "EvilMage / Executioner", "Lich / LichLord"),
+            new SourceRegionEntry(2, "Sorcerer's Dungeon", "던전 정의", "", 35, "Bloodelemental / Gargoyle", "Shade / Mongbat"),
+            new SourceRegionEntry(2, "Spectre Dungeon", "던전 정의", "", 1, "Ghoul / Shade", "Spectre / Wraith"),
+            new SourceRegionEntry(2, "Spider Cave", "던전 정의", "", 5, "TerathanWarrior / Dreadspider", "GiantBlackWidow / Giantspider"),
+            new SourceRegionEntry(2, "Twisted Weald", "던전 정의", "", 0, "", ""),
+            new SourceRegionEntry(2, "Wisp Dungeon", "던전 정의", "", 21, "Shade / Imp", "Balron / Boneknight"),
+            new SourceRegionEntry(2, "Alexandretta's Bowl", "마을·경비 지역", "", 6, "Drake / Efreet", "Ettin / Gargoyle"),
+            new SourceRegionEntry(2, "Ancient Citadel", "마을·경비 지역", "", 6, "Boneknight / Bonemagi", "Ghoul / Lich"),
+            new SourceRegionEntry(2, "Bet-Lem Reg", "마을·경비 지역", "", 1, "Pixie", ""),
+            new SourceRegionEntry(2, "Chaos Shrine", "일반 지역 / 사냥 여부 미확인", "", 1, "wanderinghealer", ""),
+            new SourceRegionEntry(2, "Cyclops Temple", "일반 지역 / 사냥 여부 미확인", "", 1, "Cyclops / Ettin", "Titan"),
+            new SourceRegionEntry(2, "Djinn", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(2, "Entrance Ancient Lair", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(2, "Entrance Blood Dungeon", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(2, "Entrance Lizards Passage", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(2, "Entrance Mushroom Cave", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(2, "Entrance Rat Cave", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(2, "Entrance Serpentine Passage", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(2, "Entrance Spectre Dungeon", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(2, "Entrance to Central Ilshenar 1", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(2, "Entrance to Central Ilshenar 2", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(2, "Entrance to Rock Dungeon", "일반 지역 / 사냥 여부 미확인", "", 1, "wanderinghealer", ""),
+            new SourceRegionEntry(2, "Entrance to Spider Cave", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(2, "Gypsy Camp", "일반 지역 / 사냥 여부 미확인", "", 1, "Brigand / Evilmage", ""),
+            new SourceRegionEntry(2, "Gypsy Camp 1", "일반 지역 / 사냥 여부 미확인", "", 7, "alchemist / animaltrainer", "armorer / baker"),
+            new SourceRegionEntry(2, "Gypsy Camp 2", "일반 지역 / 사냥 여부 미확인", "", 6, "banker / cobbler", "healer / healerguildmaster"),
+            new SourceRegionEntry(2, "Gypsy Camp 3", "일반 지역 / 사냥 여부 미확인", "", 1, "Gargoyle", ""),
+            new SourceRegionEntry(2, "Gypsy Camp 4", "일반 지역 / 사냥 여부 미확인", "", 1, "Skeletalknight / Skeletalmage", "Skeleton / Wraith"),
+            new SourceRegionEntry(2, "Gypsy Camp 5", "일반 지역 / 사냥 여부 미확인", "", 6, "blacksmith / blacksmithguildmaster", "gypsyanimaltrainer / gypsybanker"),
+            new SourceRegionEntry(2, "Gypsy Camp 6", "일반 지역 / 사냥 여부 미확인", "", 4, "gypsyanimaltrainer / gypsybanker", "gypsymaiden / Yorus"),
+            new SourceRegionEntry(2, "Juka Camp", "일반 지역 / 사냥 여부 미확인", "", 12, "savage / savageshaman", "savagerider / ridgeback"),
+            new SourceRegionEntry(2, "Kirin passage", "일반 지역 / 사냥 여부 미확인", "", 14, "Earthelemental / Poisonelemental", "wanderinghealer / Dragon"),
+            new SourceRegionEntry(2, "Lake Shire", "마을·경비 지역", "", 4, "Giantserpent / Jelrice", "MeerCaptain / MeerEternal"),
+            new SourceRegionEntry(2, "Lenmir Anfinmotas", "마을·경비 지역", "", 0, "", ""),
+            new SourceRegionEntry(2, "Lizard Man's Huts", "일반 지역 / 사냥 여부 미확인", "", 2, "Lizardman", ""),
+            new SourceRegionEntry(2, "Lizard Passage", "일반 지역 / 사냥 여부 미확인", "", 2, "Lizardman", ""),
+            new SourceRegionEntry(2, "Lord Blackthorn's Ilshenar Castle", "일반 지역 / 사냥 여부 미확인", "", 29, "Jukawarrior / Jukamage", "Golemcontroller / Golem"),
+            new SourceRegionEntry(2, "Mistas", "마을·경비 지역", "", 3, "animaltrainer / ChaosDragoon", "ChaosDragoonElite / Golem"),
+            new SourceRegionEntry(2, "Montor", "마을·경비 지역", "", 6, "Balron / Daemon", "Drake / Earthelemental"),
+            new SourceRegionEntry(2, "Mushroom Cave", "일반 지역 / 사냥 여부 미확인", "", 5, "mushroomtrap / wanderinghealer", ""),
+            new SourceRegionEntry(2, "Nox Tereg", "일반 지역 / 사냥 여부 미확인", "", 3, "Alligator / Corpser", "Gianttoad / Reaper"),
+            new SourceRegionEntry(2, "Pass of Karnaugh", "일반 지역 / 사냥 여부 미확인", "", 4, "Dreadspider / Ghoul", "Shade / Skeleton"),
+            new SourceRegionEntry(2, "Pormir Felwis", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(2, "Pormir Harm", "일반 지역 / 사냥 여부 미확인", "", 1, "Eldergazer / Gazer", ""),
+            new SourceRegionEntry(2, "Rat Cave Territory", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(2, "Rat Fort", "일반 지역 / 사냥 여부 미확인", "", 2, "Boar / Forestostard", "Giantserpent / Gorilla"),
+            new SourceRegionEntry(2, "Rat Fort Cellar", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(2, "Ratman Cave", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(2, "Reg Volon", "마을·경비 지역", "", 2, "Etherealwarrior / EtherealWarrior", ""),
+            new SourceRegionEntry(2, "Serpentine Passage", "일반 지역 / 사냥 여부 미확인", "", 5, "centaur / Pixie", "serpentinedragon / Serpentinedragon"),
+            new SourceRegionEntry(2, "Sheep Farm", "일반 지역 / 사냥 여부 미확인", "", 2, "cobbler / provisioner", "Sheep"),
+            new SourceRegionEntry(2, "Shrine of Compassion", "일반 지역 / 사냥 여부 미확인", "", 1, "wanderinghealer", ""),
+            new SourceRegionEntry(2, "Shrine of Honesty", "일반 지역 / 사냥 여부 미확인", "", 1, "Gazer / Imp", ""),
+            new SourceRegionEntry(2, "Shrine of Honor", "일반 지역 / 사냥 여부 미확인", "", 1, "wanderinghealer", ""),
+            new SourceRegionEntry(2, "Shrine of Humility", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(2, "Shrine of Sacrifice", "일반 지역 / 사냥 여부 미확인", "", 2, "Ghoul / Skeleton", "wanderinghealer / Zombie"),
+            new SourceRegionEntry(2, "Shrine of Spirituality", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(2, "Shrine of the Virtues", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(2, "Shrine of Valor", "일반 지역 / 사냥 여부 미확인", "", 1, "wanderinghealer", ""),
+            new SourceRegionEntry(2, "Termir Flam", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(2, "Terort Skitas", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(2, "Twin Oaks", "일반 지역 / 사냥 여부 미확인", "", 1, "innkeeper", ""),
+            new SourceRegionEntry(2, "Twisted Weald Desert", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(2, "Ver Lor Reg", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(2, "Vinculum Inn", "일반 지역 / 사냥 여부 미확인", "", 4, "ratman / ratmanarcher", "ratmanmage / innkeeper"),
+            new SourceRegionEntry(2, "미분류 필드", "좌표 매칭 불가 / 세부 위치 미확인", "", 185, "Boar / Forestostard", "Giantserpent / Gorilla"),
+            new SourceRegionEntry(3, "Bedlam", "던전 정의", "Corrupt", 14, "GoreFiend / Gibberling", "RottingCorpse / Cohenn"),
+            new SourceRegionEntry(3, "Doom", "던전 정의", "", 48, "skeleton / patchworkskeleton", "vampirebat / lich"),
+            new SourceRegionEntry(3, "Doom Gauntlet", "던전 정의", "", 0, "", ""),
+            new SourceRegionEntry(3, "Fan Dancer's Dojo", "던전 정의", "", 20, "headlessone / fandancer", "hordeminion / daemon"),
+            new SourceRegionEntry(3, "Gravewater Dock", "던전 정의", "", 0, "", ""),
+            new SourceRegionEntry(3, "Labyrinth", "던전 정의", "", 20, "minotaur / tropicalbird", "bird / rat"),
+            new SourceRegionEntry(3, "TheCitadel", "던전 정의", "", 32, "serpentsfangassassin / dragonsflamemage", "EliteNinja / tigersclawthief"),
+            new SourceRegionEntry(3, "Yomotsu Mines", "던전 정의", "", 9, "dullcopperelemental / earthelemental", "yomotsupriest / yomotsuwarrior"),
+            new SourceRegionEntry(3, "Crystal Cave Entrance", "일반 지역 / 사냥 여부 미확인", "", 1, "Horus", ""),
+            new SourceRegionEntry(3, "Doom Guardian Room", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(3, "Grand Arena", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(3, "Gravewater Lake [Underwater]", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(3, "Hanse's Hostel", "일반 지역 / 사냥 여부 미확인", "", 3, "innkeeper / barkeeper", "cook / tavernkeeper"),
+            new SourceRegionEntry(3, "Isle of the Divide", "일반 지역 / 사냥 여부 미확인", "", 3, "wanderinghealer / Scorpion", "Snake"),
+            new SourceRegionEntry(3, "Luna", "마을·경비 지역", "", 14, "animaltrainer / healer", "healerguildmaster / keeperofchivalry"),
+            new SourceRegionEntry(3, "Ninja cave", "일반 지역 / 사냥 여부 미확인", "", 14, "HiddenFigure / EnshroudedFigure", "JedahEntille"),
+            new SourceRegionEntry(3, "Ninja start location", "일반 지역 / 사냥 여부 미확인", "", 2, "Emino / Zoel", ""),
+            new SourceRegionEntry(3, "Orc Fortress", "일반 지역 / 사냥 여부 미확인", "", 5, "orc / orcbomber", "orcbrute / orcishlord"),
+            new SourceRegionEntry(3, "Protected Island", "일반 지역 / 사냥 여부 미확인", "", 4, "Gorefiend / Kirin", "Unicorn / wanderinghealer"),
+            new SourceRegionEntry(3, "Samurai start location", "일반 지역 / 사냥 여부 미확인", "", 18, "HaochisGuardsman / DeadlyImp", "FierceDragon / Haochi"),
+            new SourceRegionEntry(3, "Umbra", "마을·경비 지역", "", 16, "Aernya / alchemist", "animaltrainer / architect"),
+            new SourceRegionEntry(3, "미분류 필드", "좌표 매칭 불가 / 세부 위치 미확인", "", 70, "bird / icesnake", "polarbear / snowleopard"),
+            new SourceRegionEntry(4, "Bushido Dojo", "일반 지역 / 사냥 여부 미확인", "", 4, "ronin / wanderinghealer", ""),
+            new SourceRegionEntry(4, "Fan Dancer's Dojo", "일반 지역 / 사냥 여부 미확인", "", 1, "fandancer", ""),
+            new SourceRegionEntry(4, "Moongates", "마을·경비 지역", "", 0, "", ""),
+            new SourceRegionEntry(4, "Tokuno Docks", "일반 지역 / 사냥 여부 미확인", "", 3, "bird / cat", "crane / fisherguildmaster"),
+            new SourceRegionEntry(4, "Zento", "마을·경비 지역", "", 41, "bird / cat", "dog / rat"),
+            new SourceRegionEntry(4, "미분류 필드", "좌표 매칭 불가 / 세부 위치 미확인", "", 427, "bird / crane", "horse / blackbear"),
+            new SourceRegionEntry(5, "Abyss", "던전 정의", "", 5, "GargishOutcast / coralsnake", "giantserpent / lavasnake"),
+            new SourceRegionEntry(5, "Atoll Bend", "던전 정의", "", 1, "greatermongbat / horse", "lowlandboura / snake"),
+            new SourceRegionEntry(5, "Chicken Chase", "던전 정의", "", 1, "bird / chickenlizard", "horse"),
+            new SourceRegionEntry(5, "Fishermans Reach", "던전 정의", "", 2, "GargishRefugee", ""),
+            new SourceRegionEntry(5, "Gated Isle", "던전 정의", "", 0, "", ""),
+            new SourceRegionEntry(5, "GreatApeLair", "던전 정의", "", 4, "Silverbackgorilla", ""),
+            new SourceRegionEntry(5, "High Plain", "던전 정의", "", 0, "", ""),
+            new SourceRegionEntry(5, "Kepetch Waste", "던전 정의", "", 1, "headlessone / kepetch", "stoneslith"),
+            new SourceRegionEntry(5, "KotlCity", "던전 정의", "", 0, "", ""),
+            new SourceRegionEntry(5, "Lost Settlement", "던전 정의", "", 3, "MinionOfScelestus / wanderinghealer", ""),
+            new SourceRegionEntry(5, "MyrmidexQueenLair", "던전 정의", "", 0, "", ""),
+            new SourceRegionEntry(5, "Northern Steppes", "던전 정의", "", 3, "RuddyBoura", ""),
+            new SourceRegionEntry(5, "Raptor Island", "던전 정의", "", 4, "trapdoorspider / raptor", "horse / mongbat"),
+            new SourceRegionEntry(5, "Royal Park", "던전 정의", "", 1, "bird / hind", "horse / rabbit"),
+            new SourceRegionEntry(5, "Slith Valley", "던전 정의", "", 0, "", ""),
+            new SourceRegionEntry(5, "Spider Island", "던전 정의", "", 3, "trapdoorspider / giantblackwidow", "giantspider"),
+            new SourceRegionEntry(5, "StygianDragonLair", "던전 정의", "", 0, "", ""),
+            new SourceRegionEntry(5, "Talon Point", "던전 정의", "", 0, "", ""),
+            new SourceRegionEntry(5, "Tomb of Kings", "던전 정의", "", 4, "gargoyleshade / undeadguardian", "Effeteputridgargoyle / effeteundeadgargoyle"),
+            new SourceRegionEntry(5, "Toxic Desert", "던전 정의", "", 6, "CoralSnake / DesertOstard", "KepetchAmbusher / SandVortex"),
+            new SourceRegionEntry(5, "Underworld", "던전 정의", "", 0, "", ""),
+            new SourceRegionEntry(5, "Void Island", "던전 정의", "", 1, "bird / kepetch", "snake / treefellowguardian"),
+            new SourceRegionEntry(5, "Volcano", "던전 정의", "", 11, "fireelemental / lavaelemental", "firegargoyle / lavasnake"),
+            new SourceRegionEntry(5, "Walled Circus", "던전 정의", "", 0, "", ""),
+            new SourceRegionEntry(5, "Waterfall Point", "던전 정의", "", 0, "", ""),
+            new SourceRegionEntry(5, "ZipactriotlLair", "던전 정의", "", 0, "", ""),
+            new SourceRegionEntry(5, "Abyssal Lair", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(5, "Cavern of the Discarded", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(5, "Chamber of Virtue", "일반 지역 / 사냥 여부 미확인", "", 1, "SlasherOfVeils", ""),
+            new SourceRegionEntry(5, "Crimson Veins", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(5, "Enslaved Goblins", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(5, "Fairy Dragon Lair", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(5, "Fire Temple Ruins", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(5, "Fractured City", "일반 지역 / 사냥 여부 미확인", "", 1, "hellhound", ""),
+            new SourceRegionEntry(5, "Holy City", "일반 지역 / 사냥 여부 미확인", "", 9, "armorer / baker", "bird / blacksmith"),
+            new SourceRegionEntry(5, "Lands of the Lich", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(5, "Lava Caldera", "일반 지역 / 사냥 여부 미확인", "", 1, "fireant / firedaemon", "firedaemonrenowned / hellhound"),
+            new SourceRegionEntry(5, "MedusasLair", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(5, "Moongates", "마을·경비 지역", "", 0, "", ""),
+            new SourceRegionEntry(5, "MyrmidexBattleground", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(5, "NPC Encampment", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(5, "Passage of Tears", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(5, "Queen's Palace", "일반 지역 / 사냥 여부 미확인", "", 4, "gargishwarrior", ""),
+            new SourceRegionEntry(5, "Royal City", "마을·경비 지역", "", 31, "carpenter / farmer", "healer / Agralem"),
+            new SourceRegionEntry(5, "Royal City Inn", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(5, "Secret Garden", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(5, "Serpents Lair", "일반 지역 / 사냥 여부 미확인", "", 9, "giantserpent / silverserpent", "SerpentNest / snake"),
+            new SourceRegionEntry(5, "Shrine of Singularity", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(5, "Silver Sapling", "일반 지역 / 사냥 여부 미확인", "", 1, "pixie / wisp", ""),
+            new SourceRegionEntry(5, "Skeletal Dragon", "일반 지역 / 사냥 여부 미확인", "", 1, "boneknight / bonemagi", "patchworkskeleton / skeletaldragonrenowned"),
+            new SourceRegionEntry(5, "Sutek the Mage", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(5, "ToK Bridge", "일반 지역 / 사냥 여부 미확인", "", 0, "", ""),
+            new SourceRegionEntry(5, "미분류 필드", "좌표 매칭 불가 / 세부 위치 미확인", "", 79, "wanderingshaman / corpser", "Corpser / ForestOstard"),
+        };
+        private const int PageSize = 6;
+        private readonly PlayerMobile _player;
+        private readonly int _facet, _offset;
+        private readonly List<SourceRegionEntry> _entries = new List<SourceRegionEntry>();
+
+        internal SourceRegionCatalogGump(PlayerMobile player, int facet, int offset) : base(30, 30)
+        {
+            _player = player;
+            _facet = Math.Max(0, Math.Min(facet, Facets.Length - 1));
+            foreach (SourceRegionEntry entry in Entries)
+                if (entry.Facet == _facet)
+                    _entries.Add(entry);
+            _offset = Math.Max(0, Math.Min(offset, Math.Max(0, (_entries.Count - 1) / PageSize) * PageSize));
+            AddPage(0);
+            AddBackground(0, 0, 380, 408, 5054);
+            AddLabel(18, 12, 1153, "전체 지역 정보 / 원본 정의");
+            for (int i = 0; i < Facets.Length; i++)
+            {
+                int x = 18 + (i % 3) * 120;
+                int y = 42 + (i / 3) * 26;
+                AddButton(x, y, 4005, 4007, 2000 + i, GumpButtonType.Reply, 0);
+                AddLabel(x + 34, y, i == _facet ? 63 : 1153, Facets[i]);
+            }
+            AddLabel(18, 96, 1153, String.Format("{0} / {1}개 지역 / 실제 스폰 미검증", Facets[_facet], _entries.Count));
+            for (int i = _offset; i < Math.Min(_entries.Count, _offset + PageSize); i++)
+            {
+                int y = 122 + (i - _offset) * 38;
+                AddButton(18, y, 4005, 4007, i - _offset + 1, GumpButtonType.Reply, 0);
+                AddLabel(52, y, 1153, DungeonTravelGump.KoreanDungeonName(_entries[i].Name));
+                AddLabel(52, y + 18, 1153, _entries[i].Category);
+            }
+            if (_offset > 0)
+            {
+                AddButton(18, 358, 4014, 4016, 2010, GumpButtonType.Reply, 0);
+                AddLabel(52, 358, 1153, "이전");
+            }
+            if (_offset + PageSize < _entries.Count)
+            {
+                AddButton(120, 358, 4005, 4007, 2011, GumpButtonType.Reply, 0);
+                AddLabel(154, 358, 1153, "다음");
+            }
+            AddButton(244, 358, 4017, 4019, 2012, GumpButtonType.Reply, 0);
+            AddLabel(278, 358, 1153, "이동 메뉴");
+        }
+
+        public override void OnResponse(NetState sender, RelayInfo info)
+        {
+            if (sender.Mobile != _player || _player.Deleted)
+                return;
+            int id = info.ButtonID;
+            if (id >= 2000 && id < 2000 + Facets.Length)
+                _player.SendGump(new SourceRegionCatalogGump(_player, id - 2000, 0));
+            else if (id == 2010 || id == 2011)
+                _player.SendGump(new SourceRegionCatalogGump(_player, _facet, _offset + (id == 2010 ? -PageSize : PageSize)));
+            else if (id == 2012)
+                _player.SendGump(new DungeonTravelGump(_player, 1));
+            else if (id >= 1 && id <= PageSize && _offset + id - 1 < _entries.Count)
+            {
+                SourceRegionEntry entry = _entries[_offset + id - 1];
+                // The six known paid destinations already have their separate detail screen.
+                if (entry.Facet == 0)
+                {
+                    for (int i = 0; i < DungeonTravel.Destinations.Count; i++)
+                    {
+                        DungeonDestination d = DungeonTravel.Destinations[i];
+                        if (d.Name.StartsWith(entry.Name + " ", StringComparison.OrdinalIgnoreCase)
+                            && DungeonReferenceInfo.Find(d) != null)
+                        {
+                            _player.SendGump(new DungeonTravelInfoGump(_player, (i / PageSize) * PageSize, i));
+                            return;
+                        }
+                    }
+                }
+                _player.SendGump(new SourceRegionDetailGump(_player, entry, _offset, Facets[_facet]));
+            }
+        }
+    }
+
+    internal sealed class SourceRegionDetailGump : Gump
+    {
+        private readonly PlayerMobile _player;
+        private readonly SourceRegionEntry _entry;
+        private readonly int _offset;
+        // Constructor and GenerateLoot definitions of selected upstream BaseCreature classes.
+        // Base HP and item examples are source values, not live stats or guaranteed drops.
+        private static string CreatureSample(string name)
+        {
+            switch (name.ToLowerInvariant())
+            {
+                case "fireelemental": return "불 정령 HP 76~93 / 유황·보석";
+                case "hellhound": return "헬하운드 HP 130~300 / 조련 85.5";
+                case "frosttroll": return "서리 트롤 HP 140~156 / 도끼·보석";
+                case "snowelemental": return "눈 정령 HP 196~213 / 광석·흑진주";
+                case "orc": return "오크 HP 58~72 / 무기·고기";
+                case "orcishlord": return "오크 로드 HP 95~123 / 갑옷·시약";
+                case "terathanavenger": return "테라탄 어벤저 HP 296~372 / Rich";
+                case "terathandrone": return "테라탄 드론 HP 22~39 / 거미줄";
+                case "terathanmatriarch": return "테라탄 매트리악 HP 190~243 / 거미줄";
+                case "terathanwarrior": return "테라탄 전사 HP 100~129 / 씨앗";
+                case "imp": return "임프 HP 55~70 / 조련 83.1";
+                case "gargoyle": return "가고일 HP 88~105 / 보석·스크롤";
+                case "poisonelemental": return "독 정령 HP 256~309 / 독 물약·시약";
+                case "bloodelemental": return "피 정령 HP 316~369 / Rich";
+                case "ancientwyrm": return "고대 웜 HP 658~711 / 가죽·비늘";
+                case "daemon": return "데몬 HP 286~303 / 스크롤";
+                case "giantspider": return "거대 거미 HP 46~60 / 조련 59.1";
+                case "dreadspider": return "드레드 거미 HP 118~132 / 조련 96.0";
+                default: return null;
+            }
+        }
+
+        private static List<string> CreatureSamples(SourceRegionEntry entry)
+        {
+            var result = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string name in (entry.Objects1 + " / " + entry.Objects2).Split(new string[] { " / " }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!seen.Add(name))
+                    continue;
+                string sample = CreatureSample(name);
+                if (sample != null)
+                    result.Add(sample);
+                if (result.Count == 2)
+                    break;
+            }
+            return result;
+        }
+
+        internal SourceRegionDetailGump(PlayerMobile player, SourceRegionEntry entry, int offset, string facet) : base(30, 30)
+        {
+            _player = player; _entry = entry; _offset = offset;
+            AddPage(0);
+            AddBackground(0, 0, 380, 500, 5054);
+            AddLabel(18, 12, 1153, DungeonTravelGump.KoreanDungeonName(entry.Name));
+            AddLabel(18, 38, 1153, facet + " / " + entry.Category);
+            AddLabel(18, 64, 63, "원본 지역 정의 / 운영 서버 미검증");
+            AddLabel(18, 92, 1153, entry.Facet == 0 ? "PvP 위험: 펠루카" : "PvP 위험: 지역 규칙 확인 필요");
+            AddLabel(18, 118, 1153, "난이도·권장 숙련도: 미확인");
+            AddLabel(18, 144, 1153, String.Format("원본 스폰 정의: {0}개 (2D 좌표 참고)", entry.SpawnDefinitions));
+            AddLabel(18, 167, 1153, "스폰 객체 후보 / 몬스터 여부 미검증");
+            AddLabel(18, 190, 1153, String.IsNullOrEmpty(entry.Objects1) ? "표본 없음 / 스폰 존재 여부 미확인" : entry.Objects1);
+            AddLabel(18, 213, 1153, entry.Objects2);
+            List<string> samples = CreatureSamples(entry);
+            AddLabel(18, 236, 63, "원본 몬스터 표본 / 드랍 보장 없음");
+            AddLabel(18, 259, 1153, samples.Count > 0 ? samples[0] : "몬스터 능력치·전리품 미확인");
+            if (samples.Count > 1)
+                AddLabel(18, 282, 1153, samples[1]);
+            AddLabel(18, 305, 1153, "기타 조련·임뷰잉·전리품: 미확인");
+            AddLabel(18, 328, 1153, String.IsNullOrEmpty(entry.Champion) ? "챔피언 정의: 이름 일치 항목 없음" : "챔피언: " + entry.Champion);
+            AddLabel(18, 351, 1153, "파워스크롤·아티팩트: 지급 조건 미검증");
+            AddLabel(18, 374, 1153, "순간이동: 미등록 / 비용 미정");
+            AddLabel(18, 397, 1153, "검증 전에는 골드를 차감하지 않습니다.");
+            AddButton(18, 445, 4017, 4019, 1, GumpButtonType.Reply, 0);
+            AddLabel(52, 445, 1153, "지역 목록");
+        }
+
+        public override void OnResponse(NetState sender, RelayInfo info)
+        {
+            if (sender.Mobile == _player && !_player.Deleted && info.ButtonID == 1)
+                _player.SendGump(new SourceRegionCatalogGump(_player, _entry.Facet, _offset));
+        }
+    }
+
+    internal sealed class DungeonTravelConfirmGump : Gump
+    {
+        private readonly PlayerMobile _player;
+        private readonly int _page, _offset, _index;
+        private readonly string _name;
+        private readonly int _cost, _x, _y, _z;
+        private readonly Map _map;
+        private readonly Map _sourceMap;
+        private readonly DateTime _expiresAt;
+
+        public DungeonTravelConfirmGump(PlayerMobile player, int page, int offset, int index) : base(40, 45)
+        {
+            _player = player;
+            _page = page;
+            _offset = offset;
+            _index = index;
+            _sourceMap = player.Map;
+            _expiresAt = DateTime.UtcNow.AddSeconds(30);
+            if (page == 0)
+            {
+                _name = DungeonTravel.GetTownName(index);
+                _cost = 2000;
+                _map = player.Map == Map.Felucca ? Map.Felucca : Map.Trammel;
+            }
+            else
+            {
+                DungeonDestination d = DungeonTravel.Destinations[index];
+                _name = d.Name;
+                _cost = d.Cost;
+                _x = d.X; _y = d.Y; _z = d.Z; _map = d.Map;
+            }
+
+            AddPage(0);
+            AddBackground(0, 0, 340, 205, 5054);
+            AddLabel(20, 15, 1153, "순간이동 확인");
+            AddLabel(20, 45, 1153, DungeonTravelGump.KoreanDungeonName(_name));
+            AddLabel(20, 70, 1153, DungeonTravelGump.FacetName(_map));
+            AddLabel(20, 95, 1153, String.Format("비용: {0:N0} 골드", _cost));
+            if (_map == Map.Felucca)
+                AddLabel(20, 120, 38, "다른 플레이어에게 공격받을 수 있습니다.");
+            AddButton(20, 155, 4005, 4007, 1, GumpButtonType.Reply, 0);
+            AddLabel(55, 155, 1153, "이동");
+            AddButton(170, 155, 4017, 4019, 2, GumpButtonType.Reply, 0);
+            AddLabel(205, 155, 1153, "취소");
+        }
+
+        public override void OnResponse(NetState sender, RelayInfo info)
+        {
+            if (sender.Mobile != _player || _player.Deleted)
+                return;
+            if (info.ButtonID == 2)
+            {
+                _player.SendGump(new DungeonTravelGump(_player, _page, _offset));
+                return;
+            }
+            if (info.ButtonID != 1)
+                return;
+            if (_player.Map != _sourceMap || DateTime.UtcNow > _expiresAt)
+            {
+                _player.SendMessage(38, "이동 확인 시간이 지났거나 지역이 바뀌었습니다. 다시 선택해 주세요.");
+                _player.SendGump(new DungeonTravelGump(_player, _page, _offset));
+                return;
+            }
+            if (_page == 0)
+            {
+                DungeonTravel.TryTravelTown(_player, _index);
+                return;
+            }
+            if (_index < 0 || _index >= DungeonTravel.Destinations.Count)
+                return;
+            DungeonDestination d = DungeonTravel.Destinations[_index];
+            if (d.Name != _name || d.Cost != _cost || d.X != _x || d.Y != _y || d.Z != _z || d.Map != _map)
+            {
+                _player.SendMessage(38, "목적지가 변경되었습니다. 다시 선택해 주세요.");
+                _player.SendGump(new DungeonTravelGump(_player, _page, _offset));
+                return;
+            }
+            DungeonTravel.TryTravel(_player, _index);
         }
     }
 
@@ -425,6 +1280,7 @@ namespace Server.Custom
                 return;
 
             IList<DungeonDestination> destinations = DungeonTravel.Destinations;
+            var proposed = new List<DungeonDestination>(destinations.Count);
             for (int i = 0; i < destinations.Count; ++i)
             {
                 string name = GetText(info, 100 + i, destinations[i].Name);
@@ -433,19 +1289,22 @@ namespace Server.Custom
                 int z = GetInt(info, 500 + i, destinations[i].Z);
                 int map = GetInt(info, 600 + i, destinations[i].Map == Map.Trammel ? 1 : 0);
 
-                if (String.IsNullOrWhiteSpace(name) || map < 0 || map > 1)
+                Map targetMap = map == 1 ? Map.Trammel : Map.Felucca;
+                if (String.IsNullOrWhiteSpace(name) || map < 0 || map > 1 || x < 0 || y < 0
+                    || x >= targetMap.Width || y >= targetMap.Height || z < -128 || z > 127
+                    || !targetMap.CanFit(new Point3D(x, y, z), 16, true, false))
                 {
                     player.SendMessage(38, "잘못된 던전 설정이 있어 저장하지 않았습니다.");
                     player.SendGump(new DungeonTravelAdminGump(player));
                     return;
                 }
 
-                destinations[i].Name = name.Trim();
-                destinations[i].X = x;
-                destinations[i].Y = y;
-                destinations[i].Z = z;
-                destinations[i].Map = map == 1 ? Map.Trammel : Map.Felucca;
+                proposed.Add(new DungeonDestination(name.Trim(), destinations[i].Cost, x, y, z, targetMap, destinations[i].Difficulty));
             }
+
+            // Apply only after every destination has passed validation.
+            for (int i = 0; i < proposed.Count; i++)
+                destinations[i] = proposed[i];
 
             DungeonTravel.Save();
             player.SendMessage(68, "던전 이동 설정을 저장했습니다.");
