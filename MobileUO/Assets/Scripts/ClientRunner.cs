@@ -110,6 +110,23 @@ public class ClientRunner : MonoBehaviour
 		}
 	}
 
+	public void OpenAutoHunt()
+	{
+		if (Client.Game?.Scene is GameScene && NetClient.Socket.IsConnected)
+		{
+			World world = Client.Game.UO.World;
+			AutoHuntGump existing = UIManager.GetGump<AutoHuntGump>();
+			if (existing == null)
+			{
+				UIManager.Add(new AutoHuntGump(world));
+			}
+			else
+			{
+				existing.BringOnTop();
+			}
+		}
+	}
+
 	private void OnEnlargeSmallButtonsChanged(int currentValue)
 	{
 		var enlarge = currentValue == (int) PreferenceEnums.EnlargeSmallButtons.On;
@@ -282,6 +299,10 @@ public class ClientRunner : MonoBehaviour
 
         if (movementJoystick.isActiveAndEnabled && Client.Game.Scene is GameScene gameScene)
         {
+	        if (movementJoystick.Input != Vector2.zero)
+	        {
+	            Client.Game.UO.World?.AutoHuntManager?.NotifyManualInput();
+	        }
 	        gameScene.JoystickInput = new Microsoft.Xna.Framework.Vector2(movementJoystick.Input.x, -1 * movementJoystick.Input.y);
         }
 
@@ -307,6 +328,7 @@ public class ClientRunner : MonoBehaviour
 	{
 		if (paused)
 		{
+			Client.Game?.UO?.World?.AutoHuntManager?.Pause("앱이 백그라운드로 전환되었습니다");
 			Client.Game?.ResetMobileInputAfterPause();
 		}
 	}

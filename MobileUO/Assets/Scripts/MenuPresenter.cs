@@ -21,6 +21,7 @@ public class MenuPresenter : MonoBehaviour
 
     private readonly List<OptionEnumView> optionEnumViews = new List<OptionEnumView>();
     private Text travelMenuEntry;
+    private Text autoHuntMenuEntry;
     
     private bool menuOpened;
 
@@ -62,6 +63,7 @@ public class MenuPresenter : MonoBehaviour
         GetOptionEnumViewInstance().Initialize(typeof(JoystickCancelsFollow), UserPreferences.JoystickCancelsFollow, "조이스틱으로 따라가기 취소", false, false);
 
         AddTravelMenuEntry();
+        AddAutoHuntMenuEntry();
         
         //Only show customize joystick button when UO client is running and we're in the game scene
         customizeJoystickButtonGameObject.transform.SetAsLastSibling();
@@ -89,6 +91,7 @@ public class MenuPresenter : MonoBehaviour
         loginButtonGameObject.SetActive(isGameScene == false);
         quitButtonGameObject.SetActive(isGameScene == false);
         travelMenuEntry.gameObject.SetActive(isGameScene);
+        autoHuntMenuEntry.gameObject.SetActive(isGameScene);
     }
 
     private void AddTravelMenuEntry()
@@ -108,6 +111,25 @@ public class MenuPresenter : MonoBehaviour
         travelButton.targetGraphic = travelMenuEntry;
         travelButton.onClick.AddListener(clientRunner.OpenDungeonTravel);
         travelMenuEntry.gameObject.SetActive(false);
+    }
+
+    private void AddAutoHuntMenuEntry()
+    {
+        autoHuntMenuEntry = Instantiate(headerTemplate, headerTemplate.transform.parent);
+        autoHuntMenuEntry.text = "자동사냥";
+        autoHuntMenuEntry.color = new Color(0.82f, 0.67f, 0.32f, 1f);
+        autoHuntMenuEntry.gameObject.name = "AutoHuntMenuEntry";
+        KoreanUiFont.ApplyToHierarchy(autoHuntMenuEntry.gameObject);
+
+        var button = autoHuntMenuEntry.GetComponent<Button>();
+        if (button == null)
+        {
+            button = autoHuntMenuEntry.gameObject.AddComponent<Button>();
+        }
+
+        button.targetGraphic = autoHuntMenuEntry;
+        button.onClick.AddListener(clientRunner.OpenAutoHunt);
+        autoHuntMenuEntry.gameObject.SetActive(false);
     }
 
     private OptionEnumView GetOptionEnumViewInstance()

@@ -21,6 +21,7 @@ namespace ClassicUO.Configuration
 {
     //[JsonSourceGenerationOptions(WriteIndented = true, PropertyNamingPolicy = JsonKnownNamingPolicy.Unspecified)]
     [JsonSerializable(typeof(Profile), GenerationMode = JsonSourceGenerationMode.Metadata)]
+    [JsonSerializable(typeof(AutoHuntSettings), GenerationMode = JsonSourceGenerationMode.Metadata)]
     sealed partial class ProfileJsonContext : JsonSerializerContext
     {
         sealed class SnakeCaseNamingPolicy : JsonNamingPolicy
@@ -52,6 +53,9 @@ namespace ClassicUO.Configuration
         [JsonIgnore] public string Username { get; set; }
         [JsonIgnore] public string ServerName { get; set; }
         [JsonIgnore] public string CharacterName { get; set; }
+
+        // Character profile data; existing profile files receive defaults when this field is absent.
+        public AutoHuntSettings AutoHunt { get; set; } = new AutoHuntSettings();
 
         // sounds
         public bool EnableSound { get; set; } = true;

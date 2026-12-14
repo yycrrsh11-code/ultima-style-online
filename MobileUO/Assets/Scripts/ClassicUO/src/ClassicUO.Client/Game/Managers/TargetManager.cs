@@ -168,6 +168,15 @@ namespace ClassicUO.Game.Managers
             // to send the last active cursorID, so update cursor data later
 
             _targetCursorId = cursorID;
+
+            if (IsTargeting)
+            {
+                _world.AutoHuntManager.OnTargetCursorReceived(cursorType);
+            }
+            else
+            {
+                _world.AutoHuntManager.OnTargetCursorCancelled();
+            }
         }
 
 

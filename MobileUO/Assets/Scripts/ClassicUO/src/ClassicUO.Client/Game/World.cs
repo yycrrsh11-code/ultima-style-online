@@ -41,6 +41,8 @@ namespace ClassicUO.Game
             AuraManager = new AuraManager(this);
             UoAssist = new UoAssist(this);
             TargetManager = new TargetManager(this);
+            Automation = new AutomationCoordinator();
+            AutoHuntManager = new AutoHuntManager(this, Automation);
             DelayedObjectClickManager = new DelayedObjectClickManager(this);
             BoatMovingManager = new BoatMovingManager(this);
             NameOverHeadManager = new NameOverHeadManager(this);
@@ -86,6 +88,10 @@ namespace ClassicUO.Game
         public UoAssist UoAssist { get; }
 
         public TargetManager TargetManager { get; }
+
+        public AutomationCoordinator Automation { get; }
+
+        public AutoHuntManager AutoHuntManager { get; }
 
         public DelayedObjectClickManager DelayedObjectClickManager { get; }
 
@@ -778,6 +784,8 @@ namespace ClassicUO.Game
 
         public void Clear()
         {
+            AutoHuntManager.Stop("월드 종료");
+
             foreach (Mobile mobile in Mobiles.Values)
             {
                 RemoveMobile(mobile);

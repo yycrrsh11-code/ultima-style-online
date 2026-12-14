@@ -21,6 +21,22 @@ namespace ClassicUO.Game
         public static int LastSpellIndex { get; set; } = 1;
         public static int LastSkillIndex { get; set; } = 1;
 
+        private static void NotifyManualAction(World world)
+        {
+            if (world != null)
+            {
+                world.AutoHuntManager.NotifyManualInput();
+            }
+        }
+
+        private static void NotifyManualAction()
+        {
+            if (Client.Game != null && Client.Game.UO != null && Client.Game.UO.World != null)
+            {
+                NotifyManualAction(Client.Game.UO.World);
+            }
+        }
+
 
         public static void ToggleWarMode(PlayerMobile player)
         {
@@ -261,6 +277,8 @@ namespace ClassicUO.Game
 
         public static void Attack(World world, uint serial)
         {
+            NotifyManualAction(world);
+
             if (ProfileManager.CurrentProfile.EnabledCriminalActionQuery)
             {
                 Mobile m = world.Mobiles.Get(serial);
@@ -298,6 +316,11 @@ namespace ClassicUO.Game
 
         public static void DoubleClick(World world, uint serial)
         {
+            if (!world.Player.AutoOpenedCorpses.Contains(serial))
+            {
+                NotifyManualAction(world);
+            }
+
             if (serial != world.Player && SerialHelper.IsMobile(serial) && world.Player.InWarMode)
             {
                 RequestMobileStatus(world,serial);
@@ -333,6 +356,8 @@ namespace ClassicUO.Game
 
         public static void Say(string message, ushort hue = 0xFFFF, MessageType type = MessageType.Regular, byte font = 3)
         {
+            NotifyManualAction();
+
             if (hue == 0xFFFF)
             {
                 hue = ProfileManager.CurrentProfile.SpeechHue;
@@ -628,6 +653,8 @@ namespace ClassicUO.Game
 
         public static void CastSpellFromBook(int index, uint bookSerial)
         {
+            NotifyManualAction();
+
             if (index >= 0)
             {
                 LastSpellIndex = index;
@@ -637,6 +664,8 @@ namespace ClassicUO.Game
 
         public static void CastSpell(int index)
         {
+            NotifyManualAction();
+
             if (index >= 0)
             {
                 LastSpellIndex = index;
@@ -661,6 +690,8 @@ namespace ClassicUO.Game
 
         public static void UseSkill(int index)
         {
+            NotifyManualAction();
+
             if (index >= 0)
             {
                 LastSkillIndex = index;
@@ -759,6 +790,8 @@ namespace ClassicUO.Game
 
         public static void UsePrimaryAbility(World world)
         {
+            NotifyManualAction(world);
+
             ref var ability = ref world.Player.Abilities[0];
 
             if (((byte) ability & 0x80) == 0)
@@ -780,6 +813,8 @@ namespace ClassicUO.Game
 
         public static void UseSecondaryAbility(World world)
         {
+            NotifyManualAction(world);
+
             ref Ability ability = ref world.Player.Abilities[1];
 
             if (((byte) ability & 0x80) == 0)
@@ -814,6 +849,8 @@ namespace ClassicUO.Game
 
         public static void GrabItem(World world, uint serial, ushort amount, uint bag = 0)
         {
+            NotifyManualAction(world);
+
             //Socket.Send(new PPickUpRequest(serial, amount));
 
             Item backpack = world.Player.FindItemByLayer(Layer.Backpack);

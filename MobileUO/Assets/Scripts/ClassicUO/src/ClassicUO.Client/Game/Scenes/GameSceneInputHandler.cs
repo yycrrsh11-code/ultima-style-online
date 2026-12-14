@@ -325,6 +325,8 @@ namespace ClassicUO.Game.Scenes
 
         private bool OnLeftMouseDown()
         {
+            _world.AutoHuntManager.NotifyManualInput();
+
             if (
                 UIManager.PopupMenu != null
                 && !UIManager.PopupMenu.Bounds.Contains(Mouse.Position.X, Mouse.Position.Y)
@@ -812,6 +814,8 @@ namespace ClassicUO.Game.Scenes
 
         private bool OnRightMouseDown()
         {
+            _world.AutoHuntManager.NotifyManualInput();
+
             if (
                 UIManager.PopupMenu != null
                 && !UIManager.PopupMenu.Bounds.Contains(Mouse.Position.X, Mouse.Position.Y)
@@ -1133,6 +1137,8 @@ namespace ClassicUO.Game.Scenes
             {
                 return;
             }
+
+            _world.AutoHuntManager.NotifyManualInput();
 
             if (e.keysym.sym == SDL.SDL_Keycode.SDLK_ESCAPE && _world.TargetManager.IsTargeting)
             {

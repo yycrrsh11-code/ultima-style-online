@@ -287,6 +287,8 @@ namespace ClassicUO.Game.Scenes
                 return;
             }
 
+            _world.AutoHuntManager.Stop("게임 화면 종료");
+
             ProfileManager.CurrentProfile.GameWindowPosition = new Point(
                 Camera.Bounds.X,
                 Camera.Bounds.Y
@@ -355,6 +357,8 @@ namespace ClassicUO.Game.Scenes
 
         private void SocketOnDisconnected(object sender, SocketError e)
         {
+            _world.AutoHuntManager.Stop("서버 연결 해제");
+
             if (Settings.GlobalSettings.Reconnect)
             {
                 _forceStopScene = true;
@@ -748,6 +752,7 @@ namespace ClassicUO.Game.Scenes
             }
 
             _world.Update();
+            _world.AutoHuntManager.Update();
             _animatedStaticsManager.Process();
             _world.BoatMovingManager.Update();
             _world.Player.Pathfinder.ProcessAutoWalk();
@@ -764,15 +769,20 @@ namespace ClassicUO.Game.Scenes
                     _flags[3]
                 );
 
-                if (_world.InGame && !_world.Player.Pathfinder.AutoWalking && dir != Direction.NONE)
+                if (_world.InGame && dir != Direction.NONE)
                 {
-                    _world.Player.Walk(dir, currentProfile.AlwaysRun);
+                    _world.AutoHuntManager.NotifyManualInput();
+                    if (!_world.Player.Pathfinder.AutoWalking)
+                    {
+                        _world.Player.Walk(dir, currentProfile.AlwaysRun);
+                    }
                 }
             }
 
             // MobileUO: Joystick input
             if (JoystickInput != Vector2.Zero && UserPreferences.JoystickCancelsFollow.CurrentValue == (int) PreferenceEnums.JoystickCancelsFollow.On)
             {
+                _world.AutoHuntManager.NotifyManualInput();
                 _continueRunning = false;
                 StopFollowing();
                 Client.Game.UO.World.Player.Walk(DirectionHelper.DirectionFromVectors(Vector2.Zero, JoystickInput), ProfileManager.CurrentProfile.AlwaysRun || JoystickInput.Length() > JoystickRunThreshold);

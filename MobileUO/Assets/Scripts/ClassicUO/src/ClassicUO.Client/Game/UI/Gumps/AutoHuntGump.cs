@@ -1,0 +1,280 @@
+using System;
+using System.Collections.Generic;
+using ClassicUO.Assets;
+using ClassicUO.Configuration;
+using ClassicUO.Game.Data;
+using ClassicUO.Game.Managers;
+using ClassicUO.Game.UI.Controls;
+using ClassicUO.Network;
+
+namespace ClassicUO.Game.UI.Gumps
+{
+    internal sealed class AutoHuntGump : Gump
+    {
+        private const int ButtonWarrior = 1;
+        private const int ButtonMage = 2;
+        private const int ButtonTamer = 3;
+        private const int ButtonBard = 4;
+        private const int ButtonHybrid = 5;
+        private const int ButtonRadiusDown = 10;
+        private const int ButtonRadiusUp = 11;
+        private const int ButtonCenter = 12;
+        private const int ButtonMovement = 13;
+        private const int ButtonReturn = 14;
+        private const int ButtonMagery = 15;
+        private const int ButtonSpell = 16;
+        private const int ButtonPets = 17;
+        private const int ButtonDiscordance = 18;
+        private const int ButtonBandage = 19;
+        private const int ButtonLootGold = 20;
+        private const int ButtonExclude = 21;
+        private const int ButtonPrimaryAbility = 22;
+        private const int ButtonStartPause = 30;
+        private const int ButtonStop = 31;
+        private const int ButtonToggleSettings = 32;
+
+        private readonly Label _status;
+        private readonly Label _settings;
+        private readonly Label _title;
+        private readonly ResizePic _background;
+        private readonly List<NiceButton> _configurationButtons = new List<NiceButton>();
+        private NiceButton _startPauseButton;
+        private NiceButton _stopButton;
+        private NiceButton _toggleSettingsButton;
+        private bool _compactMode;
+        private bool _wasActive;
+        private long _nextRefresh;
+
+        public AutoHuntGump(World world) : base(world, 0, 0)
+        {
+            CanMove = true;
+            CanCloseWithRightClick = true;
+            CanCloseWithEsc = true;
+            Width = 360;
+            Height = 455;
+            X = 24;
+            Y = 45;
+
+            Add(_background = new ResizePic(0x0BB8) { Width = Width, Height = Height });
+            _title = AddLabel("자동사냥 설정", 16, 10, 0x0481, 1);
+            _toggleSettingsButton = AddButton("간단히", 230, 8, 108, 24, ButtonToggleSettings);
+            AddButton("전사형", 12, 42, 62, 25, ButtonWarrior);
+            AddButton("마법사형", 78, 42, 62, 25, ButtonMage);
+            AddButton("테이머형", 144, 42, 62, 25, ButtonTamer);
+            AddButton("바드형", 210, 42, 62, 25, ButtonBard);
+            AddButton("혼합형", 276, 42, 62, 25, ButtonHybrid);
+
+            AddButton("반경 −", 12, 75, 70, 26, ButtonRadiusDown);
+            AddButton("반경 +", 88, 75, 70, 26, ButtonRadiusUp);
+            AddButton("중심 위치 설정", 166, 75, 172, 26, ButtonCenter);
+            AddButton("이동 사냥", 12, 108, 158, 26, ButtonMovement);
+            AddButton("시작 위치 복귀", 178, 108, 160, 26, ButtonReturn);
+            AddButton("마법 사용", 12, 141, 158, 26, ButtonMagery);
+            AddButton("마법 선택 다음", 178, 141, 160, 26, ButtonSpell);
+            AddButton("펫 공격 명령", 12, 174, 158, 26, ButtonPets);
+            AddButton("불협화음", 178, 174, 160, 26, ButtonDiscordance);
+            AddButton("붕대 회복", 12, 207, 158, 26, ButtonBandage);
+            AddButton("골드 자동 획득", 178, 207, 160, 26, ButtonLootGold);
+            AddButton("무기 특수 기술", 12, 240, 158, 26, ButtonPrimaryAbility);
+            AddButton("선택 몬스터 제외", 178, 240, 160, 26, ButtonExclude);
+            _startPauseButton = AddButton("시작 / 일시정지", 12, 273, 158, 30, ButtonStartPause);
+            _stopButton = AddButton("중지", 178, 273, 160, 30, ButtonStop);
+
+            _settings = new Label(string.Empty, true, 0x0481, 330, 1)
+            {
+                X = 15,
+                Y = 309
+            };
+            Add(_settings);
+            _status = new Label(string.Empty, true, 0x03B2, 330, 1)
+            {
+                X = 15,
+                Y = 382
+            };
+            Add(_status);
+
+            UpdateText();
+            SetInScreen();
+        }
+
+        public override void Update()
+        {
+            base.Update();
+            long now = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
+            if (now > _nextRefresh)
+            {
+                _nextRefresh = now + 500;
+                UpdateText();
+            }
+        }
+
+        public override void OnButtonClick(int buttonID)
+        {
+            AutoHuntSettings settings = World.AutoHuntManager.Settings;
+            switch (buttonID)
+            {
+                case ButtonWarrior: settings.ApplyPreset(AutoHuntPreset.Warrior); break;
+                case ButtonMage: settings.ApplyPreset(AutoHuntPreset.Mage); break;
+                case ButtonTamer: settings.ApplyPreset(AutoHuntPreset.Tamer); break;
+                case ButtonBard: settings.ApplyPreset(AutoHuntPreset.Bard); break;
+                case ButtonHybrid: settings.ApplyPreset(AutoHuntPreset.Hybrid); break;
+                case ButtonRadiusDown: settings.Radius = Clamp(settings.Radius - 1, 5, 18); break;
+                case ButtonRadiusUp: settings.Radius = Clamp(settings.Radius + 1, 5, 18); break;
+                case ButtonCenter: World.AutoHuntManager.SetCenterToPlayer(); break;
+                case ButtonMovement: settings.MoveToTarget = !settings.MoveToTarget; break;
+                case ButtonReturn: settings.ReturnToStart = !settings.ReturnToStart; break;
+                case ButtonMagery: settings.UseMagery = !settings.UseMagery; break;
+                case ButtonSpell: CycleSpell(settings); break;
+                case ButtonPets: settings.UsePets = !settings.UsePets; break;
+                case ButtonDiscordance: settings.UseDiscordance = !settings.UseDiscordance; break;
+                case ButtonBandage: settings.UseBandages = !settings.UseBandages; break;
+                case ButtonLootGold: settings.LootGold = !settings.LootGold; break;
+                case ButtonPrimaryAbility: settings.UsePrimaryAbility = !settings.UsePrimaryAbility; break;
+                case ButtonExclude: World.AutoHuntManager.ExcludeCurrentTarget(); break;
+                case ButtonToggleSettings:
+                    _compactMode = !_compactMode;
+                    ApplyCompactMode();
+                    break;
+                case ButtonStartPause:
+                    if (World.AutoHuntManager.State == AutoHuntState.Paused)
+                    {
+                        World.AutoHuntManager.Resume();
+                    }
+                    else if (World.AutoHuntManager.IsRunning)
+                    {
+                        World.AutoHuntManager.Pause("사용자가 일시정지했습니다");
+                    }
+                    else
+                    {
+                        World.AutoHuntManager.Start();
+                    }
+                    break;
+                case ButtonStop: World.AutoHuntManager.Stop("사용자가 중지했습니다"); break;
+            }
+
+            UpdateText();
+        }
+
+        public override void Dispose()
+        {
+            if (!IsDisposed && World.AutoHuntManager.IsRunning)
+            {
+                World.AutoHuntManager.Pause("자동사냥 창을 닫아 일시정지했습니다");
+            }
+
+            base.Dispose();
+        }
+
+        private void CycleSpell(AutoHuntSettings settings)
+        {
+            int candidate = settings.SpellID;
+            for (int i = 0; i < 799; i++)
+            {
+                candidate = candidate >= 799 ? 1 : candidate + 1;
+                SpellDefinition spell = SpellDefinition.FullIndexGetSpell(candidate);
+                if (spell != null && spell.ID > 0 && spell.TargetType == TargetType.Harmful)
+                {
+                    settings.SpellID = spell.ID;
+                    return;
+                }
+            }
+        }
+
+        private void UpdateText()
+        {
+            bool active = World.AutoHuntManager.IsActive;
+            if (active && !_wasActive)
+            {
+                _compactMode = true;
+            }
+            else if (!active)
+            {
+                _compactMode = false;
+            }
+            _wasActive = active;
+            ApplyCompactMode();
+
+            AutoHuntSettings settings = World.AutoHuntManager.Settings;
+            SpellDefinition spell = SpellDefinition.FullIndexGetSpell(settings.SpellID);
+            _settings.Text = $"반경 {settings.Radius}타일   중심 ({settings.CenterX},{settings.CenterY})\n이동 {OnOff(settings.MoveToTarget)}  복귀 {OnOff(settings.ReturnToStart)}  무기 기술 {OnOff(settings.UsePrimaryAbility)}\n마법 {OnOff(settings.UseMagery)}: {KoreanGameNames.Spell(spell?.Name ?? "없음")}   펫 {OnOff(settings.UsePets)}\n불협화음 {OnOff(settings.UseDiscordance)}  붕대 {OnOff(settings.UseBandages)}  골드 {OnOff(settings.LootGold)}";
+            _status.Text = World.AutoHuntManager.GetStatusText();
+        }
+
+        private Label AddLabel(string text, int x, int y, ushort hue, byte font)
+        {
+            var label = new Label(text, true, hue, 330, font) { X = x, Y = y };
+            Add(label);
+            return label;
+        }
+
+        private NiceButton AddButton(string text, int x, int y, int width, int height, int id)
+        {
+            var button = new NiceButton(x, y, width, height, ButtonAction.Activate, text, hue: 0x0481, font: 1)
+            {
+                ButtonParameter = id
+            };
+            Add(button);
+            if (id != ButtonStartPause && id != ButtonStop && id != ButtonToggleSettings)
+            {
+                _configurationButtons.Add(button);
+            }
+
+            return button;
+        }
+
+        private void ApplyCompactMode()
+        {
+            foreach (NiceButton button in _configurationButtons)
+            {
+                button.IsVisible = !_compactMode;
+            }
+
+            _settings.IsVisible = !_compactMode;
+            _background.Height = _compactMode ? 170 : 455;
+            Height = _compactMode ? 170 : 455;
+            _title.Text = _compactMode ? "자동사냥" : "자동사냥 설정";
+            _toggleSettingsButton.TextLabel.Text = _compactMode ? "설정 열기" : "간단히";
+
+            if (_compactMode)
+            {
+                _startPauseButton.X = 12;
+                _startPauseButton.Y = 42;
+                _startPauseButton.Width = 100;
+                _startPauseButton.Height = 26;
+                _stopButton.X = 120;
+                _stopButton.Y = 42;
+                _stopButton.Width = 100;
+                _stopButton.Height = 26;
+                _toggleSettingsButton.X = 228;
+                _toggleSettingsButton.Y = 42;
+                _toggleSettingsButton.Width = 110;
+                _toggleSettingsButton.Height = 26;
+                _status.X = 15;
+                _status.Y = 78;
+            }
+            else
+            {
+                _startPauseButton.X = 12;
+                _startPauseButton.Y = 273;
+                _startPauseButton.Width = 158;
+                _startPauseButton.Height = 30;
+                _stopButton.X = 178;
+                _stopButton.Y = 273;
+                _stopButton.Width = 160;
+                _stopButton.Height = 30;
+                _toggleSettingsButton.X = 230;
+                _toggleSettingsButton.Y = 8;
+                _toggleSettingsButton.Width = 108;
+                _toggleSettingsButton.Height = 24;
+                _status.X = 15;
+                _status.Y = 382;
+            }
+
+            SetInScreen();
+        }
+
+        private static string OnOff(bool enabled) => enabled ? "켜짐" : "꺼짐";
+
+        private static int Clamp(int value, int min, int max) => value < min ? min : value > max ? max : value;
+    }
+}
