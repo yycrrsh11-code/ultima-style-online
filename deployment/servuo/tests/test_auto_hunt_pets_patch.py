@@ -36,20 +36,90 @@ class AutoHuntPetPatchTests(unittest.TestCase):
 
     def test_attack_order_rejects_players_and_controlled_creatures(self):
         self.assertIn("target is PlayerMobile", self.source)
-        self.assertIn("targetCreature.Controlled", self.source)
-        self.assertIn("!owner.CanBeHarmful(target, false)", self.source)
-        self.assertIn("!owner.InLOS(target)", self.source)
+        self.assertIn("creature.Controlled", self.source)
+        self.assertIn("owner.CanBeHarmful(target, false)", self.source)
+        self.assertIn("owner.InLOS(target)", self.source)
         self.assertIn("pet.AIObject.EndPickTarget(owner, target, OrderType.Attack)", self.source)
 
     def test_orders_keep_existing_control_chance_and_order_types(self):
         for order in ("Attack", "Follow", "Stay", "Guard", "Stop"):
             self.assertIn("OrderType." + order, self.source)
         self.assertIn("pet.CheckControlChance(owner)", self.source)
-        self.assertIn("pet.AIObject.BeginPickTarget(owner, OrderType.Attack)", self.source)
+        self.assertIn("owner.Target = new AutoHuntAttackTarget(owner, pet)", self.source)
 
-    def test_duplicate_same_order_requests_are_throttled(self):
-        self.assertIn("last.Order == order && last.Target == targetSerial", self.source)
-        self.assertIn("TimeSpan.FromMilliseconds(250)", self.source)
+    def test_pet_and_owner_rates_cannot_be_bypassed_by_changing_order_or_target(self):
+        self.assertIn("now - last.Time < TimeSpan.FromMilliseconds(250)", self.source)
+        self.assertNotIn("last.Order == order && last.Target == targetSerial", self.source)
+        self.assertIn("OwnerOrderWindows", self.source)
+        self.assertIn("ownerWindow.Requests >= 20", self.source)
+        self.assertIn("TimeSpan.FromMilliseconds(50)", self.source)
+
+    def test_stop_and_retreat_keep_a_bounded_reserved_safety_rate(self):
+        self.assertIn("bool safetyOrder = order == 5 || order == 6", self.source)
+        self.assertIn("ownerWindow.SafetyRequests >= 8", self.source)
+        self.assertIn("TimeSpan.FromMilliseconds(100)", self.source)
+        self.assertIn("ownerWindow.SafetyRequests = Math.Max(0, ownerWindow.SafetyRequests - 1)", self.source)
+
+    def test_retreat_is_single_server_control_order_with_existing_control_chance(self):
+        self.assertIn("case 6: // Retreat", self.source)
+        self.assertIn("pet.ControlTarget = owner", self.source)
+        self.assertIn("pet.ControlOrder = OrderType.Follow", self.source)
+        self.assertIn("if (!pet.CheckControlChance(owner))", self.source)
+
+    def test_attack_cursor_and_direct_serial_share_server_safety_validation(self):
+        self.assertIn("owner.Target = new AutoHuntAttackTarget(owner, pet)", self.source)
+        self.assertIn("IsSafeAttackTarget(from, target, _pet)", self.source)
+        self.assertIn("creature.IsHumanInTown()", self.source)
+        self.assertIn("creature is BaseVendor", self.source)
+        self.assertIn("creature is BaseFactionGuard", self.source)
+        self.assertIn("creature.IsInvulnerable", self.source)
+        self.assertIn("creature.SummonMaster != null", self.source)
+        self.assertIn("owner.CanBeHarmful(target, false)", self.source)
+
+    def test_bard_effect_queries_use_servuo_effect_tables(self):
+        self.assertIn("Discordance.UnderEffects(target)", self.source)
+        self.assertIn("Peacemaking.UnderEffects(target)", self.source)
+        self.assertIn("BardStatusRequestSubcommand = 0x7F05", self.source)
+        self.assertIn("BardStatusResponseSubcommand = 0x7F06", self.source)
+
+    def test_instrument_selection_is_server_checked_and_uses_real_backpack_item(self):
+        self.assertIn("InstrumentSelectRequestSubcommand = 0x7F07", self.source)
+        self.assertIn("InstrumentSelectResponseSubcommand = 0x7F08", self.source)
+        self.assertIn("instrument.IsChildOf(owner.Backpack)", self.source)
+        self.assertIn("instrument.UsesRemaining > 0", self.source)
+        self.assertIn("BaseInstrument.SetInstrument(owner, instrument)", self.source)
+
+    def test_disconnect_cleans_request_state(self):
+        self.assertIn("EventSink.Disconnected += OnDisconnected", self.source)
+        self.assertIn("OwnerOrderWindows.Remove(owner.Serial)", self.source)
+        self.assertIn("LastPetOrders.Remove(serial)", self.source)
+
+    def test_attacker_targets_are_server_derived_and_include_owned_pets(self):
+        self.assertIn("AggressorRequestSubcommand = 0x7F09", self.source)
+        self.assertIn("AggressorResponseSubcommand = 0x7F0A", self.source)
+        self.assertIn("mobile.Combatant as Mobile", self.source)
+        self.assertIn("ownedPet.ControlMaster == owner", self.source)
+        self.assertIn("IsSafeAttackTarget(owner, mobile, null)", self.source)
+        self.assertIn("nearby.Free()", self.source)
+
+    def test_mastery_status_uses_real_pub57_skill_and_passive_validation(self):
+        self.assertIn("MasteryInfo.GetInfo(unchecked((int)clientSpellID) - 1)", self.source)
+        self.assertIn("MasteryInfo.MinSkillRequirement", self.source)
+        self.assertIn("MasteryInfo.GetVolume(info.SpellID, info.MasterySkill)", self.source)
+        self.assertIn("owner.Skills[info.MasterySkill].Base >= MasteryInfo.MinSkillRequirement", self.source)
+        self.assertIn("MasteryInfo.HasLearned(owner, info.MasterySkill, requiredVolume)", self.source)
+        self.assertIn("owner.Skills.CurrentMastery == info.MasterySkill", self.source)
+        self.assertIn("SkillMasterySpell.GetSpell(owner, info.SpellType)", self.source)
+        self.assertIn("MasteryStatusResponseSubcommand = 0x7F0C", self.source)
+
+    def test_slayer_instrument_selection_uses_pub57_slays_and_owned_usable_instruments(self):
+        self.assertIn("SlayerInstrumentRequestSubcommand = 0x7F0D", self.source)
+        self.assertIn("SlayerInstrumentResponseSubcommand = 0x7F0E", self.source)
+        self.assertIn("owner.Backpack.FindItemsByType<BaseInstrument>(true)", self.source)
+        self.assertIn("SlayerGroup.GetEntryByName(instrument.Slayer)", self.source)
+        self.assertIn("SlayerGroup.GetEntryByName(instrument.Slayer2)", self.source)
+        self.assertIn("first.Slays(target)", self.source)
+        self.assertIn("BaseInstrument.SetInstrument(owner, selected)", self.source)
 
     def test_roster_requires_actual_servuo_control_ownership(self):
         self.assertIn("pet.Controlled", self.source)

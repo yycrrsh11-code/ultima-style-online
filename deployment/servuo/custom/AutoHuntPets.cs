@@ -1,9 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using Server.Factions;
 using Server;
+using Server.Items;
 using Server.Mobiles;
 using Server.Network;
+using Server.SkillHandlers;
+using Server.Spells.SkillMasteries;
+using Server.Targeting;
 
 namespace Server.Mobiles
 {
@@ -15,19 +20,74 @@ namespace Server.Mobiles
     {
         private const int RequestSubcommand = 0x7F01;
         private const int PetOrderRequestSubcommand = 0x7F03;
+        private const int BardStatusRequestSubcommand = 0x7F05;
+        private const int InstrumentSelectRequestSubcommand = 0x7F07;
+        private const int AggressorRequestSubcommand = 0x7F09;
+        private const int MasteryStatusRequestSubcommand = 0x7F0B;
+        private const int SlayerInstrumentRequestSubcommand = 0x7F0D;
         private const short ResponseSubcommand = 0x7F02;
         private const short PetOrderResponseSubcommand = 0x7F04;
+        private const short BardStatusResponseSubcommand = 0x7F06;
+        private const short InstrumentSelectResponseSubcommand = 0x7F08;
+        private const short AggressorResponseSubcommand = 0x7F0A;
+        private const short MasteryStatusResponseSubcommand = 0x7F0C;
+        private const short SlayerInstrumentResponseSubcommand = 0x7F0E;
         private const int MaximumPets = 32;
         private const int MaximumNameBytes = 64;
         private const int QueryRange = 18;
         private static readonly object RateLimitLock = new object();
         private static readonly Dictionary<Serial, DateTime> LastRequests = new Dictionary<Serial, DateTime>();
         private static readonly Dictionary<Serial, OrderStamp> LastPetOrders = new Dictionary<Serial, OrderStamp>();
+        private static readonly Dictionary<Serial, OrderWindow> OwnerOrderWindows = new Dictionary<Serial, OrderWindow>();
+        private static readonly Dictionary<Serial, DateTime> LastBardStatusRequests = new Dictionary<Serial, DateTime>();
+        private static readonly Dictionary<Serial, DateTime> LastInstrumentRequests = new Dictionary<Serial, DateTime>();
+        private static readonly Dictionary<Serial, DateTime> LastAggressorRequests = new Dictionary<Serial, DateTime>();
+        private static readonly Dictionary<Serial, DateTime> LastMasteryStatusRequests = new Dictionary<Serial, DateTime>();
+        private static readonly Dictionary<Serial, DateTime> LastSlayerInstrumentRequests = new Dictionary<Serial, DateTime>();
 
         public static void Initialize()
         {
             PacketHandlers.RegisterExtended(RequestSubcommand, true, HandleRosterRequest);
             PacketHandlers.RegisterExtended(PetOrderRequestSubcommand, true, HandlePetOrderRequest);
+            PacketHandlers.RegisterExtended(BardStatusRequestSubcommand, true, HandleBardStatusRequest);
+            PacketHandlers.RegisterExtended(InstrumentSelectRequestSubcommand, true, HandleInstrumentSelectRequest);
+            PacketHandlers.RegisterExtended(AggressorRequestSubcommand, true, HandleAggressorRequest);
+            PacketHandlers.RegisterExtended(MasteryStatusRequestSubcommand, true, HandleMasteryStatusRequest);
+            PacketHandlers.RegisterExtended(SlayerInstrumentRequestSubcommand, true, HandleSlayerInstrumentRequest);
+            EventSink.Disconnected += OnDisconnected;
+        }
+
+        private static void OnDisconnected(DisconnectedEventArgs args)
+        {
+            Mobile owner = args == null ? null : args.Mobile;
+            if (owner == null)
+            {
+                return;
+            }
+
+            lock (RateLimitLock)
+            {
+                LastRequests.Remove(owner.Serial);
+                OwnerOrderWindows.Remove(owner.Serial);
+                LastBardStatusRequests.Remove(owner.Serial);
+                LastInstrumentRequests.Remove(owner.Serial);
+                LastAggressorRequests.Remove(owner.Serial);
+                LastMasteryStatusRequests.Remove(owner.Serial);
+                LastSlayerInstrumentRequests.Remove(owner.Serial);
+                List<Serial> expired = new List<Serial>();
+                foreach (KeyValuePair<Serial, OrderStamp> pair in LastPetOrders)
+                {
+                    if (pair.Value.Owner == owner.Serial)
+                    {
+                        expired.Add(pair.Key);
+                    }
+                }
+
+                foreach (Serial serial in expired)
+                {
+                    LastPetOrders.Remove(serial);
+                }
+            }
         }
 
         private static void HandleRosterRequest(NetState state, PacketReader reader)
@@ -118,6 +178,217 @@ namespace Server.Mobiles
             state.Send(new AutoHuntPetOrderResultPacket(order, petSerial, targetSerial, accepted));
         }
 
+        private static void HandleBardStatusRequest(NetState state, PacketReader reader)
+        {
+            Mobile owner = state == null ? null : state.Mobile;
+            if (owner == null || reader == null || reader.Size - reader.Seek(0, System.IO.SeekOrigin.Current) < 5 || reader.ReadByte() != 1)
+            {
+                return;
+            }
+
+            uint targetSerial = reader.ReadUInt32();
+            Mobile target = targetSerial == 0 || targetSerial > Int32.MaxValue ? null : World.FindMobile(unchecked((int)targetSerial));
+            if (owner.Alive && owner.Map != null && owner.Map != Map.Internal && target != null && !target.Deleted && target.Map == owner.Map && owner.InRange(target, QueryRange))
+            {
+                if (!TryPassTimedRequest(LastBardStatusRequests, owner.Serial, TimeSpan.FromMilliseconds(500)))
+                {
+                    return;
+                }
+
+                byte flags = 0;
+                if (Discordance.UnderEffects(target)) flags |= 0x01;
+                if (Peacemaking.UnderEffects(target)) flags |= 0x02;
+                state.Send(new AutoHuntBardStatusPacket(targetSerial, flags));
+            }
+        }
+
+        private static void HandleInstrumentSelectRequest(NetState state, PacketReader reader)
+        {
+            Mobile owner = state == null ? null : state.Mobile;
+            if (owner == null || reader == null || reader.Size - reader.Seek(0, System.IO.SeekOrigin.Current) < 5 || reader.ReadByte() != 1)
+            {
+                return;
+            }
+
+            uint serial = reader.ReadUInt32();
+            BaseInstrument instrument = serial == 0 || serial > Int32.MaxValue ? null : World.FindItem(unchecked((int)serial)) as BaseInstrument;
+            bool accepted = owner.Alive && owner.Backpack != null && instrument != null && !instrument.Deleted && instrument.UsesRemaining > 0 && instrument.IsChildOf(owner.Backpack)
+                && TryPassTimedRequest(LastInstrumentRequests, owner.Serial, TimeSpan.FromMilliseconds(250));
+            if (accepted)
+            {
+                BaseInstrument.SetInstrument(owner, instrument);
+            }
+
+            state.Send(new AutoHuntInstrumentSelectPacket(serial, accepted));
+        }
+
+        private static void HandleAggressorRequest(NetState state, PacketReader reader)
+        {
+            Mobile owner = state == null ? null : state.Mobile;
+            if (owner == null || reader == null || reader.Size - reader.Seek(0, System.IO.SeekOrigin.Current) < 1 || reader.ReadByte() != 1
+                || !owner.Alive || owner.Map == null || owner.Map == Map.Internal
+                || !TryPassTimedRequest(LastAggressorRequests, owner.Serial, TimeSpan.FromSeconds(1)))
+            {
+                return;
+            }
+
+            List<Mobile> attackers = new List<Mobile>();
+            IPooledEnumerable nearby = owner.Map.GetMobilesInRange(owner.Location, QueryRange);
+            try
+            {
+                foreach (Mobile mobile in nearby)
+                {
+                    Mobile combatTarget = mobile == null ? null : mobile.Combatant as Mobile;
+                    BaseCreature ownedPet = combatTarget as BaseCreature;
+                    bool attacksOwnerOrPet = combatTarget == owner || ownedPet != null && ownedPet.Controlled && ownedPet.ControlMaster == owner;
+                    if (attacksOwnerOrPet && IsSafeAttackTarget(owner, mobile, null) && !attackers.Contains(mobile))
+                    {
+                        attackers.Add(mobile);
+                    }
+                }
+            }
+            finally
+            {
+                nearby.Free();
+            }
+
+            attackers.Sort((left, right) => left.GetDistanceToSqrt(owner).CompareTo(right.GetDistanceToSqrt(owner)));
+            if (attackers.Count > MaximumPets)
+            {
+                attackers.RemoveRange(MaximumPets, attackers.Count - MaximumPets);
+            }
+
+            state.Send(new AutoHuntAggressorPacket(attackers));
+        }
+
+        private static void HandleMasteryStatusRequest(NetState state, PacketReader reader)
+        {
+            Mobile owner = state == null ? null : state.Mobile;
+            if (owner == null || reader == null || reader.Size - reader.Seek(0, System.IO.SeekOrigin.Current) < 5 || reader.ReadByte() != 1)
+            {
+                return;
+            }
+
+            uint clientSpellID = reader.ReadUInt32();
+            if (!owner.Alive || !TryPassTimedRequest(LastMasteryStatusRequests, owner.Serial, TimeSpan.FromMilliseconds(500)))
+            {
+                return;
+            }
+
+            byte flags = 0;
+            if (clientSpellID >= 701 && clientSpellID <= 745)
+            {
+                MasteryInfo info = MasteryInfo.GetInfo(unchecked((int)clientSpellID) - 1);
+                if (info != null)
+                {
+                    if (info.Passive)
+                    {
+                        flags |= 0x04;
+                    }
+                    else if (info.SpellType != null)
+                    {
+                        int requiredVolume = MasteryInfo.GetVolume(info.SpellID, info.MasterySkill);
+                        bool learned = owner.Skills[info.MasterySkill].Base >= MasteryInfo.MinSkillRequirement
+                            && owner.Skills.CurrentMastery == info.MasterySkill
+                            && MasteryInfo.HasLearned(owner, info.MasterySkill, requiredVolume);
+                        if (learned)
+                        {
+                            flags |= 0x01;
+                        }
+
+                        if (SkillMasterySpell.GetSpell(owner, info.SpellType) != null)
+                        {
+                            flags |= 0x02;
+                        }
+                    }
+                }
+            }
+
+            state.Send(new AutoHuntMasteryStatusPacket(clientSpellID, flags));
+        }
+
+        private static void HandleSlayerInstrumentRequest(NetState state, PacketReader reader)
+        {
+            Mobile owner = state == null ? null : state.Mobile;
+            if (owner == null || reader == null || reader.Size - reader.Seek(0, System.IO.SeekOrigin.Current) < 13 || reader.ReadByte() != 1)
+            {
+                return;
+            }
+
+            uint targetSerial = reader.ReadUInt32();
+            uint primarySerial = reader.ReadUInt32();
+            uint backupSerial = reader.ReadUInt32();
+            Mobile target = targetSerial == 0 || targetSerial > Int32.MaxValue ? null : World.FindMobile(unchecked((int)targetSerial));
+            BaseInstrument selected = null;
+            if (owner.Alive && owner.Backpack != null && target != null && IsSafeAttackTarget(owner, target, null)
+                && TryPassTimedRequest(LastSlayerInstrumentRequests, owner.Serial, TimeSpan.FromMilliseconds(500)))
+            {
+                foreach (BaseInstrument instrument in owner.Backpack.FindItemsByType<BaseInstrument>(true))
+                {
+                    if (instrument == null || instrument.Deleted || instrument.UsesRemaining <= 0)
+                    {
+                        continue;
+                    }
+
+                    SlayerEntry first = SlayerGroup.GetEntryByName(instrument.Slayer);
+                    SlayerEntry second = SlayerGroup.GetEntryByName(instrument.Slayer2);
+                    if ((first != null && first.Slays(target)) || (second != null && second.Slays(target)))
+                    {
+                        selected = instrument;
+                        break;
+                    }
+                }
+
+                if (selected == null)
+                {
+                    selected = FindOwnedInstrument(owner, primarySerial) ?? FindOwnedInstrument(owner, backupSerial);
+                }
+            }
+
+            bool accepted = selected != null;
+            if (accepted)
+            {
+                BaseInstrument.SetInstrument(owner, selected);
+            }
+
+            state.Send(new AutoHuntSlayerInstrumentPacket(targetSerial, selected == null ? 0U : (uint)selected.Serial, accepted));
+        }
+
+        private static BaseInstrument FindOwnedInstrument(Mobile owner, uint serial)
+        {
+            if (serial == 0 || serial > Int32.MaxValue || owner == null || owner.Backpack == null)
+            {
+                return null;
+            }
+
+            BaseInstrument instrument = World.FindItem(unchecked((int)serial)) as BaseInstrument;
+            return instrument != null && !instrument.Deleted && instrument.UsesRemaining > 0 && instrument.IsChildOf(owner.Backpack) ? instrument : null;
+        }
+
+        private static bool TryPassTimedRequest(Dictionary<Serial, DateTime> stamps, Serial serial, TimeSpan minimumInterval)
+        {
+            DateTime now = DateTime.UtcNow;
+            lock (RateLimitLock)
+            {
+                if (stamps.TryGetValue(serial, out DateTime last) && now - last < minimumInterval)
+                {
+                    return false;
+                }
+
+                stamps[serial] = now;
+                if (stamps.Count > 2048)
+                {
+                    List<Serial> expired = new List<Serial>();
+                    foreach (KeyValuePair<Serial, DateTime> pair in stamps)
+                    {
+                        if (now - pair.Value > TimeSpan.FromMinutes(10)) expired.Add(pair.Key);
+                    }
+                    foreach (Serial old in expired) stamps.Remove(old);
+                }
+                return true;
+            }
+        }
+
         private static bool TryApplyPetOrder(Mobile owner, byte order, uint petSerial, uint targetSerial)
         {
             if (!owner.Alive || owner.Map == null || owner.Map == Map.Internal || petSerial == 0 || petSerial > Int32.MaxValue)
@@ -131,7 +402,7 @@ namespace Server.Mobiles
                 return false;
             }
 
-            if (!TryPassPetOrderRateLimit(pet.Serial, order, targetSerial))
+            if (!TryPassPetOrderRateLimit(owner.Serial, pet.Serial, order, targetSerial))
             {
                 return false;
             }
@@ -146,13 +417,13 @@ namespace Server.Mobiles
 
                     if (targetSerial == 0)
                     {
-                        if (owner.Target != null || !pet.CheckControlChance(owner))
+                        if (owner.Target != null)
                         {
                             return false;
                         }
 
-                        pet.AIObject.BeginPickTarget(owner, OrderType.Attack);
-                        return true;
+                        owner.Target = new AutoHuntAttackTarget(owner, pet);
+                        return owner.Target != null;
                     }
 
                     if (targetSerial > Int32.MaxValue)
@@ -161,7 +432,7 @@ namespace Server.Mobiles
                     }
 
                     Mobile target = World.FindMobile(unchecked((int)targetSerial));
-                    if (target == null || target.Deleted || !target.Alive || target == owner || target is PlayerMobile || (target is BaseCreature targetCreature && targetCreature.Controlled) || target.Map != owner.Map || !owner.InRange(target, QueryRange) || !owner.InLOS(target) || !owner.CanBeHarmful(target, false))
+                    if (!IsSafeAttackTarget(owner, target, pet))
                     {
                         return false;
                     }
@@ -205,23 +476,101 @@ namespace Server.Mobiles
                     pet.ControlTarget = null;
                     pet.ControlOrder = OrderType.Stop;
                     return true;
+                case 6: // Retreat: one control check and one acknowledged follow order
+                    if (!pet.CheckControlChance(owner))
+                    {
+                        return false;
+                    }
+
+                    pet.ControlTarget = owner;
+                    pet.ControlOrder = OrderType.Follow;
+                    return true;
                 default:
                     return false;
             }
         }
 
-        private static bool TryPassPetOrderRateLimit(Serial petSerial, byte order, uint targetSerial)
+        private static bool IsSafeAttackTarget(Mobile owner, Mobile target, BaseCreature pet)
+        {
+            if (owner == null || target == null || target.Deleted || !target.Alive || target == owner || target is PlayerMobile)
+            {
+                return false;
+            }
+
+            if (pet != null && (pet.Deleted || pet.Map != owner.Map || !owner.InRange(pet, 14)))
+            {
+                return false;
+            }
+
+            BaseCreature creature = target as BaseCreature;
+            if (creature != null && (creature.Controlled || creature.Summoned && creature.SummonMaster != null || creature.IsInvulnerable || creature.IsHumanInTown() || creature is BaseVendor || creature is BaseFactionGuard))
+            {
+                return false;
+            }
+
+            return target.Map == owner.Map && owner.InRange(target, QueryRange) && owner.InLOS(target) && owner.CanBeHarmful(target, false);
+        }
+
+        private static bool TryPassPetOrderRateLimit(Serial ownerSerial, Serial petSerial, byte order, uint targetSerial)
         {
             DateTime now = DateTime.UtcNow;
+            bool safetyOrder = order == 5 || order == 6;
             lock (RateLimitLock)
             {
-                if (LastPetOrders.TryGetValue(petSerial, out OrderStamp last) && last.Order == order && last.Target == targetSerial && now - last.Time < TimeSpan.FromMilliseconds(250))
+                if (OwnerOrderWindows.TryGetValue(ownerSerial, out OrderWindow ownerWindow))
                 {
+                    if (now - ownerWindow.WindowStart >= TimeSpan.FromSeconds(1))
+                    {
+                        ownerWindow.WindowStart = now;
+                        ownerWindow.Requests = 0;
+                        ownerWindow.SafetyRequests = 0;
+                    }
+
+                    if (safetyOrder)
+                    {
+                        if (now - ownerWindow.LastSafetyRequest < TimeSpan.FromMilliseconds(100) || ownerWindow.SafetyRequests >= 8)
+                        {
+                            return false;
+                        }
+
+                        ownerWindow.SafetyRequests++;
+                        ownerWindow.LastSafetyRequest = now;
+                    }
+                    else
+                    {
+                        if (now - ownerWindow.LastRequest < TimeSpan.FromMilliseconds(50) || ownerWindow.Requests >= 20)
+                        {
+                            return false;
+                        }
+
+                        ownerWindow.Requests++;
+                    }
+
+                    ownerWindow.LastRequest = now;
+                }
+                else
+                {
+                    ownerWindow = new OrderWindow(now, safetyOrder);
+                    OwnerOrderWindows[ownerSerial] = ownerWindow;
+                }
+
+                // Count every command on a pet, independent of command kind or target.
+                // This prevents changing Attack/Follow/Stop from bypassing the throttle.
+                if (LastPetOrders.TryGetValue(petSerial, out OrderStamp last) && now - last.Time < TimeSpan.FromMilliseconds(250))
+                {
+                    if (safetyOrder)
+                    {
+                        ownerWindow.SafetyRequests = Math.Max(0, ownerWindow.SafetyRequests - 1);
+                    }
+                    else
+                    {
+                        ownerWindow.Requests = Math.Max(0, ownerWindow.Requests - 1);
+                    }
                     return false;
                 }
 
-                LastPetOrders[petSerial] = new OrderStamp(order, targetSerial, now);
-                if (LastPetOrders.Count > 2048)
+                LastPetOrders[petSerial] = new OrderStamp(ownerSerial, order, targetSerial, now);
+                if (LastPetOrders.Count > 2048 || OwnerOrderWindows.Count > 2048)
                 {
                     List<Serial> expired = new List<Serial>();
                     foreach (KeyValuePair<Serial, OrderStamp> pair in LastPetOrders)
@@ -236,6 +585,20 @@ namespace Server.Mobiles
                     {
                         LastPetOrders.Remove(expiredSerial);
                     }
+
+                    List<Serial> oldOwners = new List<Serial>();
+                    foreach (KeyValuePair<Serial, OrderWindow> pair in OwnerOrderWindows)
+                    {
+                        if (now - pair.Value.LastRequest > TimeSpan.FromMinutes(10))
+                        {
+                            oldOwners.Add(pair.Key);
+                        }
+                    }
+
+                    foreach (Serial expiredOwner in oldOwners)
+                    {
+                        OwnerOrderWindows.Remove(expiredOwner);
+                    }
                 }
 
                 return true;
@@ -244,16 +607,61 @@ namespace Server.Mobiles
 
         private sealed class OrderStamp
         {
-            public OrderStamp(byte order, uint target, DateTime time)
+            public OrderStamp(Serial owner, byte order, uint target, DateTime time)
             {
+                Owner = owner;
                 Order = order;
                 Target = target;
                 Time = time;
             }
 
+            public Serial Owner { get; }
             public byte Order { get; }
             public uint Target { get; }
             public DateTime Time { get; }
+        }
+
+        private sealed class OrderWindow
+        {
+            public OrderWindow(DateTime now, bool safetyOrder)
+            {
+                WindowStart = now;
+                LastRequest = now;
+                LastSafetyRequest = safetyOrder ? now : DateTime.MinValue;
+                Requests = safetyOrder ? 0 : 1;
+                SafetyRequests = safetyOrder ? 1 : 0;
+            }
+
+            public DateTime WindowStart { get; set; }
+            public DateTime LastRequest { get; set; }
+            public int Requests { get; set; }
+            public DateTime LastSafetyRequest { get; set; }
+            public int SafetyRequests { get; set; }
+        }
+
+        private sealed class AutoHuntAttackTarget : Target
+        {
+            private readonly Mobile _owner;
+            private readonly BaseCreature _pet;
+
+            public AutoHuntAttackTarget(Mobile owner, BaseCreature pet)
+                : base(QueryRange, false, TargetFlags.Harmful)
+            {
+                _owner = owner;
+                _pet = pet;
+            }
+
+            protected override void OnTarget(Mobile from, object targeted)
+            {
+                Mobile target = targeted as Mobile;
+                if (from != _owner || _pet == null || _pet.Deleted || _pet.AIObject == null || _pet.ControlMaster != from || !IsSafeAttackTarget(from, target, _pet))
+                {
+                    from.SendLocalizedMessage(501857); // You can't use that.
+                    return;
+                }
+
+                _pet.AIObject.EndPickTarget(from, target, OrderType.Attack);
+            }
         }
 
         private sealed class AutoHuntPetRosterPacket : Packet
@@ -339,6 +747,75 @@ namespace Server.Mobiles
                 m_Stream.Write(order);
                 m_Stream.Write(petSerial);
                 m_Stream.Write(targetSerial);
+                m_Stream.Write((byte)(accepted ? 1 : 0));
+            }
+        }
+
+        private sealed class AutoHuntBardStatusPacket : Packet
+        {
+            public AutoHuntBardStatusPacket(uint serial, byte flags)
+                : base(0xBF)
+            {
+                EnsureCapacity(11);
+                m_Stream.Write(BardStatusResponseSubcommand);
+                m_Stream.Write((byte)1);
+                m_Stream.Write(serial);
+                m_Stream.Write(flags);
+            }
+        }
+
+        private sealed class AutoHuntInstrumentSelectPacket : Packet
+        {
+            public AutoHuntInstrumentSelectPacket(uint serial, bool accepted)
+                : base(0xBF)
+            {
+                EnsureCapacity(11);
+                m_Stream.Write(InstrumentSelectResponseSubcommand);
+                m_Stream.Write((byte)1);
+                m_Stream.Write(serial);
+                m_Stream.Write((byte)(accepted ? 1 : 0));
+            }
+        }
+
+        private sealed class AutoHuntAggressorPacket : Packet
+        {
+            public AutoHuntAggressorPacket(IList<Mobile> attackers)
+                : base(0xBF)
+            {
+                EnsureCapacity(8 + attackers.Count * 4);
+                m_Stream.Write(AggressorResponseSubcommand);
+                m_Stream.Write((byte)1);
+                m_Stream.Write((ushort)attackers.Count);
+                foreach (Mobile attacker in attackers)
+                {
+                    m_Stream.Write(attacker.Serial);
+                }
+            }
+        }
+
+        private sealed class AutoHuntMasteryStatusPacket : Packet
+        {
+            public AutoHuntMasteryStatusPacket(uint spellID, byte flags)
+                : base(0xBF)
+            {
+                EnsureCapacity(12);
+                m_Stream.Write(MasteryStatusResponseSubcommand);
+                m_Stream.Write((byte)1);
+                m_Stream.Write(spellID);
+                m_Stream.Write(flags);
+            }
+        }
+
+        private sealed class AutoHuntSlayerInstrumentPacket : Packet
+        {
+            public AutoHuntSlayerInstrumentPacket(uint targetSerial, uint instrumentSerial, bool accepted)
+                : base(0xBF)
+            {
+                EnsureCapacity(15);
+                m_Stream.Write(SlayerInstrumentResponseSubcommand);
+                m_Stream.Write((byte)1);
+                m_Stream.Write(targetSerial);
+                m_Stream.Write(instrumentSerial);
                 m_Stream.Write((byte)(accepted ? 1 : 0));
             }
         }
