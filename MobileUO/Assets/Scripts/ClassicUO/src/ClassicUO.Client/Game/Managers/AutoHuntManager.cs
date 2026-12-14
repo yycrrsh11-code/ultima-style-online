@@ -372,13 +372,19 @@ namespace ClassicUO.Game.Managers
             }
             if (operation == 2)
             {
-                if (_serverSessionToken == 0 || token != _serverSessionToken) return;
+                if (_serverSessionToken == 0 || (token != _serverSessionToken && token != 0)) return;
                 if (!accepted)
                 {
                     Stop("서버 자동사냥 세션이 만료되었거나 사냥 반경을 벗어났습니다");
                     return;
                 }
                 _nextServerSessionHeartbeat = Now + 5000;
+                return;
+            }
+            if (operation == 4)
+            {
+                if (!accepted && token != 0 && token == _serverSessionToken)
+                    Stop("서버 자동사냥 행동 검증 실패로 중단했습니다");
                 return;
             }
             if (operation == 3 && token == 0)
@@ -895,14 +901,18 @@ namespace ClassicUO.Game.Managers
         public void PerformAutomaticAction(Action action)
         {
             bool previous = _performingAutomaticAction;
+            bool completed = false;
+            if (!previous) NetClient.Socket.BeginAutoAction(_serverSessionToken);
             _performingAutomaticAction = true;
             try
             {
                 action();
+                completed = true;
             }
             finally
             {
                 _performingAutomaticAction = previous;
+                if (!previous) NetClient.Socket.EndAutoAction(completed);
             }
         }
 
