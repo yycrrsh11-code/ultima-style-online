@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter, defaultdict
+from hashlib import sha256
 import json
 from functools import lru_cache
 from pathlib import Path
@@ -26,6 +27,11 @@ IDENTIFIER = re.compile(r"^(?:0x[0-9a-f]+|[A-Z][A-Z0-9_]{2,}|[A-Za-z][A-Za-z0-9]
 NPC_DIALOG_PLACEHOLDER = re.compile(r"^NPC\s+\d+\s+Dialog\s+Placeholder\s+\d+$", re.I)
 SPELL_DATA_ROOT = Path(__file__).resolve().parents[1] / "Assets/Scripts/ClassicUO/src/ClassicUO.Client/Game/Data"
 PROTECTED_PHRASES_PATH = Path(__file__).resolve().parents[1] / "Assets/Resources/Localization/ko-KR/protected-special-phrases.json"
+PROTECTED_SOURCE_IDS_PATH = Path(__file__).resolve().parents[1] / "Assets/Resources/Localization/ko-KR/protected-source-ids.json"
+VERIFIED_PRESERVATION_CATEGORIES = frozenset({
+    "credit_aliases", "gargish_runic_samples", "escaped_symbol",
+    "numbered_resource_labels", "diagnostic_predicates", "official_domain", "faction_abbreviations",
+})
 
 
 def _split_csharp_arguments(source: str) -> list[str]:
@@ -103,6 +109,32 @@ def load_protected_special_phrases() -> frozenset[int]:
         return frozenset()
     raw = json.loads(PROTECTED_PHRASES_PATH.read_text(encoding="utf-8"))
     return frozenset(int(number) for number in raw)
+
+
+def verified_protected_source_ids(english: dict[int, str], manifest: dict | None = None) -> dict[int, tuple[str, str]]:
+    """Preserve only individually reviewed IDs whose original bytes still match."""
+    if manifest is None:
+        if not PROTECTED_SOURCE_IDS_PATH.is_file():
+            return {}
+        manifest = json.loads(PROTECTED_SOURCE_IDS_PATH.read_text(encoding="utf-8"))
+    verified = {}
+    def matches(number: int, expected: str) -> bool:
+        value = english.get(number)
+        return value is not None and sha256(value.encode("utf-8")).hexdigest() == expected
+    for group in manifest.get("groups", []):
+        category = group["category"]
+        if category not in VERIFIED_PRESERVATION_CATEGORIES:
+            raise ValueError(f"unrecognized source preservation category: {category}")
+        anchor = group.get("anchor")
+        if anchor and not matches(int(anchor["id"]), anchor["sha256"]):
+            continue
+        for raw_id, digest in group["ids"].items():
+            number = int(raw_id)
+            if matches(number, digest):
+                if number in verified:
+                    raise ValueError(f"duplicate protected source ID: {number}")
+                verified[number] = (f"preserved_{category}", group["reason"])
+    return verified
 
 PRIORITY_RULES = (
     ("P0", re.compile(r"\b(item|weapon|armor|armour|shield|helm|boots|gloves|ring|amulet|property|attribute|hit chance|damage|monster|creature|npc|town|city|dungeon|combat|attack|defend|system message|you have been|you are)\b", re.I)),
@@ -221,11 +253,15 @@ def effective_existing(source: str, number: int, korean: dict[int, str], overlay
     return raw
 
 
-def build_inventory(english: dict[int, str], korean: dict[int, str], overlay: dict[int, str], glossary: dict[str, str]):
+def build_inventory(english: dict[int, str], korean: dict[int, str], overlay: dict[int, str], glossary: dict[str, str],
+                    source_preservations: dict[int, tuple[str, str]] | None = None):
     raw_records = []
+    preserved_sources = verified_protected_source_ids(english) if source_preservations is None else source_preservations
     for number, source in sorted(english.items()):
         existing = effective_existing(source, number, korean, overlay, glossary)
         category, exclusion = content_class(source)
+        if number in preserved_sources:
+            category, exclusion = preserved_sources[number]
         preserved_phrase = number in load_protected_special_phrases()
         if preserved_phrase:
             category = "preserved_special_phrase"
@@ -265,6 +301,7 @@ def build_inventory(english: dict[int, str], korean: dict[int, str], overlay: di
             "usage_status": ("verified_nontextual" if category in {"format_only", "numeric_symbol"}
                              else "verified_words_of_power" if category == "words_of_power"
                              else "verified_preserved_phrase" if category == "preserved_special_phrase"
+                             else "verified_source_preservation" if category.startswith("preserved_")
                              else "unknown_without_reference_index_or_runtime_trace"),
             "duplicate_of_id": None,
             "same_source_as_id": None,
@@ -351,6 +388,8 @@ def inventory_report(records: list[dict], english: dict[int, str], korean: dict[
         "translation_excluded_entries": excluded,
         "verified_preserved_words_of_power": sum(record["content_category"] == "words_of_power" for record in records),
         "verified_preserved_special_phrases": sum(record["content_category"] == "preserved_special_phrase" for record in records),
+        "verified_preserved_source_ids": sum(record["content_category"].startswith("preserved_")
+                                             and record["content_category"] != "preserved_special_phrase" for record in records),
         "spell_source_words_of_power": len(load_words_of_power()),
         "usage_unconfirmed_target_entries": sum(not record["translation_excluded"] for record in records),
         "exclusions_by_reason": dict(sorted(exclusion_reasons.items())),

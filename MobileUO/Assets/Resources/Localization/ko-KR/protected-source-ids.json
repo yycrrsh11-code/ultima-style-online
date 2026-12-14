@@ -1,0 +1,114 @@
+{
+  "groups": [
+    {
+      "category": "credit_aliases",
+      "reason": "UO Seer, Elder, and Troubadour credit aliases; retain the credited identities",
+      "ids": {
+        "1039000": "ba7e87e4476f6182538c2040d3bf8b5ee4995e5d12ee07ab3a62d6b650f41384",
+        "1039001": "1bc1428cf515575f20df0cab1eadcabf900edac47e0ee4f04e51d4c470c02b69",
+        "1039002": "87143228f7d168a515bedb69a3b7855fad5bb20914c6cdb0eb89dc47fd68dbae",
+        "1039003": "77ca5be1d71ff83c229af7d038302b2952fdbc663e2e0d6e998a4ca1bf3b48c9",
+        "1039004": "938576350fa7113d939b1a5bd4c92218d0150f0b3429eb7750584b4ffee5ba7c",
+        "1039005": "372969638053aa02512b9c0c62fee634f928dbc5ed624e60f50bffe3028f6746",
+        "1039006": "b55ccd37bc3d1983d4df3d87cc542f12dcad6cb19c3c6ee87862149fd993c871",
+        "1039007": "5bf7735a8309deea78947995cc71b822ea1f28045c41ef6294f5aec866045c1b",
+        "1039008": "aff9304d0120c5ce15e040eb39f21438f4f0f8ebf8471d6143bf5a14636d133f",
+        "1039009": "203f9324b04c2287721da56674bba904e02b63314ea03244eaae9b5721005f98",
+        "1039010": "1761864648d51dd3f30a915557174a5327dfbcee9398240403d58cd9bfa496d9",
+        "1039011": "ccc49232b9b0ad9976c5b87d35a939fe3d1e74ea80b76859e7748a2fc57d1062"
+      },
+      "anchor": {
+        "id": 1039012,
+        "sha256": "7db04b4e70aee0b5986547793d051dc4fc0b7c8222352f429197a1eb0b5c4753"
+      }
+    },
+    {
+      "category": "gargish_runic_samples",
+      "reason": "Gargish and Runic font specimens; retain the original letter forms",
+      "ids": {
+        "1112305": "0bdb84c975596a3f4aac93189620800ae1eeea108634c3228b4698a6eddfe15e",
+        "1112306": "30ea5058df0ee829dff38722e1add3c13fcf85c917a7bc71be3d57a22ff192bb",
+        "1112307": "2ca4e8ec77e3c3428bc8f31f188e85596536bf2c31ed5f79192954c3404147b8",
+        "1112308": "06be4bb41df022e12d839550833f530e2172d11222984aa7099076f4a4c0f145",
+        "1112318": "e59d88c84af4c03c8a22afa13bdfeee4566a6775ec5ebad3ee40dca3b7fc6b1f",
+        "1112319": "f311127cf787b634b7c9fb281f0160e7da0ac747623c6b1984db806bfaa86817",
+        "1112320": "e81cfa356bb6888cb475d455bd41d2b5a0eb31ee2c7cf75ee0c9eec37b5583ad",
+        "1112321": "8807adb4343c3aa2dacee095606e546aa26f35245633c23b91c3716ac3713c82"
+      }
+    },
+    {
+      "category": "escaped_symbol",
+      "reason": "Escaped less-than symbol paired with greater-than; retain the symbol",
+      "ids": {
+        "1061635": "c5355af7c0b9f92062b3f0f5b3faecbc315cf0d31a62c370493462a0e71f6d79"
+      },
+      "anchor": {
+        "id": 1061636,
+        "sha256": "62b67e1f685b7fef51102005dddd27774be3fee38c42965c53aab035d0b6b221"
+      }
+    },
+    {
+      "category": "numbered_resource_labels",
+      "reason": "Alphanumeric labels in an otherwise numbered resource series; retain ordering keys",
+      "ids": {
+        "1016001": "f960354918f8e24aedcef3fe373a4169c7dbd3776ca831ee365d91639a70ef8d",
+        "1016002": "10e08dc4a4896cfa7af9b8c29293863f85afa2b4fd62d0995a0ed48216fdc71b",
+        "1016012": "0e9deef32abfc454392d21725f9defeff1f79a1528f24373d20877bacd697959",
+        "1016013": "539406eaf2954061138c5ba822e52a42f54b2f6a085ac9df191bb304c28acbba"
+      },
+      "anchor": {
+        "id": 1016000,
+        "sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+      }
+    },
+    {
+      "category": "diagnostic_predicates",
+      "reason": "Faction diagnostic code predicates; retain the executable notation",
+      "ids": {
+        "1042212": "20e661bf1bcb02e2e411988d4d731dc0c51f034c379e3b0db21d9a4cbe630075",
+        "1042213": "54a850e45d6bffb0fa82ab7ea28666bb6f1cd54c8f9615caebd15bc5e6989382",
+        "1042215": "20e661bf1bcb02e2e411988d4d731dc0c51f034c379e3b0db21d9a4cbe630075",
+        "1042218": "54a850e45d6bffb0fa82ab7ea28666bb6f1cd54c8f9615caebd15bc5e6989382"
+      },
+      "anchor": {
+        "id": 1042208,
+        "sha256": "6c17358c0d96205acaa34c880d2d919bf3aac878b2ab3d4c8777b9e8525cd9fd"
+      }
+    },
+    {
+      "category": "official_domain",
+      "reason": "Official website domain; retain the address",
+      "ids": {
+        "1078985": "66c20d696851ec9c29aa809d8e2157557397cefb4e4868a43c2ce57f1898d2cf"
+      }
+    },
+    {
+      "category": "faction_abbreviations",
+      "reason": "Established UO faction initials; retain the faction tags",
+      "ids": {
+        "1114276": "d91659dd0b89fa7cf3300dbc3dc505795822d632da3c7cda39231a5ecd1fa12e",
+        "1114277": "fc331d1cee889b52b060ca982297b6227261df71ca3cb35eaae2d06776b93f42",
+        "1114278": "791b0ac348749055f0aa77a0ba17854a031767621a242f6adabc87ac7ddef118",
+        "1114279": "fabdf4b0dd1714974fe83c3b1f010ffaf367bf3abba007f17ddc4356bea29ceb"
+      },
+      "anchor": {
+        "id": 1114280,
+        "sha256": "952bfbcd141ad4b01b4bf5fa4483e363a499bad159ac29e40df1bac176ef1238"
+      }
+    },
+    {
+      "category": "faction_abbreviations",
+      "reason": "Established UO faction initials in Renown display; retain the faction tags",
+      "ids": {
+        "1114496": "91f8d1a56c8e24583c62ef80139c3e829da60d0fcbb63ca7610e7199bc90831d",
+        "1114497": "7f6f35aeaaacbae65f5f8ec34b9dd865a0018f9622c4450394b90ecb6e1bd287",
+        "1114498": "f8371da7cffed433f5989ebca53fbb6ff736f903ed14d3f1951bcadfa723cc02",
+        "1114499": "f30de812f5bfc452c3b28f2fce42cde58d41f071cc5d7dd7b415ede526440417"
+      },
+      "anchor": {
+        "id": 1114495,
+        "sha256": "9995e5f5adcdaf9e8261cba1e71d2fa29c5de02f25df319d49e652cb09736531"
+      }
+    }
+  ]
+}

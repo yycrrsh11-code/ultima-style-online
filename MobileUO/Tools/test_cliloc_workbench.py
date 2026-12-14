@@ -1,4 +1,5 @@
 import json
+from hashlib import sha256
 from pathlib import Path
 import struct
 import tempfile
@@ -14,6 +15,7 @@ from cliloc_workbench import (
     load_words_of_power,
     inventory_report,
     validate_translation,
+    verified_protected_source_ids,
 )
 from korean_localization_audit import duplicate_cliloc_ids
 from cliloc_catalog import parse_cliloc
@@ -110,6 +112,24 @@ class ClilocWorkbenchTests(unittest.TestCase):
         for source in ("NPC", "Dragon", "A", "inside file.txt", "CALLBACK_TRAP_STOP_ANIM", "<reserved>"):
             _category, exclusion = content_class(source)
             self.assertIsNone(exclusion)
+
+    def test_reviewed_source_ids_require_matching_text_and_context(self):
+        english = {1: "Alice, Bob", 2: "Seer credits", 3: "<BASEFONT FACE=UO_Runic_20pt>abc</BASEFONT>"}
+        digest = lambda value: sha256(value.encode("utf-8")).hexdigest()
+        manifest = {"groups": [
+            {"category": "credit_aliases", "reason": "reviewed credit aliases",
+             "anchor": {"id": 2, "sha256": digest(english[2])},
+             "ids": {"1": digest(english[1])}},
+            {"category": "gargish_runic_samples", "reason": "reviewed font specimen",
+             "ids": {"3": digest(english[3])}},
+        ]}
+        reviewed = verified_protected_source_ids(english, manifest)
+        rows = build_inventory(english, {}, {}, {}, reviewed)
+        self.assertTrue(rows[0]["translation_excluded"])
+        self.assertEqual(rows[0]["usage_status"], "verified_source_preservation")
+        self.assertTrue(rows[2]["translation_excluded"])
+        changed = {**english, 2: "Different context", 3: "Different specimen"}
+        self.assertEqual(verified_protected_source_ids(changed, manifest), {})
 
     def test_empty_cliloc_strings_never_reuse_duplicate_korean_translations(self):
         rows = build_inventory({1: "", 2: ""}, {1: "빈 원문 번역"}, {}, {})
