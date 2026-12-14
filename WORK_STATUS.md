@@ -245,3 +245,12 @@ Android에서 최초 로그인/캐릭터 선택/월드 진입, 캐릭터 변경 
 - 서버 패치는 GitHub 소스에만 반영하고 운영에 배포하거나 재시작하지 않는다.
 
 - 4-5 세션 보완 클라이언트 커밋: `b6a69bf22eaff535e6716df190cb467c3d27d2d7`; 서버 패치 커밋: `a20df78ac5cf8319227be7ff59abb77fdf93046c` (`servuo-production`). 두 커밋은 소스 브랜치에만 반영했다.
+
+
+## APK update integration (source checkpoint)
+
+- Integrated `apk-update-integration` commit `3ae164c403ce340b26e3c2e67b78ccc51eee8454` into `unity-client`, preserving the current server selection and startup flow.
+- Startup now enters the optional Android update gate before the existing resource download/login. The update flow checks package/version, downloads the declared APK, verifies size/SHA-256 and installed signing certificate, then invokes Android's user-confirmed installer.
+- Added the Android read-only content provider, manifest/Gradle bridge, release manifest generator, and update documentation. No keystore or password was added.
+- The release-code file currently says 76, inherited from the integration branch. No published APK or update manifest exists in GitHub releases; the installed APK's versionCode and signing certificate were not available here, so this value and update compatibility remain unverified.
+- No Unity Editor, Android SDK/build tools, signed keystore access, or Unity Cloud build connection is available in this environment. Therefore no APK was compiled, signed, installed, or published. Source integration is not an APK delivery.

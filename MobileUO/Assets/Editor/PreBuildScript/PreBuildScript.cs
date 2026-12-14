@@ -41,6 +41,14 @@ public class PreBuildScript : IPreprocessBuildWithReport
 
         string baseVersionNumber = File.ReadAllText("Assets/Scripts/VersionNumber.txt").Trim();
         string buildNumber = GetCommandLineArg("-GITHUB_BUILD_NUMBER", "1");
+        // The dedicated Android APK must never silently reset its versionCode to 1.
+        if (platform == BuildTarget.Android)
+        {
+            string releaseCode = File.ReadAllText("Assets/Scripts/AndroidReleaseVersionCode.txt").Trim();
+            if (!int.TryParse(releaseCode, out int code) || code < 1 || code > 2100000000)
+                throw new BuildFailedException("Invalid AndroidReleaseVersionCode.txt");
+            buildNumber = code.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
         string fullVersionNumber = $"{baseVersionNumber}+{buildNumber}";
 
         Debug.Log($"Version Number: {fullVersionNumber}");
