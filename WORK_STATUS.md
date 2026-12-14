@@ -254,3 +254,13 @@ Android에서 최초 로그인/캐릭터 선택/월드 진입, 캐릭터 변경 
 - Added the Android read-only content provider, manifest/Gradle bridge, release manifest generator, and update documentation. No keystore or password was added.
 - The release-code file currently says 76, inherited from the integration branch. No published APK or update manifest exists in GitHub releases; the installed APK's versionCode and signing certificate were not available here, so this value and update compatibility remain unverified.
 - No Unity Editor, Android SDK/build tools, signed keystore access, or Unity Cloud build connection is available in this environment. Therefore no APK was compiled, signed, installed, or published. Source integration is not an APK delivery.
+
+
+## Final integration verification
+
+- APK update source from `apk-update-integration` is included. The mobile travel menu's `OpenDungeonTravel` handler sends the existing `[DungeonTravel` server command.
+- Client Python regression suite: **135 tests passed** in an isolated verification snapshot. The snapshot used branch test/tool files and current V2 autohunt/client sources. These are static and Python unit checks, not Unity or Android execution.
+- The new APK manifest-tool test uses a synthetic APK and stubbed signer/package tools. It verified package ID, monotonic version code, tag, size, SHA-256, and rejection of stale version/wrong certificate.
+- Manifest generator Python compilation and CLI help passed. No real APK was available; no update manifest/release was produced.
+- `AndroidReleaseVersionCode.txt` is 76 from the integration branch. It has not been checked against the installed APK. Do not publish an updater release until the current installed versionCode and UltimaRelease certificate are confirmed.
+- Unity Editor, Android SDK/NDK, adb, aapt, apksigner, Gradle, and the registered Unity Cloud signing context are unavailable here. No Unity C# compilation, APK build, installation, or device test was performed.
