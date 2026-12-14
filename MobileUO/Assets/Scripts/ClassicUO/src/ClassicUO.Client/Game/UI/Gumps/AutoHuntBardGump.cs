@@ -22,7 +22,7 @@ namespace ClassicUO.Game.UI.Gumps
         private const int PetHealthUp = 13;
         private const int ThreatDown = 14;
         private const int ThreatUp = 15;
-        private const int Priority = 20;
+        private const int PriorityButtonId = 20;
 
         private readonly Label _summary;
 
@@ -55,7 +55,7 @@ namespace ClassicUO.Game.UI.Gumps
             AddButton("펫 진정 기준 +", 178, 327, 160, 28, PetHealthUp);
             AddButton("위협 수 −", 12, 360, 158, 28, ThreatDown);
             AddButton("위협 수 +", 178, 360, 160, 28, ThreatUp);
-            AddButton("행동 우선순위 편집", 12, 406, 326, 30, Priority);
+            AddButton("행동 우선순위 편집", 12, 406, 326, 30, PriorityButtonId);
             UpdateSummary();
             SetInScreen();
         }
@@ -80,7 +80,7 @@ namespace ClassicUO.Game.UI.Gumps
                 case PetHealthUp: settings.PeaceAtPetHealthPercent = Clamp(settings.PeaceAtPetHealthPercent + 10, 10, 90); break;
                 case ThreatDown: settings.PeaceAtIncomingMonsters = Clamp(settings.PeaceAtIncomingMonsters - 1, 1, 10); break;
                 case ThreatUp: settings.PeaceAtIncomingMonsters = Clamp(settings.PeaceAtIncomingMonsters + 1, 1, 10); break;
-                case Priority:
+                case PriorityButtonId:
                     AutoHuntPriorityGump priority = UIManager.GetGump<AutoHuntPriorityGump>();
                     if (priority == null) UIManager.Add(new AutoHuntPriorityGump(World));
                     else priority.BringOnTop();
