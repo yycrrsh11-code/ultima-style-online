@@ -25,6 +25,8 @@ namespace Server.Mobiles
         private const int AggressorRequestSubcommand = 0x7F09;
         private const int MasteryStatusRequestSubcommand = 0x7F0B;
         private const int SlayerInstrumentRequestSubcommand = 0x7F0D;
+        private const int SessionRequestSubcommand = 0x7F0F;
+        private const int SessionPetOrderRequestSubcommand = 0x7F11;
         private const short ResponseSubcommand = 0x7F02;
         private const short PetOrderResponseSubcommand = 0x7F04;
         private const short BardStatusResponseSubcommand = 0x7F06;
@@ -32,6 +34,7 @@ namespace Server.Mobiles
         private const short AggressorResponseSubcommand = 0x7F0A;
         private const short MasteryStatusResponseSubcommand = 0x7F0C;
         private const short SlayerInstrumentResponseSubcommand = 0x7F0E;
+        private const short SessionResponseSubcommand = 0x7F10;
         private const int MaximumPets = 32;
         private const int MaximumNameBytes = 64;
         private const int QueryRange = 18;
@@ -44,6 +47,8 @@ namespace Server.Mobiles
         private static readonly Dictionary<Serial, DateTime> LastAggressorRequests = new Dictionary<Serial, DateTime>();
         private static readonly Dictionary<Serial, DateTime> LastMasteryStatusRequests = new Dictionary<Serial, DateTime>();
         private static readonly Dictionary<Serial, DateTime> LastSlayerInstrumentRequests = new Dictionary<Serial, DateTime>();
+        private static readonly Dictionary<Serial, AutoHuntSession> Sessions = new Dictionary<Serial, AutoHuntSession>();
+        private static readonly Dictionary<Serial, DateTime> LastSessionRequests = new Dictionary<Serial, DateTime>();
 
         public static void Initialize()
         {
@@ -54,6 +59,8 @@ namespace Server.Mobiles
             PacketHandlers.RegisterExtended(AggressorRequestSubcommand, true, HandleAggressorRequest);
             PacketHandlers.RegisterExtended(MasteryStatusRequestSubcommand, true, HandleMasteryStatusRequest);
             PacketHandlers.RegisterExtended(SlayerInstrumentRequestSubcommand, true, HandleSlayerInstrumentRequest);
+            PacketHandlers.RegisterExtended(SessionRequestSubcommand, true, HandleSessionRequest);
+            PacketHandlers.RegisterExtended(SessionPetOrderRequestSubcommand, true, HandleSessionPetOrderRequest);
             EventSink.Disconnected += OnDisconnected;
         }
 
@@ -74,6 +81,8 @@ namespace Server.Mobiles
                 LastAggressorRequests.Remove(owner.Serial);
                 LastMasteryStatusRequests.Remove(owner.Serial);
                 LastSlayerInstrumentRequests.Remove(owner.Serial);
+                Sessions.Remove(owner.Serial);
+                LastSessionRequests.Remove(owner.Serial);
                 List<Serial> expired = new List<Serial>();
                 foreach (KeyValuePair<Serial, OrderStamp> pair in LastPetOrders)
                 {
@@ -176,6 +185,91 @@ namespace Server.Mobiles
             uint targetSerial = reader.ReadUInt32();
             bool accepted = TryApplyPetOrder(owner, order, petSerial, targetSerial);
             state.Send(new AutoHuntPetOrderResultPacket(order, petSerial, targetSerial, accepted));
+        }
+
+        private static void HandleSessionRequest(NetState state, PacketReader reader)
+        {
+            Mobile owner = state == null ? null : state.Mobile;
+            if (owner == null || reader == null || reader.Size - reader.Seek(0, System.IO.SeekOrigin.Current) < 7 || reader.ReadByte() != 1) return;
+            byte operation = reader.ReadByte();
+            byte radius = reader.ReadByte();
+            uint suppliedToken = reader.ReadUInt32();
+            bool accepted = false;
+            uint responseToken = 0;
+            DateTime now = DateTime.UtcNow;
+            if (operation != 3 && !TryPassTimedRequest(LastSessionRequests, owner.Serial, TimeSpan.FromMilliseconds(500)))
+            {
+                state.Send(new AutoHuntSessionResultPacket(operation, false, 0));
+                return;
+            }
+
+            lock (RateLimitLock)
+            {
+                if (operation == 1 && owner.Alive && owner.Map != null && owner.Map != Map.Internal && radius >= 5 && radius <= 18)
+                {
+                    uint token = BitConverter.ToUInt32(Guid.NewGuid().ToByteArray(), 0);
+                    if (token == 0) token = 1;
+                    Sessions[owner.Serial] = new AutoHuntSession(token, owner.Map, owner.Location, radius, now.AddSeconds(15));
+                    accepted = true;
+                    responseToken = token;
+                }
+                else if (operation == 2)
+                {
+                    if (Sessions.TryGetValue(owner.Serial, out AutoHuntSession sessionForHeartbeat)
+                        && sessionForHeartbeat.Token == suppliedToken && sessionForHeartbeat.ExpiresAt > now
+                        && owner.Alive && owner.Map == sessionForHeartbeat.Map && owner.InRange(sessionForHeartbeat.Center, sessionForHeartbeat.Radius))
+                    {
+                        sessionForHeartbeat.ExpiresAt = now.AddSeconds(15);
+                        accepted = true;
+                        responseToken = sessionForHeartbeat.Token;
+                    }
+                    else Sessions.Remove(owner.Serial);
+                }
+                else if (operation == 3)
+                {
+                    if (Sessions.TryGetValue(owner.Serial, out AutoHuntSession sessionForStop)
+                        && (suppliedToken == 0 || sessionForStop.Token == suppliedToken)) Sessions.Remove(owner.Serial);
+                    accepted = true;
+                }
+            }
+            state.Send(new AutoHuntSessionResultPacket(operation, accepted, responseToken));
+        }
+
+        private static void HandleSessionPetOrderRequest(NetState state, PacketReader reader)
+        {
+            Mobile owner = state == null ? null : state.Mobile;
+            if (owner == null || reader == null || reader.Size - reader.Seek(0, System.IO.SeekOrigin.Current) < 14 || reader.ReadByte() != 1) return;
+            uint token = reader.ReadUInt32();
+            byte order = reader.ReadByte();
+            uint petSerial = reader.ReadUInt32();
+            uint targetSerial = reader.ReadUInt32();
+            bool accepted = IsSessionValidForOrder(owner, token, petSerial, targetSerial)
+                && TryApplyPetOrder(owner, order, petSerial, targetSerial);
+            state.Send(new AutoHuntPetOrderResultPacket(order, petSerial, targetSerial, accepted));
+        }
+
+        private static bool IsSessionValidForOrder(Mobile owner, uint token, uint petSerial, uint targetSerial)
+        {
+            if (owner == null || !owner.Alive || owner.Map == null || owner.Map == Map.Internal || token == 0) return false;
+            lock (RateLimitLock)
+            {
+                if (!Sessions.TryGetValue(owner.Serial, out AutoHuntSession session)) return false;
+                if (session.ExpiresAt <= DateTime.UtcNow || session.Token != token || session.Map != owner.Map || !owner.InRange(session.Center, session.Radius))
+                {
+                    Sessions.Remove(owner.Serial);
+                    return false;
+                }
+                if (petSerial == 0 || petSerial > Int32.MaxValue) return false;
+                BaseCreature pet = World.FindMobile(unchecked((int)petSerial)) as BaseCreature;
+                if (pet == null || pet.Map != session.Map || !pet.InRange(session.Center, session.Radius)) return false;
+                if (targetSerial != 0)
+                {
+                    if (targetSerial > Int32.MaxValue) return false;
+                    Mobile target = World.FindMobile(unchecked((int)targetSerial));
+                    if (target == null || target.Map != session.Map || !target.InRange(session.Center, session.Radius)) return false;
+                }
+                return true;
+            }
         }
 
         private static void HandleBardStatusRequest(NetState state, PacketReader reader)
@@ -605,6 +699,23 @@ namespace Server.Mobiles
             }
         }
 
+        private sealed class AutoHuntSession
+        {
+            public AutoHuntSession(uint token, Map map, Point3D center, byte radius, DateTime expiresAt)
+            {
+                Token = token;
+                Map = map;
+                Center = center;
+                Radius = radius;
+                ExpiresAt = expiresAt;
+            }
+            public uint Token { get; }
+            public Map Map { get; }
+            public Point3D Center { get; }
+            public byte Radius { get; }
+            public DateTime ExpiresAt { get; set; }
+        }
+
         private sealed class OrderStamp
         {
             public OrderStamp(Serial owner, byte order, uint target, DateTime time)
@@ -748,6 +859,19 @@ namespace Server.Mobiles
                 m_Stream.Write(petSerial);
                 m_Stream.Write(targetSerial);
                 m_Stream.Write((byte)(accepted ? 1 : 0));
+            }
+        }
+
+        private sealed class AutoHuntSessionResultPacket : Packet
+        {
+            public AutoHuntSessionResultPacket(byte operation, bool accepted, uint token) : base(0xBF)
+            {
+                EnsureCapacity(12);
+                m_Stream.Write(SessionResponseSubcommand);
+                m_Stream.Write((byte)1);
+                m_Stream.Write(operation);
+                m_Stream.Write((byte)(accepted ? 1 : 0));
+                m_Stream.Write(token);
             }
         }
 

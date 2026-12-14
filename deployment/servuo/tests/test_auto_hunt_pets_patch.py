@@ -157,5 +157,30 @@ class AutoHuntPetPatchTests(unittest.TestCase):
         self.assertNotIn("Accounts/", self.source)
 
 
+    def test_server_session_is_versioned_timed_and_bound_to_owner_map_and_radius(self):
+        self.assertIn("SessionRequestSubcommand = 0x7F0F", self.source)
+        self.assertIn("SessionResponseSubcommand = 0x7F10", self.source)
+        self.assertIn("SessionPetOrderRequestSubcommand = 0x7F11", self.source)
+        self.assertIn("PacketHandlers.RegisterExtended(SessionRequestSubcommand, true, HandleSessionRequest)", self.source)
+        self.assertIn("Sessions[owner.Serial] = new AutoHuntSession", self.source)
+        self.assertIn("now.AddSeconds(15)", self.source)
+        self.assertIn("sessionForHeartbeat.Token == suppliedToken", self.source)
+        self.assertIn("owner.InRange(sessionForHeartbeat.Center, sessionForHeartbeat.Radius)", self.source)
+        self.assertIn("target.InRange(session.Center, session.Radius)", self.source)
+        self.assertIn("pet.InRange(session.Center, session.Radius)", self.source)
+
+    def test_session_pet_orders_require_live_server_session_before_existing_pet_validation(self):
+        handler = self.source.split("private static void HandleSessionPetOrderRequest", 1)[1].split("private static bool IsSessionValidForOrder", 1)[0]
+        self.assertIn("IsSessionValidForOrder(owner, token, petSerial, targetSerial)", handler)
+        self.assertIn("TryApplyPetOrder(owner, order, petSerial, targetSerial)", handler)
+        self.assertIn("TryPassPetOrderRateLimit", self.source)
+        self.assertIn("pet.CheckControlChance(owner)", self.source)
+
+    def test_session_stop_is_fail_safe_and_only_removes_the_callers_session(self):
+        self.assertIn("operation != 3 && !TryPassTimedRequest", self.source)
+        self.assertIn("operation == 3", self.source)
+        self.assertIn("(suppliedToken == 0 || sessionForStop.Token == suppliedToken)", self.source)
+        self.assertIn("new AutoHuntSessionResultPacket(operation, accepted, responseToken)", self.source)
+
 if __name__ == "__main__":
     unittest.main()
