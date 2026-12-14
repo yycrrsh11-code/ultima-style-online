@@ -174,6 +174,7 @@ public class DownloadState : IState
     {
         var dataPath = serverConfiguration.GetPathToSaveFiles();
         var missing = new List<string>();
+        var invalidInstalledFiles = new List<string>();
         var hasInvalidInstalledFile = false;
         foreach (var file in KoreanLocalizationFiles)
         {
@@ -196,6 +197,7 @@ public class DownloadState : IState
             {
                 Debug.LogWarning($"Installed localization file failed integrity checks; requesting a verified replacement: {file}");
                 hasInvalidInstalledFile = true;
+                invalidInstalledFiles.Add(file);
                 missing.Add(file);
             }
         }
@@ -230,6 +232,12 @@ public class DownloadState : IState
                 var filesToFetch = missing
                     .Where(file => available.Any(remote => string.Equals(Path.GetFileName(remote), file, StringComparison.OrdinalIgnoreCase)))
                     .ToList();
+
+                if (invalidInstalledFiles.Any(file => !filesToFetch.Contains(file)))
+                {
+                    StopAndShowError("손상된 한국어 파일을 서버에서 찾을 수 없습니다.");
+                    return;
+                }
 
                 if (filesToFetch.Count == 0)
                 {
