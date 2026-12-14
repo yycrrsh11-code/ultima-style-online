@@ -225,10 +225,10 @@ namespace ClassicUO.Game.UI.Gumps
             AutoHuntActionPriority rule = settings.ActionPriority[_index];
             switch (buttonID)
             {
-                case Mana: rule.MinimumMana = Next(rule.MinimumMana, 0, 20, 40, 60, 80); break;
-                case Health: rule.HealthAtOrBelow = Next(rule.HealthAtOrBelow, 0, 30, 50, 70, 90); break;
-                case Targets: rule.MinimumTargets = Next(rule.MinimumTargets, 1, 2, 3, 4, 5, 6); break;
-                case Cooldown: rule.CooldownMilliseconds = Next(rule.CooldownMilliseconds, 1500, 3000, 5000, 10000, 20000); break;
+                case Mana: rule.MinimumMana = NextValue(rule.MinimumMana, 0, 20, 40, 60, 80); break;
+                case Health: rule.HealthAtOrBelow = NextValue(rule.HealthAtOrBelow, 0, 30, 50, 70, 90); break;
+                case Targets: rule.MinimumTargets = NextValue(rule.MinimumTargets, 1, 2, 3, 4, 5, 6); break;
+                case Cooldown: rule.CooldownMilliseconds = NextValue(rule.CooldownMilliseconds, 1500, 3000, 5000, 10000, 20000); break;
                 case SkipEffect: rule.SkipIfEffectActive = !rule.SkipIfEffectActive; break;
                 case Retry: rule.RetryOnFailure = !rule.RetryOnFailure; break;
                 case Target: World.AutoHuntManager.CycleActionTarget(_index); break;
@@ -252,7 +252,7 @@ namespace ClassicUO.Game.UI.Gumps
                 + "초\n효과 중복 방지 " + OnOff(rule.SkipIfEffectActive) + " / 실패 재시도 " + OnOff(rule.RetryOnFailure);
         }
 
-        private static int Next(int current, params int[] values)
+        private static int NextValue(int current, params int[] values)
         {
             int index = Array.IndexOf(values, current);
             return values[(index + 1) % values.Length];
