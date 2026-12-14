@@ -107,7 +107,7 @@ class ClilocWorkbenchTests(unittest.TestCase):
         for source in ("", "<br>~1_NAME~", "123!", "♫", "In Mani"):
             _category, exclusion = content_class(source)
             self.assertIsNotNone(exclusion)
-        for source in ("NPC", "Dragon", "A", "inside file.txt", "CALLBACK_TRAP_STOP_ANIM"):
+        for source in ("NPC", "Dragon", "A", "inside file.txt", "CALLBACK_TRAP_STOP_ANIM", "<reserved>"):
             _category, exclusion = content_class(source)
             self.assertIsNone(exclusion)
 

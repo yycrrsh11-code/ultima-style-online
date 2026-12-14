@@ -68,6 +68,13 @@ class KoreanLocalizationAuditTests(unittest.TestCase):
                       "Blacksmithy", "Mining", "Lumberjacking", "Fishing"):
             self.assertEqual(names[skill], glossary[skill])
 
+    def test_character_status_labels_keep_health_mana_and_stamina_meanings(self):
+        overrides_path = ROOT / "Assets/Resources/Localization/ko-KR/cliloc-overrides.json"
+        overrides = json.loads(overrides_path.read_text(encoding="utf-8"))
+        self.assertEqual(overrides["3000138"], "생명력")
+        self.assertEqual(overrides["3000139"], "마나")
+        self.assertEqual(overrides["3000140"], "기력")
+
     def test_bundled_skills_and_spell_names_are_all_covered(self):
         coverage = game_name_coverage()
         self.assertEqual(coverage["source_entries"], 240)
