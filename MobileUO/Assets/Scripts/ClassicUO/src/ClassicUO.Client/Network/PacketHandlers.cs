@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 59251)
-Total output lines: 7151
-
 // SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.Assets;
@@ -1754,7 +1751,3596 @@ namespace ClassicUO.Network
             {
                 world.Weather.Reset();
 
-           …29251 tokens truncated….HouseManager.EntityIntoHouse(serial, world.Player))
+                Client.Game.Audio.PlayMusic(Client.Game.Audio.DeathMusicIndex, true);
+
+                if (ProfileManager.CurrentProfile.EnableDeathScreen)
+                {
+                    world.Player.DeathScreenTimer = Time.Ticks + Constants.DEATH_SCREEN_TIMER;
+                }
+
+                GameActions.RequestWarMode(world.Player, false);
+            }
+        }
+
+        private static void MobileAttributes(World world, ref StackDataReader p)
+        {
+            uint serial = p.ReadUInt32BE();
+
+            Entity entity =world.Get(serial);
+
+            if (entity == null)
+            {
+                return;
+            }
+
+            entity.HitsMax = p.ReadUInt16BE();
+            entity.Hits = p.ReadUInt16BE();
+
+            if (entity.HitsRequest == HitsRequestStatus.Pending)
+            {
+                entity.HitsRequest = HitsRequestStatus.Received;
+            }
+
+            if (SerialHelper.IsMobile(serial))
+            {
+                Mobile mobile = entity as Mobile;
+
+                if (mobile == null)
+                {
+                    return;
+                }
+
+                mobile.ManaMax = p.ReadUInt16BE();
+                mobile.Mana = p.ReadUInt16BE();
+                mobile.StaminaMax = p.ReadUInt16BE();
+                mobile.Stamina = p.ReadUInt16BE();
+
+                if (mobile == world.Player)
+                {
+                    world.UoAssist.SignalHits();
+                    world.UoAssist.SignalStamina();
+                    world.UoAssist.SignalMana();
+                }
+            }
+        }
+
+        private static void EquipItem(World world, ref StackDataReader p)
+        {
+            if (!world.InGame)
+            {
+                return;
+            }
+
+            uint serial = p.ReadUInt32BE();
+
+            Item item = world.GetOrCreateItem(serial);
+
+            if (item.Graphic != 0 && item.Layer != Layer.Backpack)
+            {
+                //ClearContainerAndRemoveItems(item);
+                world.RemoveItemFromContainer(item);
+            }
+
+            if (SerialHelper.IsValid(item.Container))
+            {
+                UIManager.GetGump<ContainerGump>(item.Container)?.RequestUpdateContents();
+
+                UIManager.GetGump<PaperDollGump>(item.Container)?.RequestUpdateContents();
+            }
+
+            item.Graphic = (ushort)(p.ReadUInt16BE() + p.ReadInt8());
+            item.Layer = (Layer)p.ReadUInt8();
+            item.Container = p.ReadUInt32BE();
+            item.FixHue(p.ReadUInt16BE());
+            item.Amount = 1;
+
+            Entity entity =world.Get(item.Container);
+
+            entity?.PushToBack(item);
+
+            if (item.Layer >= Layer.ShopBuyRestock && item.Layer <= Layer.ShopSell)
+            {
+                //item.Clear();
+            }
+            else if (SerialHelper.IsValid(item.Container) && item.Layer < Layer.Mount)
+            {
+                UIManager.GetGump<PaperDollGump>(item.Container)?.RequestUpdateContents();
+            }
+
+            if (
+                entity == world.Player
+                && (item.Layer == Layer.OneHanded || item.Layer == Layer.TwoHanded)
+            )
+            {
+                world.Player?.UpdateAbilities();
+            }
+
+            //if (ItemHold.Serial == item.Serial)
+            //{
+            //    Console.WriteLine("PACKET - ITEM EQUIP");
+            //    ItemHold.Enabled = false;
+            //    ItemHold.Dropped = true;
+            //}
+        }
+
+        private static void Swing(World world, ref StackDataReader p)
+        {
+            if (!world.InGame)
+            {
+                return;
+            }
+
+            p.Skip(1);
+
+            uint attackers = p.ReadUInt32BE();
+
+            if (attackers != world.Player)
+            {
+                return;
+            }
+
+            uint defenders = p.ReadUInt32BE();
+
+            const int TIME_TURN_TO_LASTTARGET = 2000;
+
+            if (
+                world.TargetManager.LastAttack == defenders
+                && world.Player.InWarMode
+                && world.Player.Walker.LastStepRequestTime + TIME_TURN_TO_LASTTARGET < Time.Ticks
+                && world.Player.Steps.Count == 0
+            )
+            {
+                Mobile enemy = world.Mobiles.Get(defenders);
+
+                if (enemy != null)
+                {
+                    Direction pdir = DirectionHelper.GetDirectionAB(
+                        world.Player.X,
+                        world.Player.Y,
+                        enemy.X,
+                        enemy.Y
+                    );
+
+                    int x = world.Player.X;
+                    int y = world.Player.Y;
+                    sbyte z = world.Player.Z;
+
+                    if (
+                        world.Player.Pathfinder.CanWalk(ref pdir, ref x, ref y, ref z)
+                        && world.Player.Direction != pdir
+                    )
+                    {
+                        world.Player.Walk(pdir, false);
+                    }
+                }
+            }
+        }
+
+        private static void Unknown_0x32(World world, ref StackDataReader p) { }
+
+        private static void UpdateSkills(World world, ref StackDataReader p)
+        {
+            if (!world.InGame)
+            {
+                return;
+            }
+
+            byte type = p.ReadUInt8();
+            bool haveCap = type != 0u && type <= 0x03 || type == 0xDF;
+            bool isSingleUpdate = type == 0xFF || type == 0xDF;
+
+            if (type == 0xFE)
+            {
+                int count = p.ReadUInt16BE();
+
+                Client.Game.UO.FileManager.Skills.Skills.Clear();
+                Client.Game.UO.FileManager.Skills.SortedSkills.Clear();
+
+                for (int i = 0; i < count; i++)
+                {
+                    bool haveButton = p.ReadBool();
+                    int nameLength = p.ReadUInt8();
+
+                    Client.Game.UO.FileManager.Skills.Skills.Add(
+                        new SkillEntry(i, p.ReadASCII(nameLength), haveButton)
+                    );
+                }
+
+                Client.Game.UO.FileManager.Skills.SortedSkills.AddRange(Client.Game.UO.FileManager.Skills.Skills);
+
+                Client.Game.UO.FileManager.Skills.SortedSkills.Sort(
+                    (a, b) => string.Compare(a.Name, b.Name, StringComparison.InvariantCulture)
+                );
+            }
+            else
+            {
+                StandardSkillsGump standard = null;
+                SkillGumpAdvanced advanced = null;
+
+                if (ProfileManager.CurrentProfile.StandardSkillsGump)
+                {
+                    standard = UIManager.GetGump<StandardSkillsGump>();
+                }
+                else
+                {
+                    advanced = UIManager.GetGump<SkillGumpAdvanced>();
+                }
+
+                if (!isSingleUpdate && (type == 1 || type == 3 || world.SkillsRequested))
+                {
+                    world.SkillsRequested = false;
+
+                    // TODO: make a base class for this gump
+                    if (ProfileManager.CurrentProfile.StandardSkillsGump)
+                    {
+                        if (standard == null)
+                        {
+                            UIManager.Add(standard = new StandardSkillsGump(world) { X = 100, Y = 100 });
+                        }
+                    }
+                    else
+                    {
+                        if (advanced == null)
+                        {
+                            UIManager.Add(advanced = new SkillGumpAdvanced(world) { X = 100, Y = 100 });
+                        }
+                    }
+                }
+
+                while (p.Position < p.Length)
+                {
+                    ushort id = p.ReadUInt16BE();
+
+                    if (p.Position >= p.Length)
+                    {
+                        break;
+                    }
+
+                    if (id == 0 && type == 0)
+                    {
+                        break;
+                    }
+
+                    if (type == 0 || type == 0x02)
+                    {
+                        id--;
+                    }
+
+                    ushort realVal = p.ReadUInt16BE();
+                    ushort baseVal = p.ReadUInt16BE();
+                    Lock locked = (Lock)p.ReadUInt8();
+                    ushort cap = 1000;
+
+                    if (haveCap)
+                    {
+                        cap = p.ReadUInt16BE();
+                    }
+
+                    if (id < world.Player.Skills.Length)
+                    {
+                        Skill skill = world.Player.Skills[id];
+
+                        if (skill != null)
+                        {
+                            if (isSingleUpdate)
+                            {
+                                float change = realVal / 10.0f - skill.Value;
+
+                                if (
+                                    change != 0.0f
+                                    && !float.IsNaN(change)
+                                    && ProfileManager.CurrentProfile != null
+                                    && ProfileManager.CurrentProfile.ShowSkillsChangedMessage
+                                    && Math.Abs(change * 10)
+                                        >= ProfileManager.CurrentProfile.ShowSkillsChangedDeltaValue
+                                )
+                                {
+                                    GameActions.Print(
+                                        world,
+                                        string.Format(
+                                            ResGeneral.YourSkillIn0Has1By2ItIsNow3,
+                                            skill.Name,
+                                            change < 0
+                                                ? ResGeneral.Decreased
+                                                : ResGeneral.Increased,
+                                            Math.Abs(change),
+                                            skill.Value + change
+                                        ),
+                                        0x58,
+                                        MessageType.System,
+                                        3,
+                                        false
+                                    );
+                                }
+                            }
+
+                            skill.BaseFixed = baseVal;
+                            skill.ValueFixed = realVal;
+                            skill.CapFixed = cap;
+                            skill.Lock = locked;
+
+                            standard?.Update(id);
+                            advanced?.ForceUpdate();
+                        }
+                    }
+
+                    if (isSingleUpdate)
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+
+        private static void Pathfinding(World world, ref StackDataReader p)
+        {
+            if (!world.InGame)
+            {
+                return;
+            }
+
+            ushort x = p.ReadUInt16BE();
+            ushort y = p.ReadUInt16BE();
+            ushort z = p.ReadUInt16BE();
+
+            world.Player.Pathfinder.WalkTo(x, y, z, 0);
+        }
+
+        private static void UpdateContainedItems(World world, ref StackDataReader p)
+        {
+            if (!world.InGame)
+            {
+                return;
+            }
+
+            ushort count = p.ReadUInt16BE();
+
+            for (int i = 0; i < count; i++)
+            {
+                uint serial = p.ReadUInt32BE();
+                ushort graphic = (ushort)(p.ReadUInt16BE() + p.ReadUInt8());
+                ushort amount = Math.Max(p.ReadUInt16BE(), (ushort)1);
+                ushort x = p.ReadUInt16BE();
+                ushort y = p.ReadUInt16BE();
+
+                if (Client.Game.UO.Version >= Utility.ClientVersion.CV_6017)
+                {
+                    p.Skip(1);
+                }
+
+                uint containerSerial = p.ReadUInt32BE();
+                ushort hue = p.ReadUInt16BE();
+
+                if (i == 0)
+                {
+                    Entity container =world.Get(containerSerial);
+
+                    if (container != null)
+                    {
+                        ClearContainerAndRemoveItems(world, container, container.Graphic == 0x2006);
+                    }
+                }
+
+                AddItemToContainer(world, serial, graphic, amount, x, y, hue, containerSerial);
+            }
+        }
+
+        private static void CloseVendorInterface(World world, ref StackDataReader p)
+        {
+            if (!world.InGame)
+            {
+                return;
+            }
+
+            uint serial = p.ReadUInt32BE();
+
+            UIManager.GetGump<ShopGump>(serial)?.Dispose();
+        }
+
+        private static void PersonalLightLevel(World world, ref StackDataReader p)
+        {
+            if (!world.InGame)
+            {
+                return;
+            }
+
+            if (world.Player == p.ReadUInt32BE())
+            {
+                byte level = p.ReadUInt8();
+
+                if (level > 0x1E)
+                {
+                    level = 0x1E;
+                }
+
+                world.Light.RealPersonal = level;
+
+                if (!ProfileManager.CurrentProfile.UseCustomLightLevel)
+                {
+                    world.Light.Personal = level;
+                }
+            }
+        }
+
+        private static void LightLevel(World world, ref StackDataReader p)
+        {
+            if (!world.InGame)
+            {
+                return;
+            }
+
+            byte level = p.ReadUInt8();
+
+            if (level > 0x1E)
+            {
+                level = 0x1E;
+            }
+
+            world.Light.RealOverall = level;
+
+            if (
+                !ProfileManager.CurrentProfile.UseCustomLightLevel
+                || ProfileManager.CurrentProfile.LightLevelType == 1
+            )
+            {
+                world.Light.Overall =
+                    ProfileManager.CurrentProfile.LightLevelType == 1
+                        ? Math.Min(level, ProfileManager.CurrentProfile.LightLevel)
+                        : level;
+            }
+        }
+
+        private static void PlaySoundEffect(World world, ref StackDataReader p)
+        {
+            if (world.Player == null)
+            {
+                return;
+            }
+
+            p.Skip(1);
+
+            ushort index = p.ReadUInt16BE();
+            ushort audio = p.ReadUInt16BE();
+            ushort x = p.ReadUInt16BE();
+            ushort y = p.ReadUInt16BE();
+            short z = (short)p.ReadUInt16BE();
+
+            Client.Game.Audio.PlaySoundWithDistance(world, index, x, y);
+        }
+
+        private static void PlayMusic(World world, ref StackDataReader p)
+        {
+            if (p.Length == 3) // Play Midi Music packet (0x6D, 0x10, index)
+            {
+                byte cmd = p.ReadUInt8();
+                byte index = p.ReadUInt8();
+
+                // Check for stop music packet (6D 1F FF)
+                if (cmd == 0x1F && index == 0xFF)
+                {
+                    Client.Game.Audio.StopMusic();
+                }
+                else
+                {
+                    Client.Game.Audio.PlayMusic(index);
+                }
+            }
+            else
+            {
+                ushort index = p.ReadUInt16BE();
+                Client.Game.Audio.PlayMusic(index);
+            }
+        }
+
+        private static void LoginComplete(World world, ref StackDataReader p)
+        {
+            if (world.Player != null && Client.Game.Scene is LoginScene)
+            {
+                var scene = new GameScene(world);
+                Client.Game.SetScene(scene);
+
+                //GameActions.OpenPaperdoll(world.Player);
+                GameActions.RequestMobileStatus(world,world.Player);
+                NetClient.Socket.Send_OpenChat("");
+
+                NetClient.Socket.Send_SkillsRequest(world.Player);
+                scene.DoubleClickDelayed(world.Player);
+
+                if (Client.Game.UO.Version >= Utility.ClientVersion.CV_306E)
+                {
+                    NetClient.Socket.Send_ClientType();
+                }
+
+                if (Client.Game.UO.Version >= Utility.ClientVersion.CV_305D)
+                {
+                    NetClient.Socket.Send_ClientViewRange(world.ClientViewRange);
+                }
+
+                List<Gump> gumps = ProfileManager.CurrentProfile.ReadGumps(
+                    world,
+                    ProfileManager.ProfilePath
+                );
+
+                if (gumps != null)
+                {
+                    foreach (Gump gump in gumps)
+                    {
+                        UIManager.Add(gump);
+                    }
+                }
+            }
+        }
+
+        private static void MapData(World world, ref StackDataReader p)
+        {
+            if (!world.InGame)
+            {
+                return;
+            }
+
+            uint serial = p.ReadUInt32BE();
+
+            MapGump gump = UIManager.GetGump<MapGump>(serial);
+
+            if (gump != null)
+            {
+                switch ((MapMessageType)p.ReadUInt8())
+                {
+                    case MapMessageType.Add:
+                        p.Skip(1);
+
+                        ushort x = p.ReadUInt16BE();
+                        ushort y = p.ReadUInt16BE();
+
+                        gump.AddPin(x, y);
+
+                        break;
+
+                    case MapMessageType.Insert:
+                        break;
+                    case MapMessageType.Move:
+                        break;
+                    case MapMessageType.Remove:
+                        break;
+
+                    case MapMessageType.Clear:
+                        gump.ClearContainer();
+
+                        break;
+
+                    case MapMessageType.Edit:
+                        break;
+
+                    case MapMessageType.EditResponse:
+                        gump.SetPlotState(p.ReadUInt8());
+
+                        break;
+                }
+            }
+        }
+
+        private static void SetTime(World world, ref StackDataReader p) { }
+
+        private static void SetWeather(World world, ref StackDataReader p)
+        {
+            GameScene scene = Client.Game.GetScene<GameScene>();
+
+            if (scene == null)
+            {
+                return;
+            }
+
+            WeatherType type = (WeatherType)p.ReadUInt8();
+
+            if (world.Weather.CurrentWeather != type)
+            {
+                byte count = p.ReadUInt8();
+                byte temp = p.ReadUInt8();
+
+                world.Weather.Generate(type, count, temp);
+            }
+        }
+
+        private static void BookData(World world, ref StackDataReader p)
+        {
+            if (!world.InGame)
+            {
+                return;
+            }
+
+            uint serial = p.ReadUInt32BE();
+            ushort pageCnt = p.ReadUInt16BE();
+
+            ModernBookGump gump = UIManager.GetGump<ModernBookGump>(serial);
+
+            if (gump == null || gump.IsDisposed)
+            {
+                return;
+            }
+
+            for (int i = 0; i < pageCnt; i++)
+            {
+                int pageNum = p.ReadUInt16BE() - 1;
+                gump.KnownPages.Add(pageNum);
+
+                if (pageNum < gump.BookPageCount && pageNum >= 0)
+                {
+                    ushort lineCnt = p.ReadUInt16BE();
+
+                    for (int line = 0; line < lineCnt; line++)
+                    {
+                        int index = pageNum * ModernBookGump.MAX_BOOK_LINES + line;
+
+                        if (index < gump.BookLines.Length)
+                        {
+                            gump.BookLines[index] = ModernBookGump.IsNewBook
+                                ? p.ReadUTF8(true)
+                                : p.ReadASCII();
+                        }
+                        else
+                        {
+                            Log.Error(
+                                "BOOKGUMP: The server is sending a page number GREATER than the allowed number of pages in BOOK!"
+                            );
+                        }
+                    }
+
+                    if (lineCnt < ModernBookGump.MAX_BOOK_LINES)
+                    {
+                        for (int line = lineCnt; line < ModernBookGump.MAX_BOOK_LINES; line++)
+                        {
+                            gump.BookLines[pageNum * ModernBookGump.MAX_BOOK_LINES + line] =
+                                string.Empty;
+                        }
+                    }
+                }
+                else
+                {
+                    Log.Error(
+                        "BOOKGUMP: The server is sending a page number GREATER than the allowed number of pages in BOOK!"
+                    );
+                }
+            }
+
+            gump.ServerSetBookText();
+        }
+
+        private static void CharacterAnimation(World world, ref StackDataReader p)
+        {
+            Mobile mobile = world.Mobiles.Get(p.ReadUInt32BE());
+
+            if (mobile == null)
+            {
+                return;
+            }
+
+            ushort action = p.ReadUInt16BE();
+            ushort frame_count = p.ReadUInt16BE();
+            ushort repeat_count = p.ReadUInt16BE();
+            bool forward = !p.ReadBool();
+            bool repeat = p.ReadBool();
+            byte delay = p.ReadUInt8();
+
+            mobile.SetAnimation(
+                Mobile.GetReplacedObjectAnimation(mobile.Graphic, action),
+                delay,
+                (byte)frame_count,
+                (byte)repeat_count,
+                repeat,
+                forward,
+                true
+            );
+        }
+
+        private static void GraphicEffect(World world, ref StackDataReader p)
+        {
+            if (world.Player == null)
+            {
+                return;
+            }
+
+            GraphicEffectType type = (GraphicEffectType)p.ReadUInt8();
+
+            if (type > GraphicEffectType.FixedFrom)
+            {
+                if (type == GraphicEffectType.ScreenFade && p[0] == 0x70)
+                {
+                    p.Skip(8);
+                    ushort val = p.ReadUInt16BE();
+
+                    if (val > 4)
+                    {
+                        val = 4;
+                    }
+
+                    Log.Warn("Effect not implemented");
+                }
+
+                return;
+            }
+
+            uint source = p.ReadUInt32BE();
+            uint target = p.ReadUInt32BE();
+            ushort graphic = p.ReadUInt16BE();
+            ushort srcX = p.ReadUInt16BE();
+            ushort srcY = p.ReadUInt16BE();
+            sbyte srcZ = p.ReadInt8();
+            ushort targetX = p.ReadUInt16BE();
+            ushort targetY = p.ReadUInt16BE();
+            sbyte targetZ = p.ReadInt8();
+            byte speed = p.ReadUInt8();
+            byte duration = p.ReadUInt8();
+            ushort unk = p.ReadUInt16BE();
+            bool fixedDirection = p.ReadBool();
+            bool doesExplode = p.ReadBool();
+            uint hue = 0;
+            GraphicEffectBlendMode blendmode = 0;
+
+            if (p[0] == 0x70) { }
+            else
+            {
+                hue = p.ReadUInt32BE();
+                blendmode = (GraphicEffectBlendMode)(p.ReadUInt32BE() % 7);
+
+                if (p[0] == 0xC7)
+                {
+                    var tileID = p.ReadUInt16BE();
+                    var explodeEffect = p.ReadUInt16BE();
+                    var explodeSound = p.ReadUInt16BE();
+                    var serial = p.ReadUInt32BE();
+                    var layer = p.ReadUInt8();
+                    p.Skip(2);
+                }
+            }
+
+            world.SpawnEffect(
+                type,
+                source,
+                target,
+                graphic,
+                (ushort)hue,
+                srcX,
+                srcY,
+                srcZ,
+                targetX,
+                targetY,
+                targetZ,
+                speed,
+                duration,
+                fixedDirection,
+                doesExplode,
+                false,
+                blendmode
+            );
+        }
+
+        private static void ClientViewRange(World world, ref StackDataReader p)
+        {
+            world.ClientViewRange = p.ReadUInt8();
+        }
+
+        private static void BulletinBoardData(World world, ref StackDataReader p)
+        {
+            if (!world.InGame)
+            {
+                return;
+            }
+
+            switch (p.ReadUInt8())
+            {
+                case 0: // open
+
+                    {
+                        uint serial = p.ReadUInt32BE();
+                        Item item = world.Items.Get(serial);
+
+                        if (item != null)
+                        {
+                            BulletinBoardGump bulletinBoard = UIManager.GetGump<BulletinBoardGump>(
+                                serial
+                            );
+                            bulletinBoard?.Dispose();
+
+                            int x = (Client.Game.Window.ClientBounds.Width >> 1) - 245;
+                            int y = (Client.Game.Window.ClientBounds.Height >> 1) - 205;
+
+                            bulletinBoard = new BulletinBoardGump(world, item, x, y, p.ReadUTF8(22, true)); //p.ReadASCII(22));
+                            UIManager.Add(bulletinBoard);
+
+                            item.Opened = true;
+                        }
+                    }
+
+                    break;
+
+                case 1: // summary msg
+
+                    {
+                        uint boardSerial = p.ReadUInt32BE();
+                        BulletinBoardGump bulletinBoard = UIManager.GetGump<BulletinBoardGump>(
+                            boardSerial
+                        );
+
+                        if (bulletinBoard != null)
+                        {
+                            uint serial = p.ReadUInt32BE();
+                            uint parendID = p.ReadUInt32BE();
+
+                            // poster
+                            int len = p.ReadUInt8();
+                            string text = (len <= 0 ? string.Empty : p.ReadUTF8(len, true)) + " - ";
+
+                            // subject
+                            len = p.ReadUInt8();
+                            text += (len <= 0 ? string.Empty : p.ReadUTF8(len, true)) + " - ";
+
+                            // datetime
+                            len = p.ReadUInt8();
+                            text += (len <= 0 ? string.Empty : p.ReadUTF8(len, true));
+
+                            bulletinBoard.AddBulletinObject(serial, text);
+                        }
+                    }
+
+                    break;
+
+                case 2: // message
+
+                    {
+                        uint boardSerial = p.ReadUInt32BE();
+                        BulletinBoardGump bulletinBoard = UIManager.GetGump<BulletinBoardGump>(
+                            boardSerial
+                        );
+
+                        if (bulletinBoard != null)
+                        {
+                            uint serial = p.ReadUInt32BE();
+
+                            int len = p.ReadUInt8();
+                            string poster = len > 0 ? p.ReadASCII(len) : string.Empty;
+
+                            len = p.ReadUInt8();
+                            string subject = len > 0 ? p.ReadUTF8(len, true) : string.Empty;
+
+                            len = p.ReadUInt8();
+                            string dataTime = len > 0 ? p.ReadASCII(len) : string.Empty;
+
+                            p.Skip(4);
+
+                            byte unk = p.ReadUInt8();
+
+                            if (unk > 0)
+                            {
+                                p.Skip(unk * 4);
+                            }
+
+                            byte lines = p.ReadUInt8();
+
+                            Span<char> span = stackalloc char[256];
+                            ValueStringBuilder sb = new ValueStringBuilder(span);
+
+                            for (int i = 0; i < lines; i++)
+                            {
+                                byte lineLen = p.ReadUInt8();
+
+                                if (lineLen > 0)
+                                {
+                                    string putta = p.ReadUTF8(lineLen, true);
+                                    sb.Append(putta);
+                                    sb.Append('\n');
+                                }
+                            }
+
+                            string msg = sb.ToString();
+                            byte variant = (byte)(1 + (poster == world.Player.Name ? 1 : 0));
+
+                            UIManager.Add(
+                                new BulletinBoardItem(
+                                    world,
+                                    boardSerial,
+                                    serial,
+                                    poster,
+                                    subject,
+                                    dataTime,
+                                    msg.TrimStart(),
+                                    variant
+                                )
+                                {
+                                    X = 40,
+                                    Y = 40
+                                }
+                            );
+
+                            sb.Dispose();
+                        }
+                    }
+
+                    break;
+            }
+        }
+
+        private static void Warmode(World world, ref StackDataReader p)
+        {
+            if (!world.InGame)
+            {
+                return;
+            }
+
+            world.Player.InWarMode = p.ReadBool();
+        }
+
+        private static void Ping(World world, ref StackDataReader p)
+        {
+            NetClient.Socket.Statistics.PingReceived(p.ReadUInt8());
+        }
+
+        private static void BuyList(World world, ref StackDataReader p)
+        {
+            if (!world.InGame)
+            {
+                return;
+            }
+
+            Item container = world.Items.Get(p.ReadUInt32BE());
+
+            if (container == null)
+            {
+                return;
+            }
+
+            Mobile vendor = world.Mobiles.Get(container.Container);
+
+            if (vendor == null)
+            {
+                return;
+            }
+
+            ShopGump gump = UIManager.GetGump<ShopGump>();
+
+            if (gump != null && (gump.LocalSerial != vendor || !gump.IsBuyGump))
+            {
+                gump.Dispose();
+                gump = null;
+            }
+
+            if (gump == null)
+            {
+                gump = new ShopGump(world, vendor, true, 150, 5);
+                UIManager.Add(gump);
+            }
+
+            if (container.Layer == Layer.ShopBuyRestock || container.Layer == Layer.ShopBuy)
+            {
+                byte count = p.ReadUInt8();
+
+                LinkedObject first = container.Items;
+
+                if (first == null)
+                {
+                    return;
+                }
+
+                bool reverse = false;
+
+                if (container.Graphic == 0x2AF8) //hardcoded logic in original client that we must match
+                {
+                    //sort the contents
+                    first = container.SortContents<Item>((x, y) => x.X - y.X);
+                }
+                else
+                {
+                    //skip to last item and read in reverse later
+                    reverse = true;
+
+                    while (first?.Next != null)
+                    {
+                        first = first.Next;
+                    }
+                }
+
+                for (int i = 0; i < count; i++)
+                {
+                    if (first == null)
+                    {
+                        break;
+                    }
+
+                    Item it = (Item)first;
+
+                    it.Price = p.ReadUInt32BE();
+                    byte nameLen = p.ReadUInt8();
+                    string name = p.ReadASCII(nameLen);
+
+                    if (world.OPL.TryGetNameAndData(it.Serial, out string s, out _))
+                    {
+                        it.Name = s;
+                    }
+                    else if (int.TryParse(name, out int cliloc))
+                    {
+                        it.Name = Client.Game.UO.FileManager.Clilocs.Translate(
+                            cliloc,
+                            $"\t{it.ItemData.Name}: \t{it.Amount}",
+                            true
+                        );
+                    }
+                    else if (string.IsNullOrEmpty(name))
+                    {
+                        it.Name = it.ItemData.Name;
+                    }
+                    else
+                    {
+                        it.Name = name;
+                    }
+
+                    if (reverse)
+                    {
+                        first = first.Previous;
+                    }
+                    else
+                    {
+                        first = first.Next;
+                    }
+                }
+            }
+        }
+
+        private static void UpdateCharacter(World world, ref StackDataReader p)
+        {
+            if (world.Player == null)
+            {
+                return;
+            }
+
+            uint serial = p.ReadUInt32BE();
+            Mobile mobile = world.Mobiles.Get(serial);
+
+            if (mobile == null)
+            {
+                return;
+            }
+
+            ushort graphic = p.ReadUInt16BE();
+            ushort x = p.ReadUInt16BE();
+            ushort y = p.ReadUInt16BE();
+            sbyte z = p.ReadInt8();
+            Direction direction = (Direction)p.ReadUInt8();
+            ushort hue = p.ReadUInt16BE();
+            Flags flags = (Flags)p.ReadUInt8();
+            NotorietyFlag notoriety = (NotorietyFlag)p.ReadUInt8();
+
+            mobile.NotorietyFlag = notoriety;
+
+            if (serial == world.Player)
+            {
+                mobile.Flags = flags;
+                mobile.Graphic = graphic;
+                mobile.CheckGraphicChange();
+                mobile.FixHue(hue);
+                // TODO: x,y,z, direction cause elastic effect, ignore 'em for the moment
+            }
+            else
+            {
+                UpdateGameObject(world, serial, graphic, 0, 0, x, y, z, direction, hue, flags, 0, 1, 1);
+            }
+        }
+
+        private static void UpdateObject(World world, ref StackDataReader p)
+        {
+            if (world.Player == null)
+            {
+                return;
+            }
+
+            uint serial = p.ReadUInt32BE();
+            ushort graphic = p.ReadUInt16BE();
+            ushort x = p.ReadUInt16BE();
+            ushort y = p.ReadUInt16BE();
+            sbyte z = p.ReadInt8();
+            Direction direction = (Direction)p.ReadUInt8();
+            ushort hue = p.ReadUInt16BE();
+            Flags flags = (Flags)p.ReadUInt8();
+            NotorietyFlag notoriety = (NotorietyFlag)p.ReadUInt8();
+            bool oldDead = false;
+            //bool alreadyExists =world.Get(serial) != null;
+
+            if (serial == world.Player)
+            {
+                oldDead = world.Player.IsDead;
+                world.Player.Graphic = graphic;
+                world.Player.CheckGraphicChange();
+                world.Player.FixHue(hue);
+                world.Player.Flags = flags;
+            }
+            else
+            {
+                UpdateGameObject(world, serial, graphic, 0, 0, x, y, z, direction, hue, flags, 0, 0, 1);
+            }
+
+            Entity obj =world.Get(serial);
+
+            if (obj == null)
+            {
+                return;
+            }
+
+            if (!obj.IsEmpty)
+            {
+                LinkedObject o = obj.Items;
+
+                while (o != null)
+                {
+                    LinkedObject next = o.Next;
+                    Item it = (Item)o;
+
+                    if (!it.Opened && it.Layer != Layer.Backpack)
+                    {
+                        world.RemoveItem(it.Serial, true);
+                    }
+
+                    o = next;
+                }
+            }
+
+            if (SerialHelper.IsMobile(serial) && obj is Mobile mob)
+            {
+                mob.NotorietyFlag = notoriety;
+
+                UIManager.GetGump<PaperDollGump>(serial)?.RequestUpdateContents();
+            }
+
+            if (p[0] != 0x78)
+            {
+                p.Skip(6);
+            }
+
+            uint itemSerial = p.ReadUInt32BE();
+
+            while (itemSerial != 0 && p.Position < p.Length)
+            {
+                //if (!SerialHelper.IsItem(itemSerial))
+                //    break;
+
+                ushort itemGraphic = p.ReadUInt16BE();
+                byte layer = p.ReadUInt8();
+                ushort item_hue = 0;
+
+                if (Client.Game.UO.Version >= Utility.ClientVersion.CV_70331)
+                {
+                    item_hue = p.ReadUInt16BE();
+                }
+                else if ((itemGraphic & 0x8000) != 0)
+                {
+                    itemGraphic &= 0x7FFF;
+                    item_hue = p.ReadUInt16BE();
+                }
+
+                Item item = world.GetOrCreateItem(itemSerial);
+                item.Graphic = itemGraphic;
+                item.FixHue(item_hue);
+                item.Amount = 1;
+                world.RemoveItemFromContainer(item);
+                item.Container = serial;
+                item.Layer = (Layer)layer;
+
+                item.CheckGraphicChange();
+
+                obj.PushToBack(item);
+
+                itemSerial = p.ReadUInt32BE();
+            }
+
+            if (serial == world.Player)
+            {
+                if (oldDead != world.Player.IsDead)
+                {
+                    if (world.Player.IsDead)
+                    {
+                        // NOTE: This packet causes some weird issue on sphere servers.
+                        //       When the character dies, this packet trigger a "reset" and
+                        //       somehow it messes up the packet reading server side
+                        //NetClient.Socket.Send_DeathScreen();
+                        world.ChangeSeason(Game.Managers.Season.Desolation, 42);
+                    }
+                    else
+                    {
+                        world.ChangeSeason(world.OldSeason, world.OldMusicIndex);
+                    }
+                }
+
+                UIManager.GetGump<PaperDollGump>(serial)?.RequestUpdateContents();
+
+                world.Player.UpdateAbilities();
+            }
+        }
+
+        private static void OpenMenu(World world, ref StackDataReader p)
+        {
+            if (!world.InGame)
+            {
+                return;
+            }
+
+            uint serial = p.ReadUInt32BE();
+            ushort id = p.ReadUInt16BE();
+            string name = p.ReadASCII(p.ReadUInt8());
+            int count = p.ReadUInt8();
+
+            ushort menuid = p.ReadUInt16BE();
+            p.Seek(p.Position - 2);
+
+            if (menuid != 0)
+            {
+                MenuGump gump = new MenuGump(world, serial, id, name) { X = 100, Y = 100 };
+
+                int posX = 0;
+
+                for (int i = 0; i < count; i++)
+                {
+                    ushort graphic = p.ReadUInt16BE();
+                    ushort hue = p.ReadUInt16BE();
+                    name = p.ReadASCII(p.ReadUInt8());
+
+                    ref readonly var artInfo = ref Client.Game.UO.Arts.GetArt(graphic);
+
+                    if (artInfo.UV.Width != 0 && artInfo.UV.Height != 0)
+                    {
+                        int posY = artInfo.UV.Height;
+
+                        if (posY >= 47)
+                        {
+                            posY = 0;
+                        }
+                        else
+                        {
+                            posY = (47 - posY) >> 1;
+                        }
+
+                        gump.AddItem(graphic, hue, name, posX, posY, i + 1);
+
+                        posX += artInfo.UV.Width;
+                    }
+                }
+
+                UIManager.Add(gump);
+            }
+            else
+            {
+                GrayMenuGump gump = new GrayMenuGump(world, serial, id, name)
+                {
+                    X = (Client.Game.Window.ClientBounds.Width >> 1) - 200,
+                    Y = (Client.Game.Window.ClientBounds.Height >> 1) - ((121 + count * 21) >> 1)
+                };
+
+                int offsetY = 35 + gump.Height;
+                int gumpHeight = 70 + offsetY;
+
+                for (int i = 0; i < count; i++)
+                {
+                    p.Skip(4);
+                    name = p.ReadASCII(p.ReadUInt8());
+
+                    int addHeight = gump.AddItem(name, offsetY);
+
+                    if (addHeight < 21)
+                    {
+                        addHeight = 21;
+                    }
+
+                    offsetY += addHeight - 1;
+                    gumpHeight += addHeight;
+                }
+
+                offsetY += 5;
+
+                gump.Add(
+                    new Button(0, 0x1450, 0x1451, 0x1450)
+                    {
+                        ButtonAction = ButtonAction.Activate,
+                        X = 70,
+                        Y = offsetY
+                    }
+                );
+
+                gump.Add(
+                    new Button(1, 0x13B2, 0x13B3, 0x13B2)
+                    {
+                        ButtonAction = ButtonAction.Activate,
+                        X = 200,
+                        Y = offsetY
+                    }
+                );
+
+                gump.SetHeight(gumpHeight);
+                gump.WantUpdateSize = false;
+                UIManager.Add(gump);
+            }
+        }
+
+        private static void OpenPaperdoll(World world, ref StackDataReader p)
+        {
+            Mobile mobile = world.Mobiles.Get(p.ReadUInt32BE());
+
+            if (mobile == null)
+            {
+                return;
+            }
+
+            string text = p.ReadASCII(60);
+            byte flags = p.ReadUInt8();
+
+            mobile.Title = text;
+
+            PaperDollGump paperdoll = UIManager.GetGump<PaperDollGump>(mobile);
+
+            if (paperdoll == null)
+            {
+                if (!UIManager.GetGumpCachePosition(mobile, out Point location))
+                {
+                    location = new Point(100, 100);
+                }
+
+                UIManager.Add(
+                    new PaperDollGump(world, mobile, (flags & 0x02) != 0) { Location = location }
+                );
+            }
+            else
+            {
+                bool old = paperdoll.CanLift;
+                bool newLift = (flags & 0x02) != 0;
+
+                paperdoll.CanLift = newLift;
+                paperdoll.UpdateTitle(text);
+
+                if (old != newLift)
+                {
+                    paperdoll.RequestUpdateContents();
+                }
+
+                paperdoll.SetInScreen();
+                paperdoll.BringOnTop();
+            }
+        }
+
+        private static void CorpseEquipment(World world, ref StackDataReader p)
+        {
+            if (!world.InGame)
+            {
+                return;
+            }
+
+            uint serial = p.ReadUInt32BE();
+            Entity corpse =world.Get(serial);
+
+            if (corpse == null)
+            {
+                return;
+            }
+
+            // if it's not a corpse we should skip this [?]
+            if (corpse.Graphic != 0x2006)
+            {
+                return;
+            }
+
+            Layer layer = (Layer)p.ReadUInt8();
+
+            while (layer != Layer.Invalid && p.Position < p.Length)
+            {
+                uint item_serial = p.ReadUInt32BE();
+
+                if (layer - 1 != Layer.Backpack)
+                {
+                    Item item = world.GetOrCreateItem(item_serial);
+
+                    world.RemoveItemFromContainer(item);
+                    item.Container = serial;
+                    item.Layer = layer - 1;
+                    corpse.PushToBack(item);
+                }
+
+                layer = (Layer)p.ReadUInt8();
+            }
+        }
+
+        private static void DisplayMap(World world, ref StackDataReader p)
+        {
+            uint serial = p.ReadUInt32BE();
+            // A map can be reopened while an older instance for the same item is
+            // still visible (for example after reconnect or a repeated server open).
+            UIManager.GetGump<MapGump>(serial)?.Dispose();
+
+            ushort gumpid = p.ReadUInt16BE();
+            ushort startX = p.ReadUInt16BE();
+            ushort startY = p.ReadUInt16BE();
+            ushort endX = p.ReadUInt16BE();
+            ushort endY = p.ReadUInt16BE();
+            ushort width = p.ReadUInt16BE();
+            ushort height = p.ReadUInt16BE();
+
+            MapGump gump = new MapGump(world, serial, gumpid, width, height);
+            SpriteInfo multiMapInfo;
+
+            if (p[0] == 0xF5 || Client.Game.UO.Version >= Utility.ClientVersion.CV_308Z)
+            {
+                ushort facet = 0;
+
+                if (p[0] == 0xF5)
+                {
+                    facet = p.ReadUInt16BE();
+                }
+
+                multiMapInfo = Client.Game.UO.MultiMaps.GetMap(facet, width, height, startX, startY, endX, endY);            }
+            else
+            {
+                multiMapInfo = Client.Game.UO.MultiMaps.GetMap(null, width, height, startX, startY, endX, endY);
+            }
+
+            if (multiMapInfo.Texture != null)
+                gump.SetMapTexture(multiMapInfo.Texture);
+
+            UIManager.Add(gump);
+
+            Item it = world.Items.Get(serial);
+
+            if (it != null)
+            {
+                it.Opened = true;
+            }
+        }
+
+        private static void OpenBook(World world, ref StackDataReader p)
+        {
+            uint serial = p.ReadUInt32BE();
+            bool oldpacket = p[0] == 0x93;
+            bool editable = p.ReadBool();
+
+            if (!oldpacket)
+            {
+                editable = p.ReadBool();
+            }
+            else
+            {
+                p.Skip(1);
+            }
+
+            ModernBookGump bgump = UIManager.GetGump<ModernBookGump>(serial);
+
+            if (bgump == null || bgump.IsDisposed)
+            {
+                ushort page_count = p.ReadUInt16BE();
+                string title = oldpacket
+                    ? p.ReadUTF8(60, true)
+                    : p.ReadUTF8(p.ReadUInt16BE(), true);
+                string author = oldpacket
+                    ? p.ReadUTF8(30, true)
+                    : p.ReadUTF8(p.ReadUInt16BE(), true);
+
+                UIManager.Add(
+                    new ModernBookGump(world, serial, page_count, title, author, editable, oldpacket)
+                    {
+                        X = 100,
+                        Y = 100
+                    }
+                );
+
+                NetClient.Socket.Send_BookPageDataRequest(serial, 1);
+            }
+            else
+            {
+                p.Skip(2);
+                bgump.IsEditable = editable;
+                bgump.SetTile(
+                    oldpacket ? p.ReadUTF8(60, true) : p.ReadUTF8(p.ReadUInt16BE(), true),
+                    editable
+                );
+                bgump.SetAuthor(
+                    oldpacket ? p.ReadUTF8(30, true) : p.ReadUTF8(p.ReadUInt16BE(), true),
+                    editable
+                );
+                bgump.UseNewHeader = !oldpacket;
+                bgump.SetInScreen();
+                bgump.BringOnTop();
+            }
+        }
+
+        private static void DyeData(World world, ref StackDataReader p)
+        {
+            uint serial = p.ReadUInt32BE();
+            p.Skip(2);
+            ushort graphic = p.ReadUInt16BE();
+
+            ref readonly var gumpInfo = ref Client.Game.UO.Gumps.GetGump(0x0906);
+
+            int x = (Client.Game.Window.ClientBounds.Width >> 1) - (gumpInfo.UV.Width >> 1);
+            int y = (Client.Game.Window.ClientBounds.Height >> 1) - (gumpInfo.UV.Height >> 1);
+
+            ColorPickerGump gump = UIManager.GetGump<ColorPickerGump>(serial);
+
+            if (gump == null || gump.IsDisposed || gump.Graphic != graphic)
+            {
+                gump?.Dispose();
+
+                gump = new ColorPickerGump(world, serial, graphic, x, y, null);
+
+                UIManager.Add(gump);
+            }
+        }
+
+        private static void MovePlayer(World world, ref StackDataReader p)
+        {
+            if (!world.InGame)
+            {
+                return;
+            }
+
+            Direction direction = (Direction)p.ReadUInt8();
+            world.Player.Walk(direction & Direction.Mask, (direction & Direction.Running) != 0);
+        }
+
+        private static void UpdateName(World world, ref StackDataReader p)
+        {
+            if (!world.InGame)
+            {
+                return;
+            }
+
+            uint serial = p.ReadUInt32BE();
+            string name = p.ReadASCII();
+
+            WMapEntity wme = world.WMapManager.GetEntity(serial);
+
+            if (wme != null && !string.IsNullOrEmpty(name))
+            {
+                wme.Name = name;
+            }
+
+            Entity entity = world.Get(serial);
+
+            if (entity != null)
+            {
+                entity.Name = name;
+
+                if (
+                    serial == world.Player.Serial
+                    && !string.IsNullOrEmpty(name)
+                    && name != world.Player.Name
+                )
+                {
+                    Client.Game.SetWindowTitle(name);
+                }
+
+                UIManager.GetGump<NameOverheadGump>(serial)?.SetName();
+            }
+        }
+
+        private static void MultiPlacement(World world, ref StackDataReader p)
+        {
+            if (world.Player == null)
+            {
+                return;
+            }
+
+            bool allowGround = p.ReadBool();
+            uint targID = p.ReadUInt32BE();
+            byte flags = p.ReadUInt8();
+            p.Seek(18);
+            ushort multiID = p.ReadUInt16BE();
+            ushort xOff = p.ReadUInt16BE();
+            ushort yOff = p.ReadUInt16BE();
+            ushort zOff = p.ReadUInt16BE();
+            ushort hue = p.ReadUInt16BE();
+
+            world.TargetManager.SetTargetingMulti(targID, multiID, xOff, yOff, zOff, hue);
+        }
+
+        private static void ASCIIPrompt(World world, ref StackDataReader p)
+        {
+            if (!world.InGame)
+            {
+                return;
+            }
+
+            world.MessageManager.PromptData = new PromptData
+            {
+                Prompt = ConsolePrompt.ASCII,
+                Data = p.ReadUInt64BE()
+            };
+        }
+
+        private static void SellList(World world, ref StackDataReader p)
+        {
+            if (!world.InGame)
+            {
+                return;
+            }
+
+            Mobile vendor = world.Mobiles.Get(p.ReadUInt32BE());
+
+            if (vendor == null)
+            {
+                return;
+            }
+
+            ushort countItems = p.ReadUInt16BE();
+
+            if (countItems <= 0)
+            {
+                return;
+            }
+
+            ShopGump gump = UIManager.GetGump<ShopGump>(vendor);
+            gump?.Dispose();
+            gump = new ShopGump(world, vendor, false, 100, 0);
+
+            for (int i = 0; i < countItems; i++)
+            {
+                uint serial = p.ReadUInt32BE();
+                ushort graphic = p.ReadUInt16BE();
+                ushort hue = p.ReadUInt16BE();
+                ushort amount = p.ReadUInt16BE();
+                ushort price = p.ReadUInt16BE();
+                string name = p.ReadASCII(p.ReadUInt16BE());
+                bool fromcliloc = false;
+
+                if (int.TryParse(name, out int clilocnum))
+                {
+                    name = Client.Game.UO.FileManager.Clilocs.GetString(clilocnum);
+                    fromcliloc = true;
+                }
+                else if (string.IsNullOrEmpty(name))
+                {
+                    bool success = world.OPL.TryGetNameAndData(serial, out name, out _);
+
+                    if (!success)
+                    {
+                        name = Client.Game.UO.FileManager.TileData.StaticData[graphic].Name;
+                    }
+                }
+
+                //if (string.IsNullOrEmpty(item.Name))
+                //    item.Name = name;
+
+                gump.AddItem(serial, graphic, hue, amount, price, name, fromcliloc);
+            }
+
+            UIManager.Add(gump);
+        }
+
+        private static void UpdateHitpoints(World world, ref StackDataReader p)
+        {
+            Entity entity =world.Get(p.ReadUInt32BE());
+
+            if (entity == null)
+            {
+                return;
+            }
+
+            entity.HitsMax = p.ReadUInt16BE();
+            entity.Hits = p.ReadUInt16BE();
+
+            if (entity.HitsRequest == HitsRequestStatus.Pending)
+            {
+                entity.HitsRequest = HitsRequestStatus.Received;
+            }
+
+            if (entity == world.Player)
+            {
+                world.UoAssist.SignalHits();
+            }
+        }
+
+        private static void UpdateMana(World world, ref StackDataReader p)
+        {
+            Mobile mobile = world.Mobiles.Get(p.ReadUInt32BE());
+
+            if (mobile == null)
+            {
+                return;
+            }
+
+            mobile.ManaMax = p.ReadUInt16BE();
+            mobile.Mana = p.ReadUInt16BE();
+
+            if (mobile == world.Player)
+            {
+                world.UoAssist.SignalMana();
+            }
+        }
+
+        private static void UpdateStamina(World world, ref StackDataReader p)
+        {
+            Mobile mobile = world.Mobiles.Get(p.ReadUInt32BE());
+
+            if (mobile == null)
+            {
+                return;
+            }
+
+            mobile.StaminaMax = p.ReadUInt16BE();
+            mobile.Stamina = p.ReadUInt16BE();
+
+            if (mobile == world.Player)
+            {
+                world.UoAssist.SignalStamina();
+            }
+        }
+
+        private static void OpenUrl(World world, ref StackDataReader p)
+        {
+            string url = p.ReadASCII();
+
+            if (!string.IsNullOrEmpty(url))
+            {
+                PlatformHelper.LaunchBrowser(url);
+            }
+        }
+
+        private static void TipWindow(World world, ref StackDataReader p)
+        {
+            byte flag = p.ReadUInt8();
+
+            if (flag == 1)
+            {
+                return;
+            }
+
+            uint tip = p.ReadUInt32BE();
+            string str = p.ReadASCII(p.ReadUInt16BE())?.Replace('\r', '\n');
+
+            int x = 20;
+            int y = 20;
+
+            if (flag == 0)
+            {
+                x = 200;
+                y = 100;
+            }
+
+            UIManager.Add(new TipNoticeGump(world, tip, flag, str) { X = x, Y = y });
+        }
+
+        private static void AttackCharacter(World world, ref StackDataReader p)
+        {
+            uint serial = p.ReadUInt32BE();
+
+            //if (TargetManager.LastAttack != serial && World.InGame)
+            //{
+
+
+
+            //}
+
+            GameActions.SendCloseStatus(world, world.TargetManager.LastAttack);
+            world.TargetManager.LastAttack = serial;
+            GameActions.RequestMobileStatus(world, serial);
+        }
+
+        private static void TextEntryDialog(World world, ref StackDataReader p)
+        {
+            if (!world.InGame)
+            {
+                return;
+            }
+
+            uint serial = p.ReadUInt32BE();
+            byte parentID = p.ReadUInt8();
+            byte buttonID = p.ReadUInt8();
+
+            ushort textLen = p.ReadUInt16BE();
+            string text = p.ReadASCII(textLen);
+
+            bool haveCancel = p.ReadBool();
+            byte variant = p.ReadUInt8();
+            uint maxLength = p.ReadUInt32BE();
+
+            ushort descLen = p.ReadUInt16BE();
+            string desc = p.ReadASCII(descLen);
+
+            TextEntryDialogGump gump = new TextEntryDialogGump(
+                world,
+                serial,
+                143,
+                172,
+                variant,
+                (int)maxLength,
+                text,
+                desc,
+                buttonID,
+                parentID
+            )
+            {
+                CanCloseWithRightClick = haveCancel
+            };
+
+            UIManager.Add(gump);
+        }
+
+        private static void UnicodeTalk(World world, ref StackDataReader p)
+        {
+            if (!world.InGame)
+            {
+                LoginScene scene = Client.Game.GetScene<LoginScene>();
+
+                if (scene != null)
+                {
+                    //Serial serial = p.ReadUInt32BE();
+                    //ushort graphic = p.ReadUInt16BE();
+                    //MessageType type = (MessageType)p.ReadUInt8();
+                    //Hue hue = p.ReadUInt16BE();
+                    //MessageFont font = (MessageFont)p.ReadUInt16BE();
+                    //string lang = p.ReadASCII(4);
+                    //string name = p.ReadASCII(30);
+                    Log.Warn("UnicodeTalk received during LoginScene");
+
+                    if (p.Length > 48)
+                    {
+                        p.Seek(48);
+                        Log.PushIndent();
+                        Log.Warn("Handled UnicodeTalk in LoginScene");
+                        Log.PopIndent();
+                    }
+                }
+
+                return;
+            }
+
+            uint serial = p.ReadUInt32BE();
+            Entity entity =world.Get(serial);
+            ushort graphic = p.ReadUInt16BE();
+            MessageType type = (MessageType)p.ReadUInt8();
+            ushort hue = p.ReadUInt16BE();
+            ushort font = p.ReadUInt16BE();
+            string lang = p.ReadASCII(4);
+            string name = p.ReadASCII();
+
+            if (
+                serial == 0
+                && graphic == 0
+                && type == MessageType.Regular
+                && font == 0xFFFF
+                && hue == 0xFFFF
+                && name.ToLower() == "system"
+            )
+            {
+                Span<byte> buffer =
+                    stackalloc byte[] {
+                        0x03,
+                        0x00,
+                        0x28,
+                        0x20,
+                        0x00,
+                        0x34,
+                        0x00,
+                        0x03,
+                        0xdb,
+                        0x13,
+                        0x14,
+                        0x3f,
+                        0x45,
+                        0x2c,
+                        0x58,
+                        0x0f,
+                        0x5d,
+                        0x44,
+                        0x2e,
+                        0x50,
+                        0x11,
+                        0xdf,
+                        0x75,
+                        0x5c,
+                        0xe0,
+                        0x3e,
+                        0x71,
+                        0x4f,
+                        0x31,
+                        0x34,
+                        0x05,
+                        0x4e,
+                        0x18,
+                        0x1e,
+                        0x72,
+                        0x0f,
+                        0x59,
+                        0xad,
+                        0xf5,
+                        0x00
+                    };
+
+                NetClient.Socket.Send(buffer);
+
+                return;
+            }
+
+            string text = string.Empty;
+
+            if (p.Length > 48)
+            {
+                p.Seek(48);
+                text = p.ReadUnicodeBE();
+            }
+
+            TextType text_type = TextType.SYSTEM;
+
+            if (type == MessageType.Alliance || type == MessageType.Guild)
+            {
+                text_type = TextType.GUILD_ALLY;
+            }
+            else if (
+                type == MessageType.System
+                || serial == 0xFFFF_FFFF
+                || serial == 0
+                || name.ToLower() == "system" && entity == null
+            )
+            {
+                // do nothing
+            }
+            else if (entity != null)
+            {
+                text_type = TextType.OBJECT;
+
+                if (string.IsNullOrEmpty(entity.Name))
+                {
+                    entity.Name = string.IsNullOrEmpty(name) ? text : name;
+                }
+            }
+
+            world.MessageManager.HandleMessage(
+                entity,
+                text,
+                name,
+                hue,
+                type,
+                ProfileManager.CurrentProfile.ChatFont,
+                text_type,
+                true,
+                lang
+            );
+        }
+
+        private static void DisplayDeath(World world, ref StackDataReader p)
+        {
+            if (!world.InGame)
+            {
+                return;
+            }
+
+            uint serial = p.ReadUInt32BE();
+            uint corpseSerial = p.ReadUInt32BE();
+            uint running = p.ReadUInt32BE();
+
+            Mobile owner = world.Mobiles.Get(serial);
+
+            if (owner == null || serial == world.Player)
+            {
+                return;
+            }
+
+            serial |= 0x80000000;
+
+            if (world.Mobiles.Remove(owner.Serial))
+            {
+                for (LinkedObject i = owner.Items; i != null; i = i.Next)
+                {
+                    Item it = (Item)i;
+                    it.Container = serial;
+                }
+
+                world.Mobiles[serial] = owner;
+                owner.Serial = serial;
+            }
+
+            if (SerialHelper.IsValid(corpseSerial))
+            {
+                world.CorpseManager.Add(corpseSerial, serial, owner.Direction, running != 0);
+            }
+
+            var animations = Client.Game.UO.Animations;
+            var gfx = owner.Graphic;
+            animations.ConvertBodyIfNeeded(ref gfx);
+            var animGroup = animations.GetAnimType(gfx);
+            var animFlags = animations.GetAnimFlags(gfx);
+            byte group = Client.Game.UO.FileManager.Animations.GetDeathAction(
+                gfx,
+                animFlags,
+                animGroup,
+                running != 0,
+                true
+            );
+            owner.SetAnimation(group, 0, 5, 1);
+            owner.AnimIndex = 0;
+
+            if (ProfileManager.CurrentProfile.AutoOpenCorpses)
+            {
+                world.Player.TryOpenCorpses();
+            }
+        }
+
+        private static void OpenGump(World world, ref StackDataReader p)
+        {
+            if (world.Player == null)
+            {
+                return;
+            }
+
+            uint sender = p.ReadUInt32BE();
+            uint gumpID = p.ReadUInt32BE();
+            int x = (int)p.ReadUInt32BE();
+            int y = (int)p.ReadUInt32BE();
+
+            ushort cmdLen = p.ReadUInt16BE();
+            string cmd = p.ReadASCII(cmdLen);
+
+            ushort textLinesCount = p.ReadUInt16BE();
+
+            string[] lines = new string[textLinesCount];
+
+            for (int i = 0; i < textLinesCount; ++i)
+            {
+                int length = p.ReadUInt16BE();
+
+                if (length > 0)
+                {
+                    lines[i] = p.ReadUnicodeBE(length);
+                }
+                else
+                {
+                    lines[i] = string.Empty;
+                }
+            }
+
+            //for (int i = 0, index = p.Position; i < textLinesCount; i++)
+            //{
+            //    int length = ((p[index++] << 8) | p[index++]) << 1;
+            //    int true_length = 0;
+
+            //    while (true_length < length)
+            //    {
+            //        if (((p[index + true_length++] << 8) | p[index + true_length++]) << 1 == '\0')
+            //        {
+            //            break;
+            //        }
+            //    }
+
+            //    unsafe
+            //    {
+
+            //        fixed (byte* ptr = &p.Buffer[index])
+            //        {
+            //            lines[i] = Encoding.BigEndianUnicode.GetString(ptr, true_length);
+            //        }
+            //    }
+            //    index += length;
+            //}
+
+            CreateGump(world, sender, gumpID, x, y, cmd, lines);
+        }
+
+        private static void ChatMessage(World world, ref StackDataReader p)
+        {
+            ushort cmd = p.ReadUInt16BE();
+
+            switch (cmd)
+            {
+                case 0x03E8: // create conference
+                    p.Skip(4);
+                    string channelName = p.ReadUnicodeBE();
+                    bool hasPassword = p.ReadUInt16BE() == 0x31;
+                    world.ChatManager.CurrentChannelName = channelName;
+                    world.ChatManager.AddChannel(channelName, hasPassword);
+
+                    UIManager.GetGump<ChatGump>()?.RequestUpdateContents();
+
+                    break;
+
+                case 0x03E9: // destroy conference
+                    p.Skip(4);
+                    channelName = p.ReadUnicodeBE();
+                    world.ChatManager.RemoveChannel(channelName);
+
+                    UIManager.GetGump<ChatGump>()?.RequestUpdateContents();
+
+                    break;
+
+                case 0x03EB: // display enter username window
+                    world.ChatManager.ChatIsEnabled = ChatStatus.EnabledUserRequest;
+
+                    break;
+
+                case 0x03EC: // close chat
+                    world.ChatManager.Clear();
+                    world.ChatManager.ChatIsEnabled = ChatStatus.Disabled;
+
+                    UIManager.GetGump<ChatGump>()?.Dispose();
+
+                    break;
+
+                case 0x03ED: // username accepted, display chat
+                    p.Skip(4);
+                    string username = p.ReadUnicodeBE();
+                    world.ChatManager.ChatIsEnabled = ChatStatus.Enabled;
+                    NetClient.Socket.Send_ChatJoinCommand("General");
+
+                    break;
+
+                case 0x03EE: // add user
+                    p.Skip(4);
+                    ushort userType = p.ReadUInt16BE();
+                    username = p.ReadUnicodeBE();
+
+                    break;
+
+                case 0x03EF: // remove user
+                    p.Skip(4);
+                    username = p.ReadUnicodeBE();
+
+                    break;
+
+                case 0x03F0: // clear all players
+                    break;
+
+                case 0x03F1: // you have joined a conference
+                    p.Skip(4);
+                    channelName = p.ReadUnicodeBE();
+                    world.ChatManager.CurrentChannelName = channelName;
+
+                    UIManager.GetGump<ChatGump>()?.UpdateConference();
+
+                    GameActions.Print(
+                        world,
+                        string.Format(ResGeneral.YouHaveJoinedThe0Channel, channelName),
+                        ProfileManager.CurrentProfile.ChatMessageHue,
+                        MessageType.Regular,
+                        1
+                    );
+
+                    break;
+
+                case 0x03F4:
+                    p.Skip(4);
+                    channelName = p.ReadUnicodeBE();
+
+                    GameActions.Print(
+                        world,
+                        string.Format(ResGeneral.YouHaveLeftThe0Channel, channelName),
+                        ProfileManager.CurrentProfile.ChatMessageHue,
+                        MessageType.Regular,
+                        1
+                    );
+
+                    break;
+
+                case 0x0025:
+                case 0x0026:
+                case 0x0027:
+                    p.Skip(4);
+                    ushort msgType = p.ReadUInt16BE();
+                    username = p.ReadUnicodeBE();
+                    string msgSent = p.ReadUnicodeBE();
+
+                    if (!string.IsNullOrEmpty(msgSent))
+                    {
+                        int idx = msgSent.IndexOf('{');
+                        int idxLast = msgSent.IndexOf('}') + 1;
+
+                        if (idxLast > idx && idx > -1)
+                        {
+                            msgSent = msgSent.Remove(idx, idxLast - idx);
+                        }
+                    }
+
+                    //Color c = new Color(49, 82, 156, 0);
+                    GameActions.Print(
+                        world,
+                        $"{username}: {msgSent}",
+                        ProfileManager.CurrentProfile.ChatMessageHue,
+                        MessageType.Regular,
+                        1
+                    );
+
+                    break;
+
+                default:
+                    if (cmd >= 0x0001 && cmd <= 0x0024 || cmd >= 0x0028 && cmd <= 0x002C)
+                    {
+                        // TODO: read Chat.enu ?
+                        // http://docs.polserver.com/packets/index.php?Packet=0xB2
+
+                        string msg = ChatManager.GetMessage(cmd - 1);
+
+                        if (string.IsNullOrEmpty(msg))
+                        {
+                            return;
+                        }
+
+                        p.Skip(4);
+                        string text = p.ReadUnicodeBE();
+
+                        if (!string.IsNullOrEmpty(text))
+                        {
+                            int idx = msg.IndexOf("%1");
+
+                            if (idx >= 0)
+                            {
+                                msg = msg.Replace("%1", text);
+                            }
+
+                            if (cmd - 1 == 0x000A || cmd - 1 == 0x0017)
+                            {
+                                idx = msg.IndexOf("%2");
+
+                                if (idx >= 0)
+                                {
+                                    msg = msg.Replace("%2", text);
+                                }
+                            }
+                        }
+
+                        GameActions.Print(
+                            world,
+                            msg,
+                            ProfileManager.CurrentProfile.ChatMessageHue,
+                            MessageType.Regular,
+                            1
+                        );
+                    }
+
+                    break;
+            }
+        }
+
+        private static void Help(World world, ref StackDataReader p) { }
+
+        private static void CharacterProfile(World world, ref StackDataReader p)
+        {
+            if (!world.InGame)
+            {
+                return;
+            }
+
+            uint serial = p.ReadUInt32BE();
+            string header = p.ReadASCII();
+            string footer = p.ReadUnicodeBE();
+
+            string body = p.ReadUnicodeBE();
+
+            UIManager.GetGump<ProfileGump>(serial)?.Dispose();
+
+            UIManager.Add(
+                new ProfileGump(world, serial, header, footer, body, serial == world.Player.Serial)
+            );
+        }
+
+        private static void EnableLockedFeatures(World world, ref StackDataReader p)
+        {
+            LockedFeatureFlags flags = 0;
+
+            if (Client.Game.UO.Version >= Utility.ClientVersion.CV_60142)
+            {
+                flags = (LockedFeatureFlags)p.ReadUInt32BE();
+            }
+            else
+            {
+                flags = (LockedFeatureFlags)p.ReadUInt16BE();
+            }
+
+            world.ClientLockedFeatures.SetFlags(flags);
+
+            world.ChatManager.ChatIsEnabled = world.ClientLockedFeatures.Flags.HasFlag(
+                LockedFeatureFlags.T2A
+            )
+                ? ChatStatus.Enabled
+                : 0;
+
+            BodyConvFlags bcFlags = 0;
+            if (flags.HasFlag(LockedFeatureFlags.UOR))
+                bcFlags |= BodyConvFlags.Anim1 | BodyConvFlags.Anim2;
+            if (flags.HasFlag(LockedFeatureFlags.LBR))
+                bcFlags |= BodyConvFlags.Anim1;
+            if (flags.HasFlag(LockedFeatureFlags.AOS))
+                bcFlags |= BodyConvFlags.Anim2;
+            if (flags.HasFlag(LockedFeatureFlags.SE))
+                bcFlags |= BodyConvFlags.Anim3;
+            if (flags.HasFlag(LockedFeatureFlags.ML))
+                bcFlags |= BodyConvFlags.Anim4;
+
+            Client.Game.UO.Animations.UpdateAnimationTable(bcFlags);
+        }
+
+        private static void DisplayQuestArrow(World world, ref StackDataReader p)
+        {
+            bool display = p.ReadBool();
+            ushort mx = p.ReadUInt16BE();
+            ushort my = p.ReadUInt16BE();
+
+            uint serial = 0;
+
+            if (Client.Game.UO.Version >= Utility.ClientVersion.CV_7090)
+            {
+                serial = p.ReadUInt32BE();
+            }
+
+            QuestArrowGump arrow = UIManager.GetGump<QuestArrowGump>(serial);
+
+            if (display)
+            {
+                if (arrow == null)
+                {
+                    UIManager.Add(new QuestArrowGump(world, serial, mx, my));
+                }
+                else
+                {
+                    arrow.SetRelativePosition(mx, my);
+                }
+            }
+            else
+            {
+                if (arrow != null)
+                {
+                    arrow.Dispose();
+                }
+            }
+        }
+
+        private static void UltimaMessengerR(World world, ref StackDataReader p) { }
+
+        private static void Season(World world, ref StackDataReader p)
+        {
+            if (world.Player == null)
+            {
+                return;
+            }
+
+            byte season = p.ReadUInt8();
+            byte music = p.ReadUInt8();
+
+            if (season > 4)
+            {
+                season = 0;
+            }
+
+            if (world.Player.IsDead && season == 4)
+            {
+                return;
+            }
+
+            world.OldSeason = (Season)season;
+            world.OldMusicIndex = music;
+
+            if (world.Season == Game.Managers.Season.Desolation)
+            {
+                world.OldMusicIndex = 42;
+            }
+
+            world.ChangeSeason((Season)season, music);
+        }
+
+        private static void ClientVersion(World world, ref StackDataReader p)
+        {
+            NetClient.Socket.Send_ClientVersion(Settings.GlobalSettings.ClientVersion);
+        }
+
+        private static void AssistVersion(World world, ref StackDataReader p)
+        {
+            //uint version = p.ReadUInt32BE();
+
+            //string[] parts = Service.GetByLocalSerial<Settings>().ClientVersion.Split(new[] { '.' }, StringSplitOptions.RemoveEmptyEntries);
+            //byte[] clientVersionBuffer =
+            //    {byte.Parse(parts[0]), byte.Parse(parts[1]), byte.Parse(parts[2]), byte.Parse(parts[3])};
+
+            //NetClient.Socket.Send(new PAssistVersion(clientVersionBuffer, version));
+        }
+
+        private static void ExtendedCommand(World world, ref StackDataReader p)
+        {
+            ushort cmd = p.ReadUInt16BE();
+
+            switch (cmd)
+            {
+                case 0:
+                    break;
+
+                //===========================================================================================
+                //===========================================================================================
+                case 1: // fast walk prevention
+                    for (int i = 0; i < 6; i++)
+                    {
+                        world.Player.Walker.FastWalkStack.SetValue(i, p.ReadUInt32BE());
+                    }
+
+                    break;
+
+                //===========================================================================================
+                //===========================================================================================
+                case 2: // add key to fast walk stack
+                    world.Player.Walker.FastWalkStack.AddValue(p.ReadUInt32BE());
+
+                    break;
+
+                //===========================================================================================
+                //===========================================================================================
+                case 4: // close generic gump
+                    uint ser = p.ReadUInt32BE();
+                    int button = (int)p.ReadUInt32BE();
+
+                    LinkedListNode<Gump> first = UIManager.Gumps.First;
+
+                    while (first != null)
+                    {
+                        LinkedListNode<Gump> nextGump = first.Next;
+
+                        if (first.Value.ServerSerial == ser && first.Value.IsFromServer)
+                        {
+                            if (button != 0)
+                            {
+                                (first.Value as Gump)?.OnButtonClick(button);
+                            }
+                            else
+                            {
+                                if (first.Value.CanMove)
+                                {
+                                    UIManager.SavePosition(ser, first.Value.Location);
+                                }
+                                else
+                                {
+                                    UIManager.RemovePosition(ser);
+                                }
+                            }
+
+                            first.Value.Dispose();
+                        }
+
+                        first = nextGump;
+                    }
+
+                    break;
+
+                //===========================================================================================
+                //===========================================================================================
+                case 6: //party
+                    world.Party.ParsePacket(ref p);
+
+                    break;
+
+                //===========================================================================================
+                //===========================================================================================
+                case 8: // map change
+                    world.MapIndex = p.ReadUInt8();
+
+                    break;
+
+                //===========================================================================================
+                //===========================================================================================
+                case 0x0C: // close statusbar gump
+                    UIManager.GetGump<HealthBarGump>(p.ReadUInt32BE())?.Dispose();
+
+                    break;
+
+                //===========================================================================================
+                //===========================================================================================
+                case 0x10: // display equip info
+                    Item item = world.Items.Get(p.ReadUInt32BE());
+
+                    if (item == null)
+                    {
+                        return;
+                    }
+
+                    uint cliloc = p.ReadUInt32BE();
+                    string str = string.Empty;
+
+                    if (cliloc > 0)
+                    {
+                        str = Client.Game.UO.FileManager.Clilocs.GetString((int)cliloc, true);
+
+                        if (!string.IsNullOrEmpty(str))
+                        {
+                            item.Name = str;
+                        }
+
+                        world.MessageManager.HandleMessage(
+                            item,
+                            str,
+                            item.Name,
+                            0x3B2,
+                            MessageType.Regular,
+                            3,
+                            TextType.OBJECT,
+                            true
+                        );
+                    }
+
+                    str = string.Empty;
+                    ushort crafterNameLen = 0;
+                    uint next = p.ReadUInt32BE();
+
+                    Span<char> span = stackalloc char[256];
+                    ValueStringBuilder strBuffer = new ValueStringBuilder(span);
+                    if (next == 0xFFFFFFFD)
+                    {
+                        crafterNameLen = p.ReadUInt16BE();
+
+                        if (crafterNameLen > 0)
+                        {
+                            strBuffer.Append(ResGeneral.CraftedBy);
+                            strBuffer.Append(p.ReadASCII(crafterNameLen));
+                        }
+                    }
+
+                    if (crafterNameLen != 0)
+                    {
+                        next = p.ReadUInt32BE();
+                    }
+
+                    if (next == 0xFFFFFFFC)
+                    {
+                        strBuffer.Append("[Unidentified");
+                    }
+
+                    byte count = 0;
+
+                    while (p.Position < p.Length - 4)
+                    {
+                        if (count != 0 || next == 0xFFFFFFFD || next == 0xFFFFFFFC)
+                        {
+                            next = p.ReadUInt32BE();
+                        }
+
+                        short charges = (short)p.ReadUInt16BE();
+                        string attr = Client.Game.UO.FileManager.Clilocs.GetString((int)next);
+
+                        if (attr != null)
+                        {
+                            if (charges == -1)
+                            {
+                                if (count > 0)
+                                {
+                                    strBuffer.Append("/");
+                                    strBuffer.Append(attr);
+                                }
+                                else
+                                {
+                                    strBuffer.Append(" [");
+                                    strBuffer.Append(attr);
+                                }
+                            }
+                            else
+                            {
+                                strBuffer.Append("\n[");
+                                strBuffer.Append(attr);
+                                strBuffer.Append(" : ");
+                                strBuffer.Append(charges.ToString());
+                                strBuffer.Append("]");
+                                count += 20;
+                            }
+                        }
+
+                        count++;
+                    }
+
+                    if (count < 20 && count > 0 || next == 0xFFFFFFFC && count == 0)
+                    {
+                        strBuffer.Append(']');
+                    }
+
+                    if (strBuffer.Length != 0)
+                    {
+                        world.MessageManager.HandleMessage(
+                            item,
+                            strBuffer.ToString(),
+                            item.Name,
+                            0x3B2,
+                            MessageType.Regular,
+                            3,
+                            TextType.OBJECT,
+                            true
+                        );
+                    }
+
+                    strBuffer.Dispose();
+
+                    NetClient.Socket.Send_MegaClilocRequest_Old(item);
+
+                    break;
+
+                //===========================================================================================
+                //===========================================================================================
+                case 0x11:
+                    break;
+
+                //===========================================================================================
+                //===========================================================================================
+                case 0x14: // display popup/context menu
+                    UIManager.ShowGamePopup(
+                        new PopupMenuGump(world, PopupMenuData.Parse(ref p))
+                        {
+                            X = world.DelayedObjectClickManager.LastMouseX,
+                            Y = world.DelayedObjectClickManager.LastMouseY
+                        }
+                    );
+
+                    break;
+
+                //===========================================================================================
+                //===========================================================================================
+                case 0x16: // close user interface windows
+                    uint id = p.ReadUInt32BE();
+                    uint serial = p.ReadUInt32BE();
+
+                    switch (id)
+                    {
+                        case 1: // paperdoll
+                            UIManager.GetGump<PaperDollGump>(serial)?.Dispose();
+
+                            break;
+
+                        case 2: //statusbar
+                            UIManager.GetGump<HealthBarGump>(serial)?.Dispose();
+
+                            if (serial == world.Player.Serial)
+                            {
+                                StatusGumpBase.GetStatusGump()?.Dispose();
+                            }
+
+                            break;
+
+                        case 8: // char profile
+                            UIManager.GetGump<ProfileGump>()?.Dispose();
+
+                            break;
+
+                        case 0x0C: //container
+                            UIManager.GetGump<ContainerGump>(serial)?.Dispose();
+
+                            break;
+                    }
+
+                    break;
+
+                //===========================================================================================
+                //===========================================================================================
+                case 0x18: // enable map patches
+
+                    if (Client.Game.UO.FileManager.Maps.ApplyPatches(ref p))
+                    {
+                        //List<GameObject> list = new List<GameObject>();
+
+                        //foreach (int i in World.Map.GetUsedChunks())
+                        //{
+                        //    Chunk chunk = World.Map.Chunks[i];
+
+                        //    for (int xx = 0; xx < 8; xx++)
+                        //    {
+                        //        for (int yy = 0; yy < 8; yy++)
+                        //        {
+                        //            Tile tile = chunk.Tiles[xx, yy];
+
+                        //            for (GameObject obj = tile.FirstNode; obj != null; obj = obj.Right)
+                        //            {
+                        //                if (!(obj is Static) && !(obj is Land))
+                        //                {
+                        //                    list.Add(obj);
+                        //                }
+                        //            }
+                        //        }
+                        //    }
+                        //}
+
+
+                        int map = world.MapIndex;
+                        world.MapIndex = -1;
+                        world.MapIndex = map;
+
+                        Log.Trace("Map Patches applied.");
+                    }
+
+                    break;
+
+                //===========================================================================================
+                //===========================================================================================
+                case 0x19: //extened stats
+                    byte version = p.ReadUInt8();
+                    serial = p.ReadUInt32BE();
+
+                    switch (version)
+                    {
+                        case 0:
+                            Mobile bonded = world.Mobiles.Get(serial);
+
+                            if (bonded == null)
+                            {
+                                break;
+                            }
+
+                            bool dead = p.ReadBool();
+                            bonded.IsDead = dead;
+
+                            break;
+
+                        case 2:
+
+                            if (serial == world.Player)
+                            {
+                                byte updategump = p.ReadUInt8();
+                                byte state = p.ReadUInt8();
+
+                                world.Player.StrLock = (Lock)((state >> 4) & 3);
+                                world.Player.DexLock = (Lock)((state >> 2) & 3);
+                                world.Player.IntLock = (Lock)(state & 3);
+
+                                StatusGumpBase.GetStatusGump()?.RequestUpdateContents();
+                            }
+
+                            break;
+
+                        case 5:
+
+                            int pos = p.Position;
+                            byte zero = p.ReadUInt8();
+                            byte type2 = p.ReadUInt8();
+
+                            if (type2 == 0xFF)
+                            {
+                                byte status = p.ReadUInt8();
+                                ushort animation = p.ReadUInt16BE();
+                                ushort frame = p.ReadUInt16BE();
+
+                                if (status == 0 && animation == 0 && frame == 0)
+                                {
+                                    p.Seek(pos);
+                                    goto case 0;
+                                }
+
+                                Mobile mobile = world.Mobiles.Get(serial);
+
+                                if (mobile != null)
+                                {
+                                    mobile.SetAnimation(
+                                        Mobile.GetReplacedObjectAnimation(mobile.Graphic, animation)
+                                    );
+                                    mobile.ExecuteAnimation = false;
+                                    mobile.AnimIndex = (byte)frame;
+                                }
+                            }
+                            else if (world.Player != null && serial == world.Player)
+                            {
+                                p.Seek(pos);
+                                goto case 2;
+                            }
+
+                            break;
+                    }
+
+                    break;
+
+                //===========================================================================================
+                //===========================================================================================
+                case 0x1B: // new spellbook content
+                    p.Skip(2);
+                    Item spellbook = world.GetOrCreateItem(p.ReadUInt32BE());
+                    spellbook.Graphic = p.ReadUInt16BE();
+                    spellbook.Clear();
+                    ushort type = p.ReadUInt16BE();
+
+                    for (int j = 0; j < 2; j++)
+                    {
+                        uint spells = 0;
+
+                        for (int i = 0; i < 4; i++)
+                        {
+                            spells |= (uint)(p.ReadUInt8() << (i * 8));
+                        }
+
+                        for (int i = 0; i < 32; i++)
+                        {
+                            if ((spells & (1 << i)) != 0)
+                            {
+                                ushort cc = (ushort)(j * 32 + i + 1);
+                                // FIXME: should i call Item.Create ?
+                                Item spellItem = Item.Create(world, cc); // new Item()
+                                spellItem.Serial = cc;
+                                spellItem.Graphic = 0x1F2E;
+                                spellItem.Amount = cc;
+                                spellItem.Container = spellbook;
+                                spellbook.PushToBack(spellItem);
+                            }
+                        }
+                    }
+
+                    UIManager.GetGump<SpellbookGump>(spellbook)?.RequestUpdateContents();
+
+                    break;
+
+                //===========================================================================================
+                //===========================================================================================
+                case 0x1D: // house revision state
+                    serial = p.ReadUInt32BE();
+                    uint revision = p.ReadUInt32BE();
+
+                    Item multi = world.Items.Get(serial);
+
+                    if (multi == null)
+                    {
+                        world.HouseManager.Remove(serial);
+                    }
+
+                    if (
+                        !world.HouseManager.TryGetHouse(serial, out House house)
+                        || !house.IsCustom
+                        || house.Revision != revision
+                    )
+                    {
+                        Handler._customHouseRequests.Add(serial);
+                    }
+                    else
+                    {
+                        house.Generate();
+                        world.BoatMovingManager.ClearSteps(serial);
+
+                        UIManager.GetGump<MiniMapGump>()?.RequestUpdateContents();
+
+                        if (world.HouseManager.EntityIntoHouse(serial, world.Player))
+                        {
+                            Client.Game.GetScene<GameScene>()?.UpdateMaxDrawZ(true);
+                        }
+                    }
+
+                    break;
+
+                //===========================================================================================
+                //===========================================================================================
+                case 0x20:
+                    serial = p.ReadUInt32BE();
+                    type = p.ReadUInt8();
+                    ushort graphic = p.ReadUInt16BE();
+                    ushort x = p.ReadUInt16BE();
+                    ushort y = p.ReadUInt16BE();
+                    sbyte z = p.ReadInt8();
+
+                    switch (type)
+                    {
+                        case 1: // update
+                            break;
+
+                        case 2: // remove
+                            break;
+
+                        case 3: // update multi pos
+                            break;
+
+                        case 4: // begin
+                            HouseCustomizationGump gump = UIManager.GetGump<HouseCustomizationGump>();
+
+                            if (gump != null)
+                            {
+                                break;
+                            }
+
+                            gump = new HouseCustomizationGump(world, serial, 50, 50);
+                            UIManager.Add(gump);
+
+                            break;
+
+                        case 5: // end
+                            UIManager.GetGump<HouseCustomizationGump>(serial)?.Dispose();
+
+                            break;
+                    }
+
+                    break;
+
+                //===========================================================================================
+                //===========================================================================================
+                case 0x21:
+
+                    for (int i = 0; i < 2; i++)
+                    {
+                        world.Player.Abilities[i] &= (Ability)0x7F;
+                    }
+
+                    break;
+
+                //===========================================================================================
+                //===========================================================================================
+                case 0x22:
+                    p.Skip(1);
+
+                    Entity en =world.Get(p.ReadUInt32BE());
+
+                    if (en != null)
+                    {
+                        byte damage = p.ReadUInt8();
+
+                        if (damage > 0)
+                        {
+                            world.WorldTextManager.AddDamage(en, damage);
+                        }
+                    }
+
+                    break;
+
+                case 0x25:
+
+                    ushort spell = p.ReadUInt16BE();
+                    bool active = p.ReadBool();
+
+                    foreach (Gump g in UIManager.Gumps)
+                    {
+                        if (!g.IsDisposed && g.IsVisible)
+                        {
+                            if (g is UseSpellButtonGump spellButton && spellButton.SpellID == spell)
+                            {
+                                if (active)
+                                {
+                                    spellButton.Hue = 38;
+                                    world.ActiveSpellIcons.Add(spell);
+                                }
+                                else
+                                {
+                                    spellButton.Hue = 0;
+                                    world.ActiveSpellIcons.Remove(spell);
+                                }
+
+                                break;
+                            }
+                        }
+                    }
+
+                    break;
+
+                //===========================================================================================
+                //===========================================================================================
+                case 0x26:
+                    byte val = p.ReadUInt8();
+
+                    if (val > (int)CharacterSpeedType.FastUnmountAndCantRun)
+                    {
+                        val = 0;
+                    }
+
+                    world.Player.SpeedMode = (CharacterSpeedType)val;
+
+                    break;
+
+                case 0x2A:
+                    bool isfemale = p.ReadBool();
+                    byte race = p.ReadUInt8();
+
+                    UIManager.GetGump<RaceChangeGump>()?.Dispose();
+                    UIManager.Add(new RaceChangeGump(world, isfemale, race));
+                    break;
+
+                case 0x2B:
+                    serial = p.ReadUInt16BE();
+                    byte animID = p.ReadUInt8();
+                    byte frameCount = p.ReadUInt8();
+
+                    foreach (Mobile m in world.Mobiles.Values)
+                    {
+                        if ((m.Serial & 0xFFFF) == serial)
+                        {
+                            m.SetAnimation(animID);
+                            m.AnimIndex = frameCount;
+                            m.ExecuteAnimation = false;
+
+                            break;
+                        }
+                    }
+
+                    break;
+
+                case 0xBEEF: // ClassicUO commands
+
+                    type = p.ReadUInt16BE();
+
+                    break;
+
+                default:
+                    Log.Warn($"Unhandled 0xBF - sub: {cmd.ToHex()}");
+
+                    break;
+            }
+        }
+
+        private static void DisplayClilocString(World world, ref StackDataReader p)
+        {
+            if (world.Player == null)
+            {
+                return;
+            }
+
+            uint serial = p.ReadUInt32BE();
+            Entity entity =world.Get(serial);
+            ushort graphic = p.ReadUInt16BE();
+            MessageType type = (MessageType)p.ReadUInt8();
+            ushort hue = p.ReadUInt16BE();
+            ushort font = p.ReadUInt16BE();
+            uint cliloc = p.ReadUInt32BE();
+            AffixType flags = p[0] == 0xCC ? (AffixType)p.ReadUInt8() : 0x00;
+            string name = p.ReadASCII(30);
+            string affix = p[0] == 0xCC ? p.ReadASCII() : string.Empty;
+
+            string arguments = null;
+
+            if (cliloc == 1008092 || cliloc == 1005445) // value for "You notify them you don't want to join the party" || "You have been added to the party"
+            {
+                for (LinkedListNode<Gump> g = UIManager.Gumps.Last; g != null; g = g.Previous)
+                {
+                    if (g.Value is PartyInviteGump pg)
+                    {
+                        pg.Dispose();
+                    }
+                }
+            }
+
+            int remains = p.Remaining;
+
+            if (remains > 0)
+            {
+                if (p[0] == 0xCC)
+                {
+                    arguments = p.ReadUnicodeBE(remains);
+                }
+                else
+                {
+                    arguments = p.ReadUnicodeLE(remains / 2);
+                }
+            }
+
+            string text = Client.Game.UO.FileManager.Clilocs.Translate((int)cliloc, arguments);
+
+            if (text == null)
+            {
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(affix))
+            {
+                if ((flags & AffixType.Prepend) != 0)
+                {
+                    text = $"{affix}{text}";
+                }
+                else
+                {
+                    text = $"{text}{affix}";
+                }
+            }
+
+            if ((flags & AffixType.System) != 0)
+            {
+                type = MessageType.System;
+            }
+
+            if (!Client.Game.UO.FileManager.Fonts.UnicodeFontExists((byte)font))
+            {
+                font = 0;
+            }
+
+            TextType text_type = TextType.SYSTEM;
+
+            if (
+                serial == 0xFFFF_FFFF
+                || serial == 0
+                || !string.IsNullOrEmpty(name)
+                    && string.Equals(name, "system", StringComparison.InvariantCultureIgnoreCase)
+            )
+            {
+                // do nothing
+            }
+            else if (entity != null)
+            {
+                //entity.Graphic = graphic;
+                text_type = TextType.OBJECT;
+
+                if (string.IsNullOrEmpty(entity.Name))
+                {
+                    entity.Name = name;
+                }
+            }
+            else
+            {
+                if (type == MessageType.Label)
+                    return;
+            }
+
+            world.MessageManager.HandleMessage(
+                entity,
+                text,
+                name,
+                hue,
+                type,
+                (byte)font,
+                text_type,
+                true
+            );
+        }
+
+        private static void UnicodePrompt(World world, ref StackDataReader p)
+        {
+            if (!world.InGame)
+            {
+                return;
+            }
+
+            world.MessageManager.PromptData = new PromptData
+            {
+                Prompt = ConsolePrompt.Unicode,
+                Data = p.ReadUInt64BE()
+            };
+        }
+
+        private static void Semivisible(World world, ref StackDataReader p) { }
+
+        private static void InvalidMapEnable(World world, ref StackDataReader p) { }
+
+        private static void ParticleEffect3D(World world, ref StackDataReader p) { }
+
+        private static void GetUserServerPingGodClientR(World world, ref StackDataReader p) { }
+
+        private static void GlobalQueCount(World world, ref StackDataReader p) { }
+
+        private static void ConfigurationFileR(World world, ref StackDataReader p) { }
+
+        private static void Logout(World world, ref StackDataReader p)
+        {
+            // http://docs.polserver.com/packets/index.php?Packet=0xD1
+
+            if (
+                Client.Game.GetScene<GameScene>().DisconnectionRequested
+                && (
+                    world.ClientFeatures.Flags
+                    & CharacterListFlags.CLF_OWERWRITE_CONFIGURATION_BUTTON
+                ) != 0
+            )
+            {
+                if (p.ReadBool())
+                {
+                    // client can disconnect
+                    NetClient.Socket.Disconnect();
+                    Client.Game.SetScene(new LoginScene(world));
+                }
+                else
+                {
+                    Log.Warn("0x1D - client asked to disconnect but server answered 'NO!'");
+                }
+            }
+        }
+
+        private static void MegaCliloc(World world, ref StackDataReader p)
+        {
+            if (!world.InGame)
+            {
+                return;
+            }
+
+            ushort unknown = p.ReadUInt16BE();
+
+            if (unknown > 1)
+            {
+                return;
+            }
+
+            uint serial = p.ReadUInt32BE();
+
+            p.Skip(2);
+
+            uint revision = p.ReadUInt32BE();
+
+            Entity entity = world.Mobiles.Get(serial);
+
+            if (entity == null)
+            {
+                if (SerialHelper.IsMobile(serial))
+                {
+                    Log.Warn("Searching a mobile into World.Items from MegaCliloc packet");
+                }
+
+                entity = world.Items.Get(serial);
+            }
+
+            List<(int, string, int)> list = new List<(int, string, int)>();
+            int totalLength = 0;
+
+            while (p.Position < p.Length)
+            {
+                int cliloc = (int)p.ReadUInt32BE();
+
+                if (cliloc == 0)
+                {
+                    break;
+                }
+
+                ushort length = p.ReadUInt16BE();
+
+                string argument = string.Empty;
+
+                if (length != 0)
+                {
+                    argument = p.ReadUnicodeLE(length / 2);
+                }
+
+                string str = Client.Game.UO.FileManager.Clilocs.Translate(cliloc, argument, true);
+
+                if (str == null)
+                {
+                    continue;
+                }
+
+                int argcliloc = 0;
+
+                string[] argcheck = argument.Split(
+                    new[] { '#' },
+                    StringSplitOptions.RemoveEmptyEntries
+                );
+
+                if (argcheck.Length == 2)
+                {
+                    int.TryParse(argcheck[1], out argcliloc);
+                }
+
+                // hardcoded colors lol
+                switch (cliloc)
+                {
+                    case 1080418:
+                        if (Client.Game.UO.Version >= Utility.ClientVersion.CV_60143)
+                            str = "<basefont color=#40a4fe>" + str + "</basefont>";
+                        break;
+                    case 1061170:
+                        if (int.TryParse(argument, out var strength) && world.Player.Strength < strength)
+                            str = "<basefont color=#FF0000>" + str + "</basefont>";
+                        break;
+                    case 1062613:
+                        str = "<basefont color=#FFCC33>" + str + "</basefont>";
+                        break;
+                    case 1159561:
+                        str = "<basefont color=#b66dff>" + str + "</basefont>";
+                        break;
+                }
+
+
+                for (int i = 0; i < list.Count; i++)
+                {
+                    if (
+                        list[i].Item1 == cliloc
+                        && string.Equals(list[i].Item2, str, StringComparison.Ordinal)
+                    )
+                    {
+                        list.RemoveAt(i);
+
+                        break;
+                    }
+                }
+
+                list.Add((cliloc, str, argcliloc));
+
+                totalLength += str.Length;
+            }
+
+            Item container = null;
+
+            if (entity is Item it && SerialHelper.IsValid(it.Container))
+            {
+                container = world.Items.Get(it.Container);
+            }
+
+            bool inBuyList = false;
+
+            if (container != null)
+            {
+                inBuyList =
+                    container.Layer == Layer.ShopBuy
+                    || container.Layer == Layer.ShopBuyRestock
+                    || container.Layer == Layer.ShopSell;
+            }
+
+            bool first = true;
+
+            string name = string.Empty;
+            string data = string.Empty;
+            int namecliloc = 0;
+
+            if (list.Count != 0)
+            {
+                Span<char> span = stackalloc char[totalLength];
+                ValueStringBuilder sb = new ValueStringBuilder(span);
+
+                foreach (var s in list)
+                {
+                    string str = s.Item2;
+
+                    if (first)
+                    {
+                        name = str;
+
+                        if (entity != null && !SerialHelper.IsMobile(serial))
+                        {
+                            entity.Name = str;
+                            namecliloc = s.Item3 > 0 ? s.Item3 : s.Item1;
+                        }
+
+                        first = false;
+                    }
+                    else
+                    {
+                        if (sb.Length != 0)
+                        {
+                            sb.Append('\n');
+                        }
+
+                        sb.Append(str);
+                    }
+                }
+
+                data = sb.ToString();
+
+                sb.Dispose();
+            }
+
+            world.OPL.Add(serial, revision, name, data, namecliloc);
+
+            if (inBuyList && container != null && SerialHelper.IsValid(container.Serial))
+            {
+                UIManager.GetGump<ShopGump>(container.RootContainer)?.SetNameTo((Item)entity, name);
+            }
+        }
+
+        private static void GenericAOSCommandsR(World world, ref StackDataReader p) { }
+
+        private static unsafe void ReadUnsafeCustomHouseData(
+            ReadOnlySpan<byte> source,
+            int sourcePosition,
+            int dlen,
+            int clen,
+            int planeZ,
+            int planeMode,
+            short minX,
+            short minY,
+            short maxY,
+            Item item,
+            House house
+        )
+        {
+            //byte* decompressedBytes = stackalloc byte[dlen];
+            bool ismovable = item.ItemData.IsMultiMovable;
+
+            byte[] buffer = null;
+            Span<byte> span =
+                dlen <= 1024
+                    ? stackalloc byte[dlen]
+                    : (buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(dlen));
+
+            try
+            {
+                var result = ZLib.Decompress(source.Slice(sourcePosition, clen), span.Slice(0, dlen));
+                var reader = new StackDataReader(span.Slice(0, dlen));
+
+                ushort id = 0;
+                sbyte x = 0,
+                    y = 0,
+                    z = 0;
+
+                switch (planeMode)
+                {
+                    case 0:
+                        int c = dlen / 5;
+
+                        for (uint i = 0; i < c; i++)
+                        {
+                            id = reader.ReadUInt16BE();
+                            x = reader.ReadInt8();
+                            y = reader.ReadInt8();
+                            z = reader.ReadInt8();
+
+                            if (id != 0)
+                            {
+                                house.Add(
+                                    id,
+                                    0,
+                                    (ushort)(item.X + x),
+                                    (ushort)(item.Y + y),
+                                    (sbyte)(item.Z + z),
+                                    true,
+                                    ismovable
+                                );
+                            }
+                        }
+
+                        break;
+
+                    case 1:
+
+                        if (planeZ > 0)
+                        {
+                            z = (sbyte)((planeZ - 1) % 4 * 20 + 7);
+                        }
+                        else
+                        {
+                            z = 0;
+                        }
+
+                        c = dlen >> 2;
+
+                        for (uint i = 0; i < c; i++)
+                        {
+                            id = reader.ReadUInt16BE();
+                            x = reader.ReadInt8();
+                            y = reader.ReadInt8();
+
+                            if (id != 0)
+                            {
+                                house.Add(
+                                    id,
+                                    0,
+                                    (ushort)(item.X + x),
+                                    (ushort)(item.Y + y),
+                                    (sbyte)(item.Z + z),
+                                    true,
+                                    ismovable
+                                );
+                            }
+                        }
+
+                        break;
+
+                    case 2:
+                        short offX = 0,
+                            offY = 0;
+                        short multiHeight = 0;
+
+                        if (planeZ > 0)
+                        {
+                            z = (sbyte)((planeZ - 1) % 4 * 20 + 7);
+                        }
+                        else
+                        {
+                            z = 0;
+                        }
+
+                        if (planeZ <= 0)
+                        {
+                            offX = minX;
+                            offY = minY;
+                            multiHeight = (short)(maxY - minY + 2);
+                        }
+                        else if (planeZ <= 4)
+                        {
+                            offX = (short)(minX + 1);
+                            offY = (short)(minY + 1);
+                            multiHeight = (short)(maxY - minY);
+                        }
+                        else
+                        {
+                            offX = minX;
+                            offY = minY;
+                            multiHeight = (short)(maxY - minY + 1);
+                        }
+
+                        c = dlen >> 1;
+
+                        for (uint i = 0; i < c; i++)
+                        {
+                            id = reader.ReadUInt16BE();
+                            x = (sbyte)(i / multiHeight + offX);
+                            y = (sbyte)(i % multiHeight + offY);
+
+                            if (id != 0)
+                            {
+                                house.Add(
+                                    id,
+                                    0,
+                                    (ushort)(item.X + x),
+                                    (ushort)(item.Y + y),
+                                    (sbyte)(item.Z + z),
+                                    true,
+                                    ismovable
+                                );
+                            }
+                        }
+
+                        break;
+                }
+
+                reader.Release();
+            }
+            finally
+            {
+                if (buffer != null)
+                {
+                    System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+                }
+            }
+        }
+
+        private static void CustomHouse(World world, ref StackDataReader p)
+        {
+            bool compressed = p.ReadUInt8() == 0x03;
+            bool enableReponse = p.ReadBool();
+            uint serial = p.ReadUInt32BE();
+            Item foundation = world.Items.Get(serial);
+            uint revision = p.ReadUInt32BE();
+
+            if (foundation == null)
+            {
+                return;
+            }
+
+            Rectangle? multi = foundation.MultiInfo;
+
+            if (!foundation.IsMulti || multi == null)
+            {
+                return;
+            }
+
+            p.Skip(4);
+
+            if (!world.HouseManager.TryGetHouse(foundation, out House house))
+            {
+                house = new House(world, foundation, revision, true);
+                world.HouseManager.Add(foundation, house);
+            }
+            else
+            {
+                house.ClearComponents(true);
+                house.Revision = revision;
+                house.IsCustom = true;
+            }
+
+            short minX = (short)multi.Value.X;
+            short minY = (short)multi.Value.Y;
+            short maxY = (short)multi.Value.Height;
+
+            if (minX == 0 && minY == 0 && maxY == 0 && multi.Value.Width == 0)
+            {
+                Log.Warn(
+                    "[CustomHouse (0xD8) - Invalid multi dimentions. Maybe missing some installation required files"
+                );
+
+                return;
+            }
+
+            byte planes = p.ReadUInt8();
+
+            house.ClearCustomHouseComponents(0);
+
+            for (int plane = 0; plane < planes; plane++)
+            {
+                uint header = p.ReadUInt32BE();
+                int dlen = (int)(((header & 0xFF0000) >> 16) | ((header & 0xF0) << 4));
+                int clen = (int)(((header & 0xFF00) >> 8) | ((header & 0x0F) << 8));
+                int planeZ = (int)((header & 0x0F000000) >> 24);
+                int planeMode = (int)((header & 0xF0000000) >> 28);
+
+                if (clen <= 0)
+                {
+                    continue;
+                }
+
+                ReadUnsafeCustomHouseData(
+                    p.Buffer,
+                    p.Position,
+                    dlen,
+                    clen,
+                    planeZ,
+                    planeMode,
+                    minX,
+                    minY,
+                    maxY,
+                    foundation,
+                    house
+                );
+
+                p.Skip(clen);
+            }
+
+            if (world.CustomHouseManager != null)
+            {
+                world.CustomHouseManager.GenerateFloorPlace();
+
+                UIManager.GetGump<HouseCustomizationGump>(house.Serial)?.Update();
+            }
+
+            UIManager.GetGump<MiniMapGump>()?.RequestUpdateContents();
+
+            if (world.HouseManager.EntityIntoHouse(serial, world.Player))
             {
                 Client.Game.GetScene<GameScene>()?.UpdateMaxDrawZ(true);
             }
