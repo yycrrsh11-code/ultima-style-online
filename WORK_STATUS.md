@@ -16,7 +16,7 @@
 | 7 | 순간이동 메뉴 연결 | 소스 연결 완료, 런타임 미검증 | Unity 모바일 메뉴에 `순간이동` 항목을 추가하고, 게임 씬/연결 상태일 때 pub57 기본 접두사 `[DungeonTravel`을 서버로 전송하도록 연결. 서버의 기존 Gump·비용·검증 경로 재사용. 실제 서버 접속으로 Gump 표시 및 이동 검증은 미실행. |
 | 8 | APK 자동 업데이트 | 미착수 | 버전 조회, APK 다운로드·SHA256·서명 검증·설치 흐름과 리소스 증분 갱신 미구현. |
 | 9 | 통합 검수 | 진행 중 | 서버 소스 단위 검사 6개 통과. Unity Editor, Android 기기/에뮬레이터, ServUO 컴파일러가 현재 작업 환경에 없어 통합 실행 검증 불가. |
-| 10 | GitHub 반영 | 진행 중 | 서버 상한/기존 캐릭터 마이그레이션: `servuo-production` 커밋 `df9f17d` 푸시 완료. 모바일 수정, Cliloc 검사기, 순간이동 메뉴 연결 등 클라이언트 변경은 `unity-client`에 연속 푸시 중. |
+| 10 | GitHub 반영 | 진행 중 | 서버 상한/기존 캐릭터 마이그레이션: `servuo-production` 커밋 `df9f17d` 푸시 완료. 현재 클라이언트 작업 체크포인트는 `unity-client` 커밋 `8d66dde`. |
 
 ## 현재 서버 소스 검증
 
@@ -24,7 +24,7 @@
 - `python3 -m unittest discover -s MobileUO/Tools -v`: 최신 실행 11개 통과 (Cliloc 검사 4, 한국어 게임 이름 4, 모바일 회귀/연결 소스 검사 3).
 - `git diff --check`: 서버 작업 트리 통과.
 - 서버 커밋 `df9f17d` (`Set player caps and migrate existing characters`)가 원격 `servuo-production`에 반영됨.
-- 최신 클라이언트 커밋은 `unity-client`의 원격 head에서 확인할 것.
+- `unity-client` 커밋 `8d66dde`가 최신 작업 체크포인트. Unity Editor, `dotnet`, Android `adb`는 현재 환경에 없음. 따라서 C# 컴파일, APK 생성, UI/서버 통합 실행 검증은 미실행.
 - pub57 원본 소스/설정만 조사했으며 운영 서버의 `Config/Expansion.cfg`, XML 스폰 로더 상태, 저장 데이터는 읽거나 변경하지 않았다.
 - 패처 실행은 별도 임시 pub57 소스 복사본에만 수행했다. 운영 서버 배포는 하지 않았다.
 
