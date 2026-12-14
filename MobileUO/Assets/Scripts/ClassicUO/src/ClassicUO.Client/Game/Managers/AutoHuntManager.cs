@@ -101,6 +101,7 @@ namespace ClassicUO.Game.Managers
         private long _masteryStatusDeadline;
         private long _serverSessionDeadline;
         private long _nextServerSessionHeartbeat;
+        private long _serverHeartbeatDeadline;
         private uint _serverSessionToken;
         private bool _awaitingServerSession;
         private uint _pendingMasteryStatusSpellID;
@@ -364,6 +365,7 @@ namespace ClassicUO.Game.Managers
                 }
                 _serverSessionToken = token;
                 _nextServerSessionHeartbeat = Now + 5000;
+                _serverHeartbeatDeadline = 0;
                 State = AutoHuntState.Searching;
                 _nextTick = 0;
                 _lastReason = "서버 자동사냥 세션 승인됨";
@@ -379,6 +381,7 @@ namespace ClassicUO.Game.Managers
                     return;
                 }
                 _nextServerSessionHeartbeat = Now + 5000;
+                _serverHeartbeatDeadline = 0;
                 return;
             }
             if (operation == 4)
@@ -1117,9 +1120,14 @@ namespace ClassicUO.Game.Managers
                 Stop("서버 자동사냥 세션이 없어 안전 중단했습니다");
                 return;
             }
-            if (tick >= _nextServerSessionHeartbeat)
+            if (_serverHeartbeatDeadline != 0 && tick >= _serverHeartbeatDeadline)
             {
-                _nextServerSessionHeartbeat = tick + 5000;
+                Stop("서버 자동사냥 세션 갱신 응답 시간 초과");
+                return;
+            }
+            if (_serverHeartbeatDeadline == 0 && tick >= _nextServerSessionHeartbeat)
+            {
+                _serverHeartbeatDeadline = tick + 5000;
                 NetClient.Socket.Send_AutoHuntSessionRequest(2, (byte)Settings.Radius, _serverSessionToken);
             }
             if (State == AutoHuntState.Paused) return;
