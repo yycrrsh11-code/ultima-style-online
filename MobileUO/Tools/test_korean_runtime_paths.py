@@ -1,5 +1,7 @@
 import unittest
 from pathlib import Path
+import json
+import sys
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,6 +28,7 @@ class KoreanRuntimePathTests(unittest.TestCase):
         self.assertIn("Dictionary<string, string> translatedByEnglish", source)
         self.assertIn("translatedByEnglish.Add(entry.Value, translated)", source)
         self.assertIn("_entries[entry.Key] = string.Intern(translated)", source)
+        self.assertIn("!string.IsNullOrEmpty(entry.Value)", source)
 
     def test_known_placeholder_arguments_are_normalized_using_english_source_tokens(self):
         source = (ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Assets/ClilocLoader.cs").read_text(encoding="utf-8-sig")
@@ -33,6 +36,28 @@ class KoreanRuntimePathTests(unittest.TestCase):
         self.assertIn("CorrectPlaceholderArguments(entry.Value, translated)", source)
         self.assertIn("GetPlaceholderName(match.Value)", source)
         self.assertIn("StringComparison.OrdinalIgnoreCase", source)
+
+    def test_words_of_power_are_reverted_to_english_source_after_all_localization_layers(self):
+        source = (ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Assets/ClilocLoader.cs").read_text(encoding="utf-8-sig")
+        data = json.loads((ROOT / "Assets/Resources/Localization/ko-KR/words-of-power.json").read_text(encoding="utf-8"))
+        self.assertIn('"Localization/ko-KR/words-of-power"', source)
+        self.assertIn('"Localization/ko-KR/protected-special-phrases"', source)
+        self.assertIn("foreach (int id in protectedPhrases)", source)
+        self.assertIn("ApplyWordsOfPower(englishEntries)", source)
+        self.assertLess(source.index("ApplyDuplicateKoreanStrings(englishEntries)"),
+                        source.index("ApplyWordsOfPower(englishEntries)"))
+        self.assertTrue({"In Mani", "In Vas Mani", "Kal Vas Flam", "An Ex Por", "Corp Por",
+                         "Vas Ort Flam", "Kal Ort Por", "In Por Ylem"}.issubset(set(data)))
+        self.assertEqual(len(data), 137)
+
+        protected = json.loads((ROOT / "Assets/Resources/Localization/ko-KR/protected-special-phrases.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(protected), 40)
+        self.assertIn(1079118, protected)
+
+        sys.path.insert(0, str(ROOT / "Tools"))
+        from cliloc_catalog import load_translations
+        overlay = load_translations(ROOT / "Assets/Resources/Localization/ko-KR/cliloc-overrides.json")
+        self.assertFalse(set(overlay.values()) & set(data))
 
     def test_android_keyboard_text_reaches_existing_unicode_chat_packet(self):
         controller = (ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client/GameController.cs").read_text(encoding="utf-8-sig")

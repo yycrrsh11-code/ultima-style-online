@@ -10,6 +10,8 @@ from cliloc_workbench import (
     canonicalize_placeholders,
     command_extract,
     command_merge,
+    content_class,
+    load_words_of_power,
     inventory_report,
     validate_translation,
 )
@@ -81,13 +83,39 @@ class ClilocWorkbenchTests(unittest.TestCase):
         self.assertTrue(rows[1]["needs_translation"])
         self.assertFalse(rows[1]["needs_repair"])
 
-    def test_obvious_placeholder_labels_and_proper_name_catalogs_are_excluded_explicitly(self):
+    def test_string_shape_alone_never_excludes_short_names_identifiers_or_placeholders(self):
         names = ", ".join("Proper Name" for _number in range(40))
-        rows = build_inventory({1: "NPC 1 Dialog Placeholder 1165694", 2: names}, {}, {}, {})
-        self.assertEqual(rows[0]["content_class"], "unused_dialog_placeholder")
-        self.assertEqual(rows[0]["exclusion_reason"], "unresolved placeholder label, not a player-facing phrase")
-        self.assertEqual(rows[1]["content_class"], "proper_name_catalog")
-        self.assertTrue(rows[1]["translation_excluded"])
+        rows = build_inventory({1: "NPC 1 Dialog Placeholder 1165694", 2: names,
+                                3: "LOP", 4: "CALLBACK_TRAP_STOP_ANIM", 5: "dynfix.txt"}, {}, {}, {})
+        for row in rows:
+            self.assertTrue(row["needs_translation"])
+            self.assertFalse(row["translation_excluded"])
+            self.assertEqual(row["usage_status"], "unknown_without_reference_index_or_runtime_trace")
+
+    def test_words_of_power_are_exactly_extracted_and_preserved(self):
+        words = load_words_of_power()
+        self.assertEqual(len(words), 137)
+        for value in ("In Mani", "In Vas Mani", "Kal Vas Flam", "An Ex Por", "Corp Por",
+                      "Vas Ort Flam", "Kal Ort Por", "In Por Ylem"):
+            self.assertIn(value, words)
+            self.assertEqual(content_class(value)[0], "words_of_power")
+            self.assertIsNotNone(content_class(value)[1])
+        self.assertEqual(content_class("REL WIS")[0], "words_of_power")
+        self.assertEqual(content_class("Corp Por!")[0], "words_of_power")
+
+    def test_only_verified_nontext_and_words_of_power_are_excluded(self):
+        for source in ("", "<br>~1_NAME~", "123!", "♫", "In Mani"):
+            _category, exclusion = content_class(source)
+            self.assertIsNotNone(exclusion)
+        for source in ("NPC", "Dragon", "A", "inside file.txt", "CALLBACK_TRAP_STOP_ANIM"):
+            _category, exclusion = content_class(source)
+            self.assertIsNone(exclusion)
+
+    def test_empty_cliloc_strings_never_reuse_duplicate_korean_translations(self):
+        rows = build_inventory({1: "", 2: ""}, {1: "빈 원문 번역"}, {}, {})
+        self.assertFalse(rows[1]["runtime_duplicate_reused"])
+        self.assertEqual(rows[1]["effective_translation"], "")
+        self.assertEqual(rows[1]["usage_status"], "verified_nontextual")
 
     def test_extract_writes_id_preserving_batches_and_inventory(self):
         with tempfile.TemporaryDirectory() as temp:

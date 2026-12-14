@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter, defaultdict
 import json
+from functools import lru_cache
 from pathlib import Path
 import re
 import sys
@@ -23,6 +24,85 @@ HTML_TAG = re.compile(
 WORD = re.compile(r"[A-Za-z]+")
 IDENTIFIER = re.compile(r"^(?:0x[0-9a-f]+|[A-Z][A-Z0-9_]{2,}|[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9_-]+)+|[a-z]+[A-Z][A-Za-z0-9]*)$")
 NPC_DIALOG_PLACEHOLDER = re.compile(r"^NPC\s+\d+\s+Dialog\s+Placeholder\s+\d+$", re.I)
+SPELL_DATA_ROOT = Path(__file__).resolve().parents[1] / "Assets/Scripts/ClassicUO/src/ClassicUO.Client/Game/Data"
+PROTECTED_PHRASES_PATH = Path(__file__).resolve().parents[1] / "Assets/Resources/Localization/ko-KR/protected-special-phrases.json"
+
+
+def _split_csharp_arguments(source: str) -> list[str]:
+    arguments, start, depth = [], 0, 0
+    in_string = escaped = False
+    for index, char in enumerate(source):
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+        elif char == "," and depth == 0:
+            arguments.append(source[start:index].strip())
+            start = index + 1
+    arguments.append(source[start:].strip())
+    return arguments
+
+
+@lru_cache(maxsize=1)
+def load_words_of_power(spell_data_root: Path = SPELL_DATA_ROOT) -> frozenset[str]:
+    """Read the exact cast words from ClassicUO SpellDefinition declarations."""
+    words = set()
+    pattern = re.compile(r"new\s+SpellDefinition\s*\(")
+    for path in sorted(spell_data_root.glob("Spells*.cs")):
+        content = path.read_text(encoding="utf-8-sig")
+        cursor = 0
+        while match := pattern.search(content, cursor):
+            start = match.end()
+            depth, in_string, escaped, end = 1, False, False, start
+            while end < len(content) and depth:
+                char = content[end]
+                if in_string:
+                    if escaped:
+                        escaped = False
+                    elif char == "\\":
+                        escaped = True
+                    elif char == '"':
+                        in_string = False
+                elif char == '"':
+                    in_string = True
+                elif char == "(":
+                    depth += 1
+                elif char == ")":
+                    depth -= 1
+                end += 1
+            if depth:
+                raise ValueError(f"unterminated SpellDefinition in {path}")
+            arguments = _split_csharp_arguments(content[start:end - 1])
+            # SpellDefinition has two overloads: PowerWords is argument 4
+            # when the small icon is explicit, otherwise argument 3.
+            for index in (4, 3):
+                if index < len(arguments) and re.fullmatch(r'"[^"\n]*"', arguments[index]):
+                    value = arguments[index][1:-1]
+                    if value:
+                        words.add(value)
+                    break
+            cursor = end
+    return frozenset(words)
+
+
+WORDS_OF_POWER_CASEFOLD = frozenset(word.casefold() for word in load_words_of_power())
+
+
+@lru_cache(maxsize=1)
+def load_protected_special_phrases() -> frozenset[int]:
+    if not PROTECTED_PHRASES_PATH.is_file():
+        return frozenset()
+    raw = json.loads(PROTECTED_PHRASES_PATH.read_text(encoding="utf-8"))
+    return frozenset(int(number) for number in raw)
 
 PRIORITY_RULES = (
     ("P0", re.compile(r"\b(item|weapon|armor|armour|shield|helm|boots|gloves|ring|amulet|property|attribute|hit chance|damage|monster|creature|npc|town|city|dungeon|combat|attack|defend|system message|you have been|you are)\b", re.I)),
@@ -92,7 +172,11 @@ def normalized_html_tags(text: str) -> list[str]:
     return normalized
 
 
-def content_class(source: str) -> tuple[str, str | None]:
+def content_class(source: str, words_of_power: frozenset[str] | None = None) -> tuple[str, str | None]:
+    normalized_power = source.strip().strip(" \t\r\n.,!?;:'\"()[]{}").casefold()
+    folded = WORDS_OF_POWER_CASEFOLD if words_of_power is None else frozenset(word.casefold() for word in words_of_power)
+    if normalized_power in folded:
+        return "words_of_power", "verified cast phrase in ClassicUO SpellDefinition; preserve verbatim"
     stripped = HTML_TAG.sub("", source)
     stripped = PLACEHOLDERS.sub("", stripped).strip()
     if not stripped:
@@ -100,17 +184,19 @@ def content_class(source: str) -> tuple[str, str | None]:
     if not any(char.isalpha() for char in stripped):
         return "numeric_symbol", "numbers and punctuation only"
     if NPC_DIALOG_PLACEHOLDER.fullmatch(stripped):
-        return "unused_dialog_placeholder", "unresolved placeholder label, not a player-facing phrase"
-    if len(stripped) <= 4 and stripped.isascii() and stripped.isalpha() and stripped.upper() == stripped:
-        return "standard_abbreviation", "short established acronym; preserve as written"
+        return "unresolved_dialog_label", None
     if IDENTIFIER.fullmatch(stripped) and ("_" in stripped or "." in stripped or any(char.isupper() for char in stripped[1:])):
-        return "internal_identifier", "code-like identifier or resource filename"
+        return "internal_identifier_candidate", None
     name_parts = [part.strip() for part in stripped.split(",")]
     capitalized_names = sum(bool(re.match(r"^[A-Z][A-Za-z' -]*$", part)) for part in name_parts)
     if len(stripped) > 300 and len(name_parts) >= 30 and capitalized_names / len(name_parts) >= 0.9:
-        return "proper_name_catalog", "catalog of proper names; preserve names as source data"
+        return "proper_name_catalog_candidate", None
     if IDENTIFIER.fullmatch(stripped):
-        return "internal_identifier", None
+        return "internal_identifier_candidate", None
+    if stripped.isascii() and stripped.isalpha() and stripped.upper() == stripped:
+        return "abbreviation_candidate", None
+    if len(stripped) <= 4 and stripped.isascii() and stripped.isalpha():
+        return "short_text_candidate", None
     for category, pattern in CATEGORY_RULES:
         if pattern.search(source):
             return category, None
@@ -140,6 +226,10 @@ def build_inventory(english: dict[int, str], korean: dict[int, str], overlay: di
     for number, source in sorted(english.items()):
         existing = effective_existing(source, number, korean, overlay, glossary)
         category, exclusion = content_class(source)
+        preserved_phrase = number in load_protected_special_phrases()
+        if preserved_phrase:
+            category = "preserved_special_phrase"
+            exclusion = "ID-verified original special ability/cast phrase; preserve verbatim"
         hangul_translation = bool(HANGUL.search(existing))
         untranslated = not hangul_translation
         excluded = exclusion is not None
@@ -151,6 +241,10 @@ def build_inventory(english: dict[int, str], korean: dict[int, str], overlay: di
             "existing_korean": korean.get(number, ""),
             "source_effective_translation": existing,
             "effective_translation": corrected_existing,
+            "has_korean_source_id": number in korean,
+            "has_korean_source_translation": bool(HANGUL.search(korean.get(number, ""))),
+            "has_overlay_translation": number in overlay and bool(HANGUL.search(overlay.get(number, ""))),
+            "has_glossary_translation": source in glossary and bool(HANGUL.search(glossary.get(source, ""))),
             "needs_translation": untranslated and not excluded,
             "needs_repair": bool(existing_format_errors),
             "automatic_placeholder_correction": placeholder_corrected,
@@ -158,7 +252,9 @@ def build_inventory(english: dict[int, str], korean: dict[int, str], overlay: di
             "exclusion_reason": exclusion if excluded else "",
             "content_class": category,
             "content_category": category,
-            "requires_manual_review": category == "internal_identifier",
+            "requires_manual_review": exclusion is None and category not in {
+                "format_only", "numeric_symbol", "words_of_power"
+            },
             "priority": priority(source, category),
             "placeholders": placeholder_list(source),
             "html_tags": normalized_html_tags(source),
@@ -166,7 +262,10 @@ def build_inventory(english: dict[int, str], korean: dict[int, str], overlay: di
             "html_tag_variation": Counter(normalized_html_tags(source)) != Counter(normalized_html_tags(existing)),
             "line_breaks": source.count("\n"),
             "format_errors": existing_format_errors,
-            "usage_status": "unknown_without_reference_index_or_runtime_trace",
+            "usage_status": ("verified_nontextual" if category in {"format_only", "numeric_symbol"}
+                             else "verified_words_of_power" if category == "words_of_power"
+                             else "verified_preserved_phrase" if category == "preserved_special_phrase"
+                             else "unknown_without_reference_index_or_runtime_trace"),
             "duplicate_of_id": None,
             "same_source_as_id": None,
             "translation_reused_from_id": None,
@@ -187,7 +286,7 @@ def build_inventory(english: dict[int, str], korean: dict[int, str], overlay: di
         else:
             first_by_source[source] = record["cliloc_id"]
 
-        if not HANGUL.search(record["effective_translation"]) and source in reusable_translation_by_source:
+        if source and not HANGUL.search(record["effective_translation"]) and source in reusable_translation_by_source:
             translated_id, translation = reusable_translation_by_source[source]
             if not record["translation_excluded"]:
                 record["translation_reused_from_id"] = translated_id
@@ -195,7 +294,7 @@ def build_inventory(english: dict[int, str], korean: dict[int, str], overlay: di
                 record["runtime_duplicate_reused"] = True
                 record["effective_translation"] = translation
                 record["needs_translation"] = False
-        elif HANGUL.search(record["effective_translation"]) and not record["format_errors"]:
+        elif source and HANGUL.search(record["effective_translation"]) and not record["format_errors"]:
             reusable_translation_by_source.setdefault(source, (record["cliloc_id"], record["effective_translation"]))
 
         if record["needs_translation"] or record["needs_repair"]:
@@ -215,6 +314,7 @@ def write_jsonl(path: Path, records: list[dict]) -> None:
 def inventory_report(records: list[dict], english: dict[int, str], korean: dict[int, str], duplicate_enu: list[int], duplicate_kor: list[int]) -> dict:
     counts = Counter(record["content_class"] for record in records)
     content_counts = Counter(record["content_category"] for record in records)
+    exclusion_reasons = Counter(record["exclusion_reason"] for record in records if record["translation_excluded"])
     raw_untranslated = sum(1 for record in records if not HANGUL.search(record["source_effective_translation"]))
     untranslated = sum(1 for record in records if not HANGUL.search(record["effective_translation"]))
     raw_placeholder_errors = sum("placeholder mismatch" in format_errors(record["english"], record["source_effective_translation"])
@@ -238,9 +338,22 @@ def inventory_report(records: list[dict], english: dict[int, str], korean: dict[
         "translation_excluded_entries": excluded,
         "existing_effective_hangul_translation_entries": len(english) - raw_untranslated,
         "runtime_effective_hangul_translation_entries": len(english) - untranslated,
+        "existing_korean_translation_ids": sum(record["has_korean_source_translation"] for record in records),
+        "new_overlay_korean_translation_ids_on_non_hangul_korean_entries": sum(
+            record["has_overlay_translation"] and not record["has_korean_source_translation"] for record in records
+        ),
+        "new_overlay_translations_for_absent_korean_ids": sum(
+            record["has_overlay_translation"] and not record["has_korean_source_id"] for record in records
+        ),
         "actual_translation_target_entries": target_ids,
+        "translated_target_entries": translated_target_ids,
         "actual_target_untranslated_entries": sum(record["needs_translation"] for record in records),
         "translation_excluded_entries": excluded,
+        "verified_preserved_words_of_power": sum(record["content_category"] == "words_of_power" for record in records),
+        "verified_preserved_special_phrases": sum(record["content_category"] == "preserved_special_phrase" for record in records),
+        "spell_source_words_of_power": len(load_words_of_power()),
+        "usage_unconfirmed_target_entries": sum(not record["translation_excluded"] for record in records),
+        "exclusions_by_reason": dict(sorted(exclusion_reasons.items())),
         "completed_unique_translation_strings": len(completed_unique_targets),
         "unique_translation_strings": len(all_unique_targets),
         "unique_translation_work_items": work_ids,

@@ -84,6 +84,60 @@ namespace ClassicUO.Assets
                 ApplyKoreanOverrides();
                 ApplyKoreanPlaceholderCorrections(englishEntries);
                 ApplyDuplicateKoreanStrings(englishEntries);
+                ApplyWordsOfPower(englishEntries);
+            }
+        }
+
+        private void ApplyWordsOfPower(Dictionary<int, string> englishEntries)
+        {
+            UnityEngine.TextAsset asset = UnityEngine.Resources.Load<UnityEngine.TextAsset>(
+                "Localization/ko-KR/words-of-power"
+            );
+
+            if (asset == null || string.IsNullOrWhiteSpace(asset.text))
+            {
+                return;
+            }
+
+            HashSet<string> values = JsonSerializer.Deserialize<HashSet<string>>(asset.text);
+            if (values == null || values.Count == 0)
+            {
+                return;
+            }
+
+            HashSet<string> words = new HashSet<string>(values, StringComparer.OrdinalIgnoreCase);
+
+            foreach (KeyValuePair<int, string> entry in englishEntries)
+            {
+                string power = entry.Value.Trim(' ', '\t', '\r', '\n', '.', ',', '!', '?', ';', ':', '\'', '"', '(', ')', '[', ']', '{', '}');
+                if (words.Contains(power))
+                {
+                    // Words of Power are game audio/animation cues and remain verbatim.
+                    _entries[entry.Key] = string.Intern(entry.Value);
+                }
+            }
+
+            UnityEngine.TextAsset protectedAsset = UnityEngine.Resources.Load<UnityEngine.TextAsset>(
+                "Localization/ko-KR/protected-special-phrases"
+            );
+
+            if (protectedAsset == null || string.IsNullOrWhiteSpace(protectedAsset.text))
+            {
+                return;
+            }
+
+            HashSet<int> protectedPhrases = JsonSerializer.Deserialize<HashSet<int>>(protectedAsset.text);
+            if (protectedPhrases == null)
+            {
+                return;
+            }
+
+            foreach (int id in protectedPhrases)
+            {
+                if (englishEntries.TryGetValue(id, out string source))
+                {
+                    _entries[id] = string.Intern(source);
+                }
             }
         }
 
@@ -163,7 +217,8 @@ namespace ClassicUO.Assets
             Dictionary<string, string> translatedByEnglish = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (KeyValuePair<int, string> entry in englishEntries)
             {
-                if (_entries.TryGetValue(entry.Key, out string translated)
+                if (!string.IsNullOrEmpty(entry.Value)
+                    && _entries.TryGetValue(entry.Key, out string translated)
                     && ContainsHangul(translated)
                     && !translatedByEnglish.ContainsKey(entry.Value))
                 {
@@ -173,6 +228,11 @@ namespace ClassicUO.Assets
 
             foreach (KeyValuePair<int, string> entry in englishEntries)
             {
+                if (string.IsNullOrEmpty(entry.Value))
+                {
+                    continue;
+                }
+
                 if (_entries.TryGetValue(entry.Key, out string current) && ContainsHangul(current))
                 {
                     continue;

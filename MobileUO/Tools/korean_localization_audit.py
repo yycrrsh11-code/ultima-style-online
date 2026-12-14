@@ -146,44 +146,63 @@ def duplicate_cliloc_ids(path):
 
 
 def compare_cliloc_languages(english, korean, id_translations, glossary):
-    effective = dict(english)
-    effective.update(korean)
-    for number, source in list(effective.items()):
+    direct_effective = dict(english)
+    direct_effective.update(korean)
+    for number, source in list(direct_effective.items()):
         if source in glossary:
-            effective[number] = glossary[source]
-    effective.update(id_translations)
+            direct_effective[number] = glossary[source]
+    direct_effective.update(id_translations)
+    effective = dict(direct_effective)
 
     english_ids = set(english)
     korean_ids = set(korean)
     missing_raw = sorted(english_ids - korean_ids)
     unknown_korean = sorted(korean_ids - english_ids)
-    translated_ids = sorted(
+    direct_translated_ids = sorted(
         number for number in english_ids
-        if effective.get(number) != english[number] and re.search(r"[가-힣]", effective.get(number, ""))
-    )
-    english_remaining = sorted(
-        number for number in english_ids
-        if not re.search(r"[가-힣]", effective.get(number, ""))
+        if direct_effective.get(number) != english[number]
+        and re.search(r"[가-힣]", direct_effective.get(number, ""))
     )
     raw_placeholder_errors = []
     placeholder_errors = []
     runtime_correctable_placeholders = []
     for number in english_ids:
-        translated = effective.get(number, "")
+        translated = direct_effective.get(number, "")
         if translated == english[number] or Counter(placeholder_tokens(english[number])) == Counter(placeholder_tokens(translated)):
             continue
         raw_placeholder_errors.append(number)
         corrected = canonicalize_cliloc_placeholders(english[number], translated)
         if corrected is not None and Counter(placeholder_tokens(english[number])) == Counter(placeholder_tokens(corrected)):
             runtime_correctable_placeholders.append(number)
+            effective[number] = corrected
         else:
             placeholder_errors.append(number)
     raw_placeholder_errors.sort()
     placeholder_errors.sort()
     runtime_correctable_placeholders.sort()
+
+    translated_by_source = {}
+    for number, source in english.items():
+        translated = effective.get(number, "")
+        if source and re.search(r"[가-힣]", translated):
+            translated_by_source.setdefault(source, translated)
+    runtime_duplicate_ids = []
+    for number, source in english.items():
+        if source and not re.search(r"[가-힣]", effective.get(number, "")) and source in translated_by_source:
+            effective[number] = translated_by_source[source]
+            runtime_duplicate_ids.append(number)
+
+    translated_ids = sorted(number for number in english_ids
+                            if effective.get(number) != english[number]
+                            and re.search(r"[가-힣]", effective.get(number, "")))
+    direct_english_remaining = sorted(number for number in english_ids
+                                      if not re.search(r"[가-힣]", direct_effective.get(number, "")))
+    english_remaining = sorted(number for number in english_ids
+                               if not re.search(r"[가-힣]", effective.get(number, "")))
     additional_ids = sorted(
         number for number in missing_raw
-        if effective.get(number) != english[number] and re.search(r"[가-힣]", effective.get(number, ""))
+        if effective.get(number) != english[number]
+        and re.search(r"[가-힣]", effective.get(number, ""))
     )
     additional_override_ids = sorted(
         number for number in id_translations
@@ -196,6 +215,10 @@ def compare_cliloc_languages(english, korean, id_translations, glossary):
         "korean_source_entries": len(korean),
         "korean_source_hangul_entries": sum(1 for value in korean.values() if re.search(r"[가-힣]", value)),
         "effective_hangul_translations": len(translated_ids),
+        "direct_effective_hangul_translations": len(direct_translated_ids),
+        "runtime_duplicate_reused_ids": len(runtime_duplicate_ids),
+        "runtime_duplicate_reused_id_sample": runtime_duplicate_ids[:100],
+        "direct_english_state_entries": len(direct_english_remaining),
         "english_state_entries": len(english_remaining),
         "missing_korean_ids": len(missing_raw),
         "missing_korean_id_sample": missing_raw[:100],

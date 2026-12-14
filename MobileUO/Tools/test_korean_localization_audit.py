@@ -39,6 +39,17 @@ class KoreanLocalizationAuditTests(unittest.TestCase):
             report = font_coverage(["\x08"], path)
         self.assertEqual(report["unsupported_characters"], "")
 
+    def test_legacy_music_and_heart_symbols_have_real_fallback_glyph_bitmaps(self):
+        font = ROOT / "Assets/Resources/Localization/Fonts/unifont-kor.mul.bytes"
+        data = font.read_bytes()
+        for symbol in "♪♫❤":
+            offset = struct.unpack_from("<I", data, ord(symbol) * 4)[0]
+            self.assertGreater(offset, 0)
+            x, y, width, height = struct.unpack_from("<bbbb", data, offset)
+            self.assertEqual((x, y, width, height), (-1, 0, 16, 16))
+            self.assertTrue(any(data[offset + 4:offset + 36]))
+        self.assertEqual(font_coverage(["♪♫❤"], font)["unsupported_character_count"], 0)
+
     def test_bundled_classicuo_font_contains_korean_ui_glyphs(self):
         font = ROOT / "Assets/Resources/Localization/Fonts/unifont-kor.mul.bytes"
         coverage = font_coverage(["한글 테스트 123"], font)
@@ -96,6 +107,17 @@ class KoreanLocalizationAuditTests(unittest.TestCase):
         self.assertEqual(report["additional_id_override_translations"], 1)
         self.assertEqual(report["placeholder_mismatches"], 0)
         self.assertEqual(report["effective_translation_rate_percent"], 75.0)
+
+    def test_cliloc_audit_models_runtime_reuse_for_duplicate_english_strings(self):
+        report = compare_cliloc_languages(
+            {100: "Same message", 200: "Same message", 300: "Different", 400: "", 500: ""},
+            {100: "같은 문구", 400: "빈 원문 번역"}, {}, {}
+        )
+        self.assertEqual(report["direct_effective_hangul_translations"], 2)
+        self.assertEqual(report["runtime_duplicate_reused_ids"], 1)
+        self.assertEqual(report["effective_hangul_translations"], 3)
+        self.assertEqual(report["direct_english_state_entries"], 3)
+        self.assertEqual(report["english_state_entries"], 2)
 
     def test_cliloc_audit_separates_safe_variable_case_fix_from_real_missing_variable(self):
         report = compare_cliloc_languages(
