@@ -11,7 +11,7 @@ namespace ClassicUO.Game.UI.Gumps
     {
         private const int PageSize = 12;
         private const int Previous = 1;
-        private const int Next = 2;
+        private const int NextPage = 2;
         private const int ItemsTab = 3;
         private const int AttributesTab = 4;
         private const int HistoryTab = 17;
@@ -53,7 +53,7 @@ namespace ClassicUO.Game.UI.Gumps
             AddButton("장비 속성", 104, 36, 106, 26, AttributesTab);
             AddButton("획득 기록", 214, 36, 66, 26, HistoryTab);
             AddButton("←", 282, 36, 32, 26, Previous);
-            AddButton("→", 318, 36, 32, 26, Next);
+            AddButton("→", 318, 36, 32, 26, NextPage);
 
             if (_tab == 0)
             {
@@ -101,11 +101,11 @@ namespace ClassicUO.Game.UI.Gumps
                 return;
             }
 
-            if (buttonID == Previous || buttonID == Next)
+            if (buttonID == Previous || buttonID == NextPage)
             {
                 int itemCount = _tab == 0 ? Categories.Length : _tab == 1 ? Attributes.Length : World.AutoHuntManager.LootHistory.Count;
                 int maxPage = Math.Max(0, (itemCount + PageSize - 1) / PageSize - 1);
-                Replace(_tab, Math.Max(0, Math.Min(maxPage, _page + (buttonID == Next ? 1 : -1))));
+                Replace(_tab, Math.Max(0, Math.Min(maxPage, _page + (buttonID == NextPage ? 1 : -1))));
                 return;
             }
 
@@ -155,8 +155,8 @@ namespace ClassicUO.Game.UI.Gumps
                 case Imbuing: settings.LootImbuingMaterials = !settings.LootImbuingMaterials; break;
                 case Carve: settings.CarveCorpses = !settings.CarveCorpses; break;
                 case Scissor: settings.CutHidesWithShears = !settings.CutHidesWithShears; break;
-                case Weight: settings.MaximumLootWeightPercent = Next(settings.MaximumLootWeightPercent, 70, 80, 90, 95, 100); break;
-                case ItemCount: settings.MaximumLootItemCount = Next(settings.MaximumLootItemCount, 50, 100, 120, 200, 250); break;
+                case Weight: settings.MaximumLootWeightPercent = CycleSetting(settings.MaximumLootWeightPercent, 70, 80, 90, 95, 100); break;
+                case ItemCount: settings.MaximumLootItemCount = CycleSetting(settings.MaximumLootItemCount, 50, 100, 120, 200, 250); break;
                 case Condition:
                     settings.LootConditionMode = (AutoHuntLootConditionMode)(((int)settings.LootConditionMode + 1) % 3);
                     break;
@@ -214,7 +214,7 @@ namespace ClassicUO.Game.UI.Gumps
             return values[(index + 1 + values.Length) % values.Length];
         }
 
-        private static int Next(int current, params int[] values)
+        private static int CycleSetting(int current, params int[] values)
         {
             int index = Array.IndexOf(values, current);
             return values[(index + 1 + values.Length) % values.Length];

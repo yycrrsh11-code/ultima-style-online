@@ -8,6 +8,15 @@ public class BootState : IState
 
     private void ContinueBoot()
     {
+#if UNITY_ANDROID && !UNITY_EDITOR
+        var dedicated = ServerConfigurationModel.GetDedicatedConfiguration();
+        if (dedicated != null)
+        {
+            ServerConfigurationModel.ActiveConfiguration = dedicated;
+            StateManager.GoToState<DownloadState>();
+            return;
+        }
+#endif
         if (ServerConfigurationModel.DefaultConfiguration != null)
         {
             ServerConfigurationModel.ActiveConfiguration = ServerConfigurationModel.DefaultConfiguration;

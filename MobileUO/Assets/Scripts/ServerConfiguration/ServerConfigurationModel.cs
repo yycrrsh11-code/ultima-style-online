@@ -35,6 +35,51 @@ public static class ServerConfigurationModel
         SupportedServerConfigurations = new List<ServerConfiguration>(serverConfigurations);
     }
 
+    // The dedicated Android client opens the official shard, without requiring
+    // users to add a server or re-download an existing local profile.
+    public static ServerConfiguration GetDedicatedConfiguration()
+    {
+        const string name = "Ultima Style Online";
+        var official = SupportedServerConfigurations?.FirstOrDefault(x => x.Name == name);
+        if (official == null || ServerConfigurations == null)
+            return null;
+
+        var saved = ServerConfigurations.FirstOrDefault(x => x.Name == name);
+        if (saved == null)
+        {
+            saved = official.Clone();
+            // Reuse a manually named profile for this exact shard, if available.
+            var existing = ServerConfigurations.FirstOrDefault(x =>
+                string.Equals(x.UoServerUrl, official.UoServerUrl, StringComparison.OrdinalIgnoreCase) &&
+                x.UoServerPort == official.UoServerPort &&
+                string.Equals(x.FileDownloadServerUrl, official.FileDownloadServerUrl, StringComparison.OrdinalIgnoreCase) &&
+                x.FileDownloadServerPort == official.FileDownloadServerPort &&
+                x.ClientVersion == official.ClientVersion);
+            if (existing != null)
+                saved = existing;
+            else
+                AddServerConfiguration(saved);
+        }
+
+        bool sameFiles =
+            string.Equals(saved.FileDownloadServerUrl, official.FileDownloadServerUrl, StringComparison.OrdinalIgnoreCase) &&
+            saved.FileDownloadServerPort == official.FileDownloadServerPort &&
+            saved.ClientVersion == official.ClientVersion;
+        if (!sameFiles)
+            saved.AllFilesDownloaded = false;
+        saved.UoServerUrl = official.UoServerUrl;
+        saved.UoServerPort = official.UoServerPort;
+        saved.FileDownloadServerUrl = official.FileDownloadServerUrl;
+        saved.FileDownloadServerPort = official.FileDownloadServerPort;
+        saved.ClientVersion = official.ClientVersion;
+        saved.UseEncryption = official.UseEncryption;
+        saved.SupportedServer = true;
+        DefaultConfiguration = saved;
+        PlayerPrefs.SetString(defaultConfigurationNameKey, saved.Name);
+        SaveServerConfigurations();
+        return saved;
+    }
+
     private static ServerConfiguration GetDefaultConfiguration()
     {
         var defaultConfigurationName = PlayerPrefs.GetString(defaultConfigurationNameKey, string.Empty);
