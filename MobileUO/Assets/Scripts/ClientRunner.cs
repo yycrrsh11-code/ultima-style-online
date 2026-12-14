@@ -23,6 +23,7 @@ using Texture2D = Microsoft.Xna.Framework.Graphics.Texture2D;
 
 public class ClientRunner : MonoBehaviour
 {
+	private const string DungeonTravelCommand = "[DungeonTravel";
 	[SerializeField]
 	public bool useGraphicsDrawTexture;
 	[SerializeField]
@@ -98,6 +99,14 @@ public class ClientRunner : MonoBehaviour
 		if (Client.Game != null)
 		{
 			Client.Game.EscOverride = true;
+		}
+	}
+
+	public void OpenDungeonTravel()
+	{
+		if (Client.Game?.Scene is GameScene && NetClient.Socket.IsConnected)
+		{
+			GameActions.Say(DungeonTravelCommand);
 		}
 	}
 

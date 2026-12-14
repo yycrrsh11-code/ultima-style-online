@@ -11,6 +11,8 @@ PACKET_SOURCE = (
     ROOT
     / "Assets/Scripts/ClassicUO/src/ClassicUO.Client/Network/PacketHandlers.cs"
 )
+MENU_SOURCE = ROOT / "Assets/Scripts/MenuPresenter.cs"
+CLIENT_RUNNER_SOURCE = ROOT / "Assets/Scripts/ClientRunner.cs"
 
 
 class MobileControlRegressionTests(unittest.TestCase):
@@ -35,6 +37,16 @@ class MobileControlRegressionTests(unittest.TestCase):
             display_map.index("UIManager.GetGump<MapGump>(serial)?.Dispose();"),
             display_map.index("MapGump gump = new MapGump"),
         )
+
+    def test_mobile_travel_menu_sends_server_command_only_in_game(self):
+        menu = MENU_SOURCE.read_text(encoding="utf-8")
+        runner = CLIENT_RUNNER_SOURCE.read_text(encoding="utf-8")
+
+        self.assertIn('travelMenuEntry.text = "순간이동";', menu)
+        self.assertIn("travelButton.onClick.AddListener(clientRunner.OpenDungeonTravel);", menu)
+        self.assertIn('private const string DungeonTravelCommand = "[DungeonTravel";', runner)
+        self.assertIn("Client.Game?.Scene is GameScene && NetClient.Socket.IsConnected", runner)
+        self.assertIn("GameActions.Say(DungeonTravelCommand);", runner)
 
 
 if __name__ == "__main__":
