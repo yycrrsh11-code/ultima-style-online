@@ -28,6 +28,23 @@ mobile, account, Gump, menu, hue-picker, and send queues. The server's
 the world; compressed packet ABI and the actual client transition must be
 tested separately.
 
+### Character skill and stat caps
+
+The Linux patch sets `SkillCap=1000`, `TotalSkillCap=12000`, `TotalStatCap=225`,
+and base `StrCap`, `DexCap`, and `IntCap` to 125 in `Config/PlayerCaps.cfg`.
+The fixed-point total skill cap is 12000 (1200.0 skill points). On player
+character load, the patch refreshes saved cap fields without changing base skill
+or stat values. Existing per-skill caps below 100 remain at 100; power-scroll
+caps are preserved through 120 and caps above 120 are bounded to 120. A
+malformed scroll above 120 is rejected. Enhanced stat caps are left intact so
+existing stat-scroll behavior is preserved.
+
+These remain source changes until the normal backed-up server updater is
+intentionally run. Existing characters migrate when loaded after that update;
+this repository operation does not rewrite character or world saves.
+
+The source checks run with `python3 -m unittest discover -s deployment/servuo/tests`.
+
 One-command install from the VPS after this branch is pushed:
 
 ```sh

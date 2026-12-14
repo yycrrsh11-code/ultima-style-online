@@ -10,27 +10,66 @@ import os
 
 root = Path(os.environ['SERVUO_DIR'])
 
+def read_text(p):
+    with p.open('r', encoding='utf-8', newline='') as stream:
+        return stream.read()
+
+def write_text(p, text):
+    with p.open('w', encoding='utf-8', newline='') as stream:
+        stream.write(text)
+
+def normalize_newlines(value, reference):
+    newline = '\r\n' if '\r\n' in reference else '\n'
+    return value.replace('\r\n', '\n').replace('\n', newline)
+
 def replace(path, old, new):
     p = root / path
-    text = p.read_text()
-    if old not in text:
-        if new in text:
-            return
+    text = read_text(p)
+    old_text = normalize_newlines(old, text)
+    new_text = normalize_newlines(new, text)
+    if new_text in text:
+        return
+    if old_text not in text:
         raise SystemExit(f'expected source text not found: {path}: {old!r}')
-    p.write_text(text.replace(old, new, 1))
+    write_text(p, text.replace(old_text, new_text, 1))
 
 def replace_all(path, old, new):
     p = root / path
-    text = p.read_text()
-    if old not in text:
-        if new in text:
+    text = read_text(p)
+    old_text = normalize_newlines(old, text)
+    new_text = normalize_newlines(new, text)
+    if old_text not in text:
+        if new_text in text:
             return
         raise SystemExit(f'expected source text not found: {path}: {old!r}')
-    p.write_text(text.replace(old, new))
+    write_text(p, text.replace(old_text, new_text))
+
+def set_player_caps():
+    p = root / 'Config/PlayerCaps.cfg'
+    text = read_text(p)
+    values = {
+        'SkillCap': '1000',
+        'TotalSkillCap': '12000',
+        'TotalStatCap': '225',
+        'StrCap': '125',
+        'DexCap': '125',
+        'IntCap': '125',
+        'StatCap': '125',
+    }
+    lines = text.splitlines()
+    for key, value in values.items():
+        matches = [i for i, line in enumerate(lines) if line.startswith(key + '=')]
+        if len(matches) != 1:
+            raise SystemExit(f'expected exactly one active {key} in Config/PlayerCaps.cfg')
+        lines[matches[0]] = f'{key}={value}'
+    newline = '\r\n' if '\r\n' in text else '\n'
+    updated = newline.join(lines) + (newline if text.endswith('\n') else '')
+    if updated != text:
+        write_text(p, updated)
 
 def set_data_path():
     p = root / 'Config/DataPath.cfg'
-    text = p.read_text()
+    text = read_text(p)
     target = 'CustomPath=/srv/uo-client'
     if target in text:
         return
@@ -38,7 +77,8 @@ def set_data_path():
     for i, line in enumerate(lines):
         if line.startswith('#CustomPath=') or line.startswith('CustomPath='):
             lines[i] = target
-            p.write_text('\n'.join(lines) + ('\n' if text.endswith('\n') else ''))
+            newline = '\r\n' if '\r\n' in text else '\n'
+            write_text(p, newline.join(lines) + (newline if text.endswith('\n') else ''))
             return
     raise SystemExit('expected CustomPath setting not found: Config/DataPath.cfg')
 
@@ -46,10 +86,52 @@ replace('Config/Accounts.cfg', 'AutoCreateAccounts=True', 'AutoCreateAccounts=Fa
 replace('Config/Accounts.cfg', 'ProtectPasswords=NewCrypt', 'ProtectPasswords=NewSecureCrypt')
 replace('Config/Compiler.cfg', 'Dynamic=True', 'Dynamic=False')
 set_data_path()
+set_player_caps()
+
+# Existing character saves carry their own caps. Refresh only cap fields while
+# loading; base skill/stat values and stored scroll effects remain untouched.
+replace(
+    'Server/Mobile.cs',
+    'm_Player = reader.ReadBool();',
+    '''m_Player = reader.ReadBool();
+
+                        if (m_Player)
+                        {
+                            m_StatCap = Config.Get("PlayerCaps.TotalStatCap", 225);
+                            m_StrCap = Config.Get("PlayerCaps.StrCap", 125);
+                            m_DexCap = Config.Get("PlayerCaps.DexCap", 125);
+                            m_IntCap = Config.Get("PlayerCaps.IntCap", 125);
+                            if (m_Skills != null)
+                            {
+                                m_Skills.Cap = Config.Get("PlayerCaps.TotalSkillCap", 12000);
+                                int basicSkillCap = Config.Get("PlayerCaps.SkillCap", 1000);
+                                foreach (Skill skill in m_Skills)
+                                {
+                                    if (skill.CapFixedPoint < basicSkillCap)
+                                        skill.CapFixedPoint = basicSkillCap;
+                                    else if (skill.CapFixedPoint > 1200)
+                                        skill.CapFixedPoint = 1200;
+                                }
+                            }
+                        }''',
+)
+
+# Normal power scroll generation tops out at 120. Reject malformed or legacy
+# scrolls above that limit without consuming them.
+replace(
+    'Scripts/Items/Consumables/PowerScroll.cs',
+    '            if (skill == null)\n                return false;\n',
+    '            if (skill == null)\n                return false;\n\n'
+    '            if (this.Value > 120.0)\n'
+    '            {\n'
+    '                from.SendLocalizedMessage(1049511, this.GetNameLocalized());\n'
+    '                return false;\n'
+    '            }\n',
+)
 
 def patch_console_commands():
     p = root / 'Scripts/Misc/ConsoleCommands.cs'
-    text = p.read_text()
+    text = read_text(p)
     old = '_Listen.BeginInvoke(r => ProcessInput(_Listen.EndInvoke(r)), null);'
     if 'private static void ListenAsync()' not in text:
         if text.count(old) != 2:
@@ -59,15 +141,15 @@ def patch_console_commands():
         method = '''\t\tprivate static void ListenAsync()\n\t\t{\n\t\t\t// Delegate.BeginInvoke is not implemented by .NET Core/Linux.\n\t\t\tThreadPool.QueueUserWorkItem(_ => ProcessInput(_Listen()));\n\t\t}\n\n'''
         if marker not in text:
             raise SystemExit('console input insertion point not found')
-        text = text.replace(marker, method + marker, 1)
+        text = text.replace(marker, normalize_newlines(method, text) + marker, 1)
     else:
         text = text.replace(old, 'ListenAsync();')
-    p.write_text(text)
+    write_text(p, text)
 
 patch_console_commands()
 
 script_compiler = root / 'Server/ScriptCompiler.cs'
-if 'var drawing = Path.Combine(Core.BaseDirectory' not in script_compiler.read_text():
+if 'var drawing = Path.Combine(Core.BaseDirectory' not in read_text(script_compiler):
     replace(
         'Server/ScriptCompiler.cs',
         '            try\n            {\n                var assemblies',
@@ -83,10 +165,11 @@ replace(
 )
 
 p = root / 'Server/Server.csproj'
-text = p.read_text()
+text = read_text(p)
 if 'System.Drawing.Common' not in text:
-    text = text.replace('</Project>', '''\t<ItemGroup>\n\t\t<PackageReference Include="System.Drawing.Common" Version="10.0.0" />\n\t</ItemGroup>\n</Project>''')
-    p.write_text(text)
+    addition = '''\t<ItemGroup>\n\t\t<PackageReference Include="System.Drawing.Common" Version="10.0.0" />\n\t</ItemGroup>\n</Project>'''
+    text = text.replace('</Project>', normalize_newlines(addition, text))
+    write_text(p, text)
 PY
 
 # Install only project-owned source additions. This fetches code, never game
