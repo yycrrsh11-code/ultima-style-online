@@ -378,6 +378,16 @@ namespace ClassicUO.Game.Managers
         {
             if (!gump.IsDisposed)
             {
+                if (Gumps.Contains(gump))
+                {
+                    if (front)
+                    {
+                        MakeTopMostGump(gump);
+                    }
+
+                    return;
+                }
+
                 if (front)
                 {
                     Gumps.AddFirst(gump);
@@ -400,6 +410,23 @@ namespace ClassicUO.Game.Managers
             
             // MobileUO: clear logic
             Gumps.Clear();
+
+            if (_lastFocus != null && _lastFocus != _keyboardFocusControl)
+            {
+                _lastFocus.OnFocusLost();
+            }
+
+            KeyboardFocusControl = null;
+            _lastFocus = null;
+            MouseOverControl = null;
+            DraggingControl = null;
+            _isDraggingControl = false;
+            PopupMenu = null;
+            ContextMenu = null;
+            SystemChat = null;
+            IsModalOpen = false;
+            _needSort = false;
+            _dragOrigin = Point.Zero;
             
             for (int i = 0; i < _mouseDownControls.Length; i++)
             {

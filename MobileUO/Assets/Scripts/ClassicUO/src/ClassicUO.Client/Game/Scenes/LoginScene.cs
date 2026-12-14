@@ -41,8 +41,10 @@ namespace ClassicUO.Game.Scenes
 
     internal sealed class LoginScene : Scene
     {
+        private const uint CHARACTER_ENTRY_TIMEOUT_MS = 45000;
         private Gump _currentGump;
         private LoginSteps _lastLoginStep;
+        private uint _loginStepStartedAt;
         private uint _pingTime;
         private long _reconnectTime;
         private int _reconnectTryCounter = 1;
@@ -68,6 +70,9 @@ namespace ClassicUO.Game.Scenes
         public override void Load()
         {
             base.Load();
+
+            _lastLoginStep = CurrentLoginStep;
+            _loginStepStartedAt = Time.Ticks;
 
             Client.Game.Window.AllowUserResizing = false;
 
@@ -144,6 +149,17 @@ namespace ClassicUO.Game.Scenes
                 g.Dispose();
 
                 _lastLoginStep = CurrentLoginStep;
+                _loginStepStartedAt = Time.Ticks;
+                Log.Info($"Login step changed to {CurrentLoginStep}");
+            }
+
+            if (CurrentLoginStep == LoginSteps.EnteringBritania
+                && (uint)(Time.Ticks - _loginStepStartedAt) >= CHARACTER_ENTRY_TIMEOUT_MS)
+            {
+                Log.Warn("Character entry timed out while waiting for the server world-ready packet");
+                NetClient.Socket.Disconnect();
+                PopupMessage = ResGeneral.CheckYourConnectionAndTryAgain;
+                CurrentLoginStep = LoginSteps.PopUpMessage;
             }
 
             if (Reconnect && (CurrentLoginStep == LoginSteps.PopUpMessage || CurrentLoginStep == LoginSteps.Main) && !NetClient.Socket.IsConnected)
@@ -535,14 +551,17 @@ namespace ClassicUO.Game.Scenes
 
         private void OnNetClientDisconnected(object sender, SocketError e)
         {
-            Log.Warn("Disconnected");
+            Log.Warn($"Disconnected during login step {CurrentLoginStep} ({e})");
 
             if (CurrentLoginStep == LoginSteps.CharacterCreation)
             {
                 return;
             }
 
-            if (e != 0)
+            bool loginInProgress = CurrentLoginStep != LoginSteps.Main
+                && CurrentLoginStep != LoginSteps.PopUpMessage;
+
+            if (e != 0 || loginInProgress)
             {
                 Characters = null;
                 DisposeAllServerEntries();
@@ -557,7 +576,9 @@ namespace ClassicUO.Game.Scenes
                 }
                 else
                 {
-                    PopupMessage = string.Format(ResGeneral.ConnectionLost0, StringHelper.AddSpaceBeforeCapital(e.ToString()));
+                    PopupMessage = e == SocketError.Success
+                        ? ResGeneral.CheckYourConnectionAndTryAgain
+                        : string.Format(ResGeneral.ConnectionLost0, StringHelper.AddSpaceBeforeCapital(e.ToString()));
                 }
 
                 CurrentLoginStep = LoginSteps.PopUpMessage;

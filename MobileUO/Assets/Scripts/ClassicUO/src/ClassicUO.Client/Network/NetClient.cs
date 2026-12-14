@@ -99,6 +99,7 @@ namespace ClassicUO.Network
         private void SetupSocket(SocketWrapperType wrapperType)
         {
             _socket?.Dispose();
+            _localIP = null;
 
             _socket = wrapperType switch
             {
@@ -122,6 +123,8 @@ namespace ClassicUO.Network
             _sendStream.Clear();
             _huffman.Reset();
             Statistics.Reset();
+            _isCompressionEnabled = false;
+            _localIP = null;
 
             if (string.IsNullOrEmpty(ip))
                 throw new ArgumentNullException(nameof(ip));

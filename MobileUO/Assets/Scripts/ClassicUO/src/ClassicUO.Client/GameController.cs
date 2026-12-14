@@ -552,6 +552,27 @@ namespace ClassicUO
             }
         }
 
+        public void ResetMobileInputAfterPause()
+        {
+            if (!UnityEngine.Application.isMobilePlatform)
+            {
+                return;
+            }
+
+            _mobilePointerCanceled = _activeMobileFingerIndex >= 0;
+            _activeMobileFingerIndex = -1;
+            Mouse.ButtonRelease(MouseButtonType.Left);
+            Mouse.ButtonRelease(MouseButtonType.Right);
+            Mouse.IsDragging = false;
+            zoomCounter = 0;
+
+            if (TouchScreenKeyboard != null)
+            {
+                TouchScreenKeyboard.active = false;
+                TouchScreenKeyboard = null;
+            }
+        }
+
         // MobileUO: NOTE: SDL events are not handled in Unity! This function will NOT be hit!
         private int HandleSdlEvent(IntPtr userData, IntPtr ptr)
         {
@@ -915,6 +936,8 @@ namespace ClassicUO
         // MobileUO: here to end of file for Unity functions to help support inputs
         private readonly UnityEngine.KeyCode[] _keyCodeEnumValues = (UnityEngine.KeyCode[]) Enum.GetValues(typeof(UnityEngine.KeyCode));
         private UnityEngine.Vector3 lastMousePosition;
+        private int _activeMobileFingerIndex = -1;
+        private bool _mobilePointerCanceled;
         public SDL_Keymod KeymodOverride;
         public bool EscOverride;
         private int zoomCounter;
@@ -926,15 +949,9 @@ namespace ClassicUO
             //Finger/mouse handling
             if (UnityEngine.Application.isMobilePlatform && UserPreferences.UseMouseOnMobile.CurrentValue == 0)
             {
-                var fingers = Lean.Touch.LeanTouch.GetFingers(true, false);
-
-                //Only process one finger that has not started over gui because using multiple fingers with UIManager
-                //causes issues due to the assumption that there's only one pointer, such as on finger "stealing"
-                //a dragged gump from another
-                if (fingers.Count > 0)
+                var finger = GetActiveMobileFinger();
+                if (finger != null)
                 {
-                    var finger = fingers[0];
-                    
                     var leftMouseDown = finger.Down;
                     var leftMouseHeld = finger.Set;
 
@@ -944,6 +961,12 @@ namespace ClassicUO
                     Mouse.RButtonPressed = false;
                     Mouse.IsDragging = Mouse.LButtonPressed || Mouse.RButtonPressed;
                     //Mouse.RealPosition = Mouse.Position;
+                }
+                else
+                {
+                    Mouse.LButtonPressed = false;
+                    Mouse.RButtonPressed = false;
+                    Mouse.IsDragging = false;
                 }
             }
             else
@@ -983,7 +1006,7 @@ namespace ClassicUO
                 var fingers = Lean.Touch.LeanTouch.GetFingers(true, false);
 
                 //Detect two finger tap gesture for closing gumps, only when one of the fingers' state is Down
-                if (fingers.Count == 2 && (fingers[0].Down || fingers[1].Down))
+                if (!_mobilePointerCanceled && fingers.Count == 2 && (fingers[0].Down || fingers[1].Down))
                 {
                     var firstMousePositionPoint = ConvertUnityMousePosition(fingers[0].ScreenPosition, oneOverScale);
                     var secondMousePositionPoint = ConvertUnityMousePosition(fingers[1].ScreenPosition, oneOverScale);
@@ -993,7 +1016,7 @@ namespace ClassicUO
                     firstControlUnderFinger = firstControlUnderFinger?.RootParent ?? firstControlUnderFinger;
                     secondControlUnderFinger = secondControlUnderFinger?.RootParent ?? secondControlUnderFinger;
 
-                    if (firstControlUnderFinger != null)// && firstControlUnderFinger == secondControlUnderFinger)
+                    if (firstControlUnderFinger != null && firstControlUnderFinger == secondControlUnderFinger)
                     {
                         // Simulate the right click over the first finger position
                         Mouse.Position = firstMousePositionPoint;
@@ -1006,14 +1029,24 @@ namespace ClassicUO
                 //Only process one finger that has not started over gui because using multiple fingers with UIManager
                 //causes issues due to the assumption that there's only one pointer, such as one finger "stealing" a
                 //dragged gump from another
-                else if (fingers.Count > 0)
+                var finger = GetActiveMobileFinger();
+                if (_mobilePointerCanceled)
                 {
-                    var finger = fingers[0];
+                    SimulateMouse(false, true, false, false, false, false);
+                    _mobilePointerCanceled = false;
+                }
+                else if (finger != null)
+                {
                     var mouseMotion = finger.ScreenPosition != finger.LastScreenPosition;
                     SimulateMouse(finger.Down, finger.Up, false, false, mouseMotion, false);
+
+                    if (finger.Up)
+                    {
+                        _activeMobileFingerIndex = -1;
+                    }
                 }
 
-                if (fingers.Count == 2 && Client.Game.Scene is GameScene && ProfileManager.CurrentProfile.EnableMousewheelScaleZoom && UIManager.IsMouseOverWorld)
+                if (!_mobilePointerCanceled && fingers.Count == 2 && Client.Game.Scene is GameScene && ProfileManager.CurrentProfile.EnableMousewheelScaleZoom && UIManager.IsMouseOverWorld)
                 {
                     var scale = Lean.Touch.LeanGesture.GetPinchScale(fingers);                  
                     if(scale < 1)
@@ -1035,6 +1068,10 @@ namespace ClassicUO
                         zoomCounter = 0;
                         Client.Game.Scene.Camera.ZoomOut();
                     }
+                }
+                else
+                {
+                    zoomCounter = 0;
                 }
 
             }
@@ -1183,6 +1220,11 @@ namespace ClassicUO
                         UIManager.KeyboardFocusControl.InvokeKeyDown(SDL_Keycode.SDLK_RETURN, SDL_Keymod.KMOD_NONE);
                     }
                 }
+                else if (TouchScreenKeyboard.status == UnityEngine.TouchScreenKeyboard.Status.Canceled
+                    || TouchScreenKeyboard.status == UnityEngine.TouchScreenKeyboard.Status.LostFocus)
+                {
+                    TouchScreenKeyboard = null;
+                }
             }
             else
             {
@@ -1245,6 +1287,42 @@ namespace ClassicUO
                         break;
                 }
             }
+        }
+
+        private Lean.Touch.LeanFinger GetActiveMobileFinger()
+        {
+            var fingers = Lean.Touch.LeanTouch.GetFingers(false, false);
+
+            if (_mobilePointerCanceled)
+            {
+                return null;
+            }
+
+            if (_activeMobileFingerIndex >= 0)
+            {
+                foreach (var finger in fingers)
+                {
+                    if (finger.Index == _activeMobileFingerIndex)
+                    {
+                        return finger;
+                    }
+                }
+
+                _activeMobileFingerIndex = -1;
+                _mobilePointerCanceled = true;
+                return null;
+            }
+
+            foreach (var finger in fingers)
+            {
+                if (finger.Down && !finger.StartedOverGui)
+                {
+                    _activeMobileFingerIndex = finger.Index;
+                    return finger;
+                }
+            }
+
+            return null;
         }
 
         private static Point ConvertUnityMousePosition(UnityEngine.Vector2 screenPosition, float oneOverScale)

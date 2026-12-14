@@ -9,8 +9,33 @@ namespace ClassicUO.Network.Socket
     sealed class TcpSocketWrapper : SocketWrapper
     {
         private TcpClient _socket;
+        private bool _disconnectNotified;
 
-        public override bool IsConnected => _socket?.Client?.Connected ?? false;
+        public override bool IsConnected
+        {
+            get
+            {
+                try
+                {
+                    var client = _socket?.Client;
+                    if (client == null)
+                    {
+                        return false;
+                    }
+
+                    return client.Connected
+                        && !(client.Poll(0, SelectMode.SelectRead) && client.Available == 0);
+                }
+                catch (SocketException)
+                {
+                    return false;
+                }
+                catch (ObjectDisposedException)
+                {
+                    return false;
+                }
+            }
+        }
 
         public override EndPoint LocalEndPoint => _socket?.Client?.LocalEndPoint;
 
@@ -20,6 +45,8 @@ namespace ClassicUO.Network.Socket
             if (IsConnected)
                 return;
 
+            _disconnectNotified = false;
+            _socket?.Dispose();
             _socket = new TcpClient();
             _socket.NoDelay = true;
 
@@ -57,35 +84,71 @@ namespace ClassicUO.Network.Socket
 
         public override int Read(byte[] buffer)
         {
-            if (!IsConnected)
+            var client = _socket?.Client;
+            if (client == null)
                 return 0;
 
-            var available = Math.Min(buffer.Length, _socket.Available);
-            var done = 0;
-
-            var stream = _socket.GetStream();
-
-            while (done < available)
+            try
             {
-                var toRead = Math.Min(buffer.Length, available - done);
-                var read = stream.Read(buffer, done, toRead);
-
-                if (read <= 0)
+                if (!client.Connected || (client.Poll(0, SelectMode.SelectRead) && client.Available == 0))
                 {
-                    InvokeOnDisconnected();
-                    Disconnect();
-
+                    NotifyDisconnected();
                     return 0;
                 }
 
-                done += read;
+                var available = Math.Min(buffer.Length, client.Available);
+                if (available == 0)
+                {
+                    return 0;
+                }
+
+                var done = 0;
+                var stream = _socket.GetStream();
+
+                while (done < available)
+                {
+                    var toRead = Math.Min(buffer.Length, available - done);
+                    var read = stream.Read(buffer, done, toRead);
+
+                    if (read <= 0)
+                    {
+                        NotifyDisconnected();
+                        return 0;
+                    }
+
+                    done += read;
+                }
+
+                return done;
+            }
+            catch (ObjectDisposedException)
+            {
+                NotifyDisconnected();
+                return 0;
+            }
+        }
+
+        private void NotifyDisconnected()
+        {
+            if (_disconnectNotified)
+            {
+                return;
             }
 
-            return done;
+            _disconnectNotified = true;
+            try
+            {
+                InvokeOnDisconnected();
+            }
+            finally
+            {
+                Disconnect();
+            }
         }
 
         public override void Disconnect()
         {
+            _disconnectNotified = true;
             _socket?.Close();
             Dispose();
         }

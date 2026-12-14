@@ -13,6 +13,11 @@ PACKET_SOURCE = (
 )
 MENU_SOURCE = ROOT / "Assets/Scripts/MenuPresenter.cs"
 CLIENT_RUNNER_SOURCE = ROOT / "Assets/Scripts/ClientRunner.cs"
+GAME_CONTROLLER_SOURCE = ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client/GameController.cs"
+LOGIN_SCENE_SOURCE = ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client/Game/Scenes/LoginScene.cs"
+UI_MANAGER_SOURCE = ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client/Game/Managers/UIManager.cs"
+PACKET_HANDLER_SOURCE = ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client/Network/PacketHandlers.cs"
+TCP_SOCKET_SOURCE = ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client/Network/Socket/TcpSocketWrapper.cs"
 
 
 class MobileControlRegressionTests(unittest.TestCase):
@@ -47,6 +52,61 @@ class MobileControlRegressionTests(unittest.TestCase):
         self.assertIn('private const string DungeonTravelCommand = "[DungeonTravel";', runner)
         self.assertIn("Client.Game?.Scene is GameScene && NetClient.Socket.IsConnected", runner)
         self.assertIn("GameActions.Say(DungeonTravelCommand);", runner)
+
+    def test_tcp_idle_read_detects_remote_eof_without_repeated_disconnects(self):
+        source = TCP_SOCKET_SOURCE.read_text(encoding="utf-8")
+        self.assertIn("client.Poll(0, SelectMode.SelectRead) && client.Available == 0", source)
+        self.assertIn("private void NotifyDisconnected()", source)
+        self.assertIn("if (_disconnectNotified)", source)
+        self.assertIn("return done;", source)
+        self.assertIn("NetClient.Socket.Disconnect();", LOGIN_SCENE_SOURCE.read_text(encoding="utf-8-sig"))
+
+    def test_character_entry_has_bounded_wait_and_retry_message(self):
+        source = LOGIN_SCENE_SOURCE.read_text(encoding="utf-8-sig")
+        self.assertIn("CHARACTER_ENTRY_TIMEOUT_MS = 45000", source)
+        self.assertIn("CurrentLoginStep == LoginSteps.EnteringBritania", source)
+        self.assertIn("PopupMessage = ResGeneral.CheckYourConnectionAndTryAgain", source)
+        self.assertIn("Login step changed to {CurrentLoginStep}", source)
+
+    def test_server_gump_reuses_live_instance_even_without_cached_position(self):
+        source = PACKET_HANDLER_SOURCE.read_text(encoding="utf-8-sig")
+        start = source.index("private static Gump CreateGump(")
+        end = source.index("private static void", start + 32)
+        create_gump = source[start:end]
+        self.assertIn("bool hasCachedPosition = UIManager.GetGumpCachePosition", create_gump)
+        self.assertIn("control.LocalSerial == sender && control.ServerSerial == gumpID", create_gump)
+        self.assertIn("else if (gump != null)", create_gump)
+        self.assertIn("gump.Clear();", create_gump)
+
+    def test_clearing_ui_resets_pointer_capture_and_duplicate_adds_are_idempotent(self):
+        source = UI_MANAGER_SOURCE.read_text(encoding="utf-8-sig")
+        add = source[source.index("public static void Add(Gump gump"):source.index("public static void Clear()")]
+        clear = source[source.index("public static void Clear()"):source.index("public static void Dispose()")]
+        self.assertIn("Gumps.Contains(gump)", add)
+        self.assertIn("KeyboardFocusControl = null", clear)
+        self.assertIn("DraggingControl = null", clear)
+        self.assertIn("_mouseDownControls[i] = null", clear)
+
+    def test_mobile_touch_tracks_one_world_started_finger_and_releases_on_pause(self):
+        source = GAME_CONTROLLER_SOURCE.read_text(encoding="utf-8-sig")
+        self.assertIn("_activeMobileFingerIndex", source)
+        self.assertIn("finger.Down && !finger.StartedOverGui", source)
+        self.assertIn("if (finger.Up)", source)
+        self.assertIn("public void ResetMobileInputAfterPause()", source)
+        self.assertIn("TouchScreenKeyboard.active = false", source)
+        self.assertIn("TouchScreenKeyboard.Status.Canceled", source)
+        self.assertIn("if (firstControlUnderFinger != null && firstControlUnderFinger == secondControlUnderFinger)", source)
+        runner = CLIENT_RUNNER_SOURCE.read_text(encoding="utf-8-sig")
+        self.assertIn("private void OnApplicationPause(bool paused)", runner)
+        self.assertIn("Client.Game?.ResetMobileInputAfterPause()", runner)
+
+    def test_mobile_windows_are_clamped_after_viewport_size_changes(self):
+        gump = (ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client/Game/UI/Gumps/Gump.cs").read_text(encoding="utf-8-sig")
+        runner = CLIENT_RUNNER_SOURCE.read_text(encoding="utf-8-sig")
+        self.assertIn("if (UnityEngine.Application.isMobilePlatform)", gump)
+        self.assertIn("windowBounds.Width - Width", gump)
+        self.assertIn("windowBounds.Height - Height", gump)
+        self.assertIn("gump.SetInScreen();", runner)
 
 
 if __name__ == "__main__":

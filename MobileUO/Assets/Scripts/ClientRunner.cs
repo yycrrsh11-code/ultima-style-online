@@ -251,6 +251,13 @@ public class ClientRunner : MonoBehaviour
 			lastScreenHeight = Screen.height;
 			Client.Game.Window.ClientBounds = new Rectangle(0, 0, Screen.width, Screen.height);
 			ApplyScalingFactor();
+			if (Application.isMobilePlatform)
+			{
+				foreach (Gump gump in UIManager.Gumps)
+				{
+					gump.SetInScreen();
+				}
+			}
 		}
 
 		if (forceEnterWorld && Client.Game.Scene is LoginScene)
@@ -294,6 +301,14 @@ public class ClientRunner : MonoBehaviour
 
         Client.Game.KeymodOverride = keymod;
         Client.Game.Tick(deltaTime);
+	}
+
+	private void OnApplicationPause(bool paused)
+	{
+		if (paused)
+		{
+			Client.Game?.ResetMobileInputAfterPause();
+		}
 	}
 
 	private void OnPostRender()

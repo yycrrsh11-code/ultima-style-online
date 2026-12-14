@@ -122,6 +122,14 @@ namespace ClassicUO.Game.UI.Gumps
         public void SetInScreen()
         {
             Rectangle windowBounds = Client.Game.Window.ClientBounds;
+
+            if (UnityEngine.Application.isMobilePlatform)
+            {
+                X = Math.Max(0, Math.Min(X, Math.Max(0, windowBounds.Width - Width)));
+                Y = Math.Max(0, Math.Min(Y, Math.Max(0, windowBounds.Height - Height)));
+                return;
+            }
+
             Rectangle bounds = Bounds;
             bounds.X += windowBounds.X;
             bounds.Y += windowBounds.Y;
