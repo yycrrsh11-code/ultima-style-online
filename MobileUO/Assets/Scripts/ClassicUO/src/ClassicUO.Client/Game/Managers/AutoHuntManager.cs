@@ -159,6 +159,7 @@ namespace ClassicUO.Game.Managers
             }
 
             _world.Player?.Pathfinder.StopAutoWalk();
+            CancelPendingAutomaticTarget();
             ClearPendingTarget();
             State = AutoHuntState.Paused;
             _lastReason = reason;
@@ -195,6 +196,7 @@ namespace ClassicUO.Game.Managers
             if (returnToStart && Settings.ReturnToStart && _world.InGame && _world.Player != null && NetClient.Socket.IsConnected)
             {
                 _world.Player.Pathfinder.StopAutoWalk();
+                CancelPendingAutomaticTarget();
                 ClearPendingTarget();
                 State = AutoHuntState.Returning;
                 _lastReason = reason;
@@ -203,6 +205,7 @@ namespace ClassicUO.Game.Managers
             }
 
             _world.Player?.Pathfinder.StopAutoWalk();
+            CancelPendingAutomaticTarget();
             ClearPendingTarget();
             _coordinator.Release(AutomationMode.AutoHunt);
             State = AutoHuntState.Stopped;
@@ -355,9 +358,17 @@ namespace ClassicUO.Game.Managers
 
             if (_awaitingTargetCursor && Now > _cursorDeadline)
             {
+                CancelPendingAutomaticTarget();
                 ClearPendingTarget();
                 State = AutoHuntState.Searching;
                 _lastReason = "대상 지정 시간 초과";
+            }
+
+            // Do not issue another skill/item/loot request while the server still owns
+            // the target cursor from the previous automatic action.
+            if (_awaitingTargetCursor)
+            {
+                return;
             }
 
             if (State == AutoHuntState.Returning)
@@ -804,6 +815,17 @@ namespace ClassicUO.Game.Managers
             _awaitingTargetCursor = false;
             _targetForCursor = 0;
             _expectedTargetType = TargetType.Neutral;
+        }
+
+        private void CancelPendingAutomaticTarget()
+        {
+            if (_awaitingTargetCursor
+                && _world.TargetManager.IsTargeting
+                && _world.TargetManager.TargetingType == _expectedTargetType
+                && NetClient.Socket.IsConnected)
+            {
+                _world.TargetManager.CancelTarget();
+            }
         }
 
         private int FindSkill(string english, string korean)

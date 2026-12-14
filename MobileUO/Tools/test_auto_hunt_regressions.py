@@ -70,6 +70,11 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
         self.assertIn("_world.TargetManager.Target(serial)", self.manager)
         self.assertIn("CanUseCursorTarget(serial, type)", self.manager)
 
+    def test_pending_target_cursor_is_cancelled_and_blocks_duplicate_requests(self):
+        self.assertIn("CancelPendingAutomaticTarget();", self.manager)
+        self.assertIn("_world.TargetManager.CancelTarget();", self.manager)
+        self.assertIn("if (_awaitingTargetCursor)\n            {\n                return;\n            }", self.manager)
+
     def test_standard_server_authoritative_actions_are_reused(self):
         for method in (
             "GameActions.Attack(_world, target.Serial)",
