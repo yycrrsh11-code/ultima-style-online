@@ -453,7 +453,7 @@ namespace ClassicUO.Game.Managers
 
                 AutoHuntPetSnapshot pet = _petRoster.FirstOrDefault(item => item.Serial == serial);
                 Mobile localPet = _world.Mobiles.Get(serial);
-                if (pet != null && localPet != null && pet.MapIndex == _world.MapIndex && localPet.MapIndex == _world.MapIndex)
+                if (pet != null && localPet != null && pet.MapIndex == _world.MapIndex)
                 {
                     _retreatingPets[serial].Arrived = Distance(pet.X, pet.Y, _world.Player.X, _world.Player.Y) <= 3;
                 }
@@ -2335,7 +2335,7 @@ namespace ClassicUO.Game.Managers
         private int BardRange(string english, string korean)
         {
             Skill skill = _world.Player.Skills.FirstOrDefault(item => item.Name == english || item.Name == korean || KoreanGameNames.Skill(item.Name) == korean);
-            return skill == null ? 10 : 8 + skill.Value / 15;
+            return skill == null ? 10 : 8 + (int)(skill.Value / 15);
         }
 
         private bool IsPeaceDanger()
