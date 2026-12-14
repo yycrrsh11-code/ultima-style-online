@@ -19,9 +19,26 @@ class DungeonTravelSourceChecks(unittest.TestCase):
         self.assertEqual(positions, sorted(positions))
         self.assertLess(method.index("TryWithdraw(player, cost)"), method.index("player.MoveToWorld(location, map)"))
 
+    def test_travel_reuses_existing_restrictions_and_pet_transport(self):
+        method = CODE.split("private static void TryTravelTo", 1)[1].split("private static bool TryWithdraw", 1)[0]
+        debit = method.index("TryWithdraw(player, cost)")
+        for check in ("SpellHelper.CheckCombat(player)", "player.Criminal", "player.Holding != null",
+                      "player.Young", "TravelCheckType.RecallFrom", "TravelCheckType.RecallTo",
+                      "map.CanSpawnMobile", "SpellHelper.CheckMulti", "player.InRange(location, 2)"):
+            self.assertLess(method.index(check), debit)
+        self.assertIn("BaseCreature.TeleportPets(player, location, map, true)", method)
+
+    def test_confirmation_rechecks_destination_and_sender(self):
+        confirm = CODE.split("internal sealed class DungeonTravelConfirmGump", 1)[1].split("public sealed class DungeonTravelAdminGump", 1)[0]
+        self.assertIn("sender.Mobile != _player", confirm)
+        self.assertIn("_player.Map != _sourceMap", confirm)
+        self.assertIn("d.Cost != _cost", confirm)
+        self.assertIn("d.Map != _map", confirm)
+        self.assertIn("info.ButtonID != 1", confirm)
+
     def test_reused_menu_exposes_town_and_dungeon_tabs(self):
-        self.assertIn("TryTravelTown(player, info.ButtonID - 1)", CODE)
-        self.assertIn("TryTravel(player, info.ButtonID - 1)", CODE)
+        self.assertIn("DungeonTravel.TryTravelTown(_player, _index)", CODE)
+        self.assertIn("DungeonTravel.TryTravel(_player, _index)", CODE)
         self.assertIn("_lastTravel.TryGetValue(player", CODE)
 
 
