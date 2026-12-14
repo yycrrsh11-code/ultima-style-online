@@ -32,7 +32,9 @@ namespace ClassicUO.Assets
 
             _useKoreanOverrides = string.Equals(lang, "KOR", StringComparison.OrdinalIgnoreCase)
                 || (Settings.GlobalSettings.UiLanguage ?? string.Empty).StartsWith("ko", StringComparison.OrdinalIgnoreCase);
-            _cliloc = $"Cliloc.{lang}";
+            // The client data files use lowercase language suffixes (Cliloc.kor/enu).
+            // Normalize the setting so KOR also resolves on case-sensitive Android storage.
+            _cliloc = $"Cliloc.{lang.ToLowerInvariant()}";
             Log.Trace($"searching for: '{_cliloc}'");
 
             if (!File.Exists(FileManager.GetUOFilePath(_cliloc)))

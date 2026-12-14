@@ -2,6 +2,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Globalization;
 using UnityEngine;
 using UnityEngine.Networking;
 
@@ -84,10 +85,33 @@ public class DirectoryDownloader : DownloaderBase
 
     private void DownloadFile(string fileName)
     {
+        if (DownloadState.IsKoreanLocalizationFile(fileName))
+        {
+            var existingPath = Path.Combine(pathToSaveFiles, fileName);
+            if (File.Exists(existingPath))
+            {
+                if (!downloadState.ValidateInstalledLocalizationFile(fileName, existingPath))
+                {
+                    Debug.LogWarning($"Preserving existing localization file with invalid structure: {fileName}");
+                }
+
+                ++numberOfFilesDownloaded;
+                downloadPresenter.SetFileDownloaded(fileName);
+                downloadPresenter.UpdateView(numberOfFilesDownloaded, numberOfFilesToDownload);
+                return;
+            }
+        }
+
         var uri = DownloadState.GetUri(serverConfiguration.FileDownloadServerUrl, port, resourcePathForFilesToDownload + fileName);
         var request = UnityWebRequest.Get(uri);
         var filePath = Path.Combine(pathToSaveFiles, fileName);
-        var fileDownloadHandler = new DownloadHandlerFile(filePath) {removeFileOnAbort = true};
+        var temporaryPath = DownloadState.IsKoreanLocalizationFile(fileName) ? filePath + ".localization-download" : filePath;
+        if (temporaryPath != filePath && File.Exists(temporaryPath))
+        {
+            File.Delete(temporaryPath);
+        }
+
+        var fileDownloadHandler = new DownloadHandlerFile(temporaryPath) {removeFileOnAbort = true};
         request.downloadHandler = fileDownloadHandler;
         request.SendWebRequest().completed += operation => SingleFileDownloadFinished(request, fileName);
         activeRequestAndFileNameTupleList.Add(new Tuple<UnityWebRequest, string>(request, fileName));
@@ -106,30 +130,101 @@ public class DirectoryDownloader : DownloaderBase
         activeRequestAndFileNameTupleList.RemoveAll(x => x.Item1 == request);
         if (request.result == UnityWebRequest.Result.Success)
         {
+            if (DownloadState.IsKoreanLocalizationFile(fileName))
+            {
+                CompleteLocalizationDownload(request, fileName);
+                return;
+            }
+
             Debug.Log($"Download finished - {fileName}");
             ++numberOfFilesDownloaded;
             downloadPresenter.SetFileDownloaded(fileName);
             downloadPresenter.UpdateView(numberOfFilesDownloaded, numberOfFilesToDownload);
+            request.Dispose();
         }
         else
         {
-            if(downloadAttemptsPerFile[fileName] >= MAX_DOWNLOAD_ATTEMPTS)
+            RetryOrStop(request, fileName, request.error);
+        }
+
+    }
+
+    private void CompleteLocalizationDownload(UnityWebRequest request, string fileName)
+    {
+        var requestUri = request.uri.AbsolutePath;
+        var contentLengthHeader = request.GetResponseHeader("Content-Length");
+        var downloadedBytes = request.downloadedBytes;
+        request.Dispose();
+
+        var finalPath = Path.Combine(pathToSaveFiles, fileName);
+        var temporaryPath = finalPath + ".localization-download";
+        if (!string.IsNullOrEmpty(contentLengthHeader)
+            && long.TryParse(contentLengthHeader, NumberStyles.Integer, CultureInfo.InvariantCulture, out var contentLength)
+            && contentLength != (long)downloadedBytes)
+        {
+            RetryOrStop(fileName, requestUri, $"content length mismatch ({downloadedBytes}/{contentLength})");
+            return;
+        }
+
+        if (!File.Exists(temporaryPath) || !downloadState.ValidateLocalizationFile(fileName, temporaryPath))
+        {
+            RetryOrStop(fileName, requestUri, "localization file format or checksum validation failed");
+            return;
+        }
+
+        try
+        {
+            // Existing game data is preserved. The updater only installs absent files.
+            if (!File.Exists(finalPath))
             {
-                var error = $"Error while downloading {fileName}: {request.error}";
-                downloadPresenter.StopCoroutine(downloadCoroutine);
-                downloadCoroutine = null;
-                downloadState.StopAndShowError(error);
+                File.Move(temporaryPath, finalPath);
+                DownloadState.RecordLocalizationChecksum(finalPath);
             }
             else
             {
-                var attempt = downloadAttemptsPerFile[fileName] + 1;
-                downloadAttemptsPerFile[fileName] = attempt;
-                Debug.Log($"Re-downloading file, attempt:{attempt}");
-                filesToDownload.Insert(0, fileName);
-                downloadPresenter.SetDownloadProgress(request.uri.AbsolutePath, 0f);
+                File.Delete(temporaryPath);
             }
+
+            Debug.Log($"Downloaded and validated localization file {fileName} ({downloadedBytes} bytes).");
+            ++numberOfFilesDownloaded;
+            downloadPresenter.SetFileDownloaded(fileName);
+            downloadPresenter.UpdateView(numberOfFilesDownloaded, numberOfFilesToDownload);
+        }
+        catch (Exception exception)
+        {
+            RetryOrStop(fileName, requestUri, exception.Message);
+        }
+    }
+
+    private void RetryOrStop(UnityWebRequest request, string fileName, string error)
+    {
+        var requestUri = request.uri.AbsolutePath;
+        request.Dispose();
+        RetryOrStop(fileName, requestUri, error);
+    }
+
+    private void RetryOrStop(string fileName, string requestUri, string error)
+    {
+        var temporaryPath = Path.Combine(pathToSaveFiles, fileName + ".localization-download");
+        if (File.Exists(temporaryPath))
+        {
+            File.Delete(temporaryPath);
         }
 
+        if (downloadAttemptsPerFile[fileName] >= MAX_DOWNLOAD_ATTEMPTS)
+        {
+            var message = $"Error while downloading {fileName}: {error}";
+            downloadPresenter.StopCoroutine(downloadCoroutine);
+            downloadCoroutine = null;
+            downloadState.StopAndShowError(message);
+            return;
+        }
+
+        var attempt = downloadAttemptsPerFile[fileName] + 1;
+        downloadAttemptsPerFile[fileName] = attempt;
+        Debug.Log($"Retrying download of {fileName}, attempt:{attempt} ({error})");
+        filesToDownload.Insert(0, fileName);
+        downloadPresenter.SetDownloadProgress(requestUri, 0f);
     }
 
     public override void Dispose()

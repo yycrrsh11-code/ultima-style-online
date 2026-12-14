@@ -51,17 +51,28 @@ fields. Run the Korean localization audit with:
 
 ```sh
 python3 MobileUO/Tools/korean_localization_audit.py
-python3 MobileUO/Tools/korean_localization_audit.py --cliloc-source /path/to/your/Cliloc.enu
+python3 MobileUO/Tools/korean_localization_audit.py --cliloc-enu /srv/uo-client/Cliloc.enu --cliloc-kor /srv/uo-client/Cliloc.kor
 ```
 
 The audit checks resource coverage, skill and spell labels, placeholders,
 duplicate and missing Cliloc IDs, exact glossary matches, and characters
 missing from the bundled renderer font. The current checked UI catalogs contain
 660 keys: 651 translated, 9 intentionally unchanged, and none missing. All 58
-skill names and 182 spell names are translated. No Cliloc source data is
-bundled, so whole-Cliloc coverage remains unmeasured until a locally owned
-source file is provided to the audit. The parser and audit tests run with
+skill names and 182 spell names are translated. The paired Cliloc audit reports
+English and Korean source counts, effective Hangul translation rate,
+English-state entries, raw missing IDs, glossary/override additions, duplicate
+IDs, placeholder errors, and unsupported font glyphs. Cliloc source files
+remain user-owned and are read directly from the supplied paths; none are
+bundled. The parser and audit tests run with
 `python3 -m unittest discover -s MobileUO/Tools`.
+
+The first-download filter accepts `.kor` files. For already-downloaded UOS
+profiles, startup checks for missing `Cliloc.kor`, `Cliloc.enu`, and the three
+Unicode font files used by Korean UI. It reads the existing file listing and
+downloads only advertised missing files, using temporary files, length and
+format validation, retries, and local SHA256 sidecars. Existing game files are
+preserved. The file server could not be reached from the build workspace, so
+its live listing and payload availability still need VPS/device confirmation.
 
 Android IME composition and UTF-8 Unicode chat send/receive paths are present in
 the client source, but have not been verified on a physical Android device in

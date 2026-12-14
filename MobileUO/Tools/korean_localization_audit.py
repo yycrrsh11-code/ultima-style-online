@@ -138,10 +138,69 @@ def duplicate_cliloc_ids(path):
     return duplicates
 
 
+def compare_cliloc_languages(english, korean, id_translations, glossary):
+    effective = dict(english)
+    effective.update(korean)
+    for number, source in list(effective.items()):
+        if source in glossary:
+            effective[number] = glossary[source]
+    effective.update(id_translations)
+
+    english_ids = set(english)
+    korean_ids = set(korean)
+    missing_raw = sorted(english_ids - korean_ids)
+    unknown_korean = sorted(korean_ids - english_ids)
+    translated_ids = sorted(
+        number for number in english_ids
+        if effective.get(number) != english[number] and re.search(r"[가-힣]", effective.get(number, ""))
+    )
+    english_remaining = sorted(
+        number for number in english_ids
+        if not re.search(r"[가-힣]", effective.get(number, ""))
+    )
+    placeholder_errors = sorted(
+        number for number in english_ids
+        if effective.get(number) != english[number]
+        and Counter(PLACEHOLDER.findall(english[number])) != Counter(PLACEHOLDER.findall(effective.get(number, "")))
+    )
+    additional_ids = sorted(
+        number for number in missing_raw
+        if effective.get(number) != english[number] and re.search(r"[가-힣]", effective.get(number, ""))
+    )
+    additional_override_ids = sorted(
+        number for number in id_translations
+        if number in english_ids and number not in korean_ids
+        and re.search(r"[가-힣]", id_translations[number])
+    )
+    total = len(english)
+    return {
+        "english_entries": total,
+        "korean_source_entries": len(korean),
+        "korean_source_hangul_entries": sum(1 for value in korean.values() if re.search(r"[가-힣]", value)),
+        "effective_hangul_translations": len(translated_ids),
+        "english_state_entries": len(english_remaining),
+        "missing_korean_ids": len(missing_raw),
+        "missing_korean_id_sample": missing_raw[:100],
+        "additional_translations": len(additional_ids),
+        "additional_translation_id_sample": additional_ids[:100],
+        "additional_id_override_translations": len(additional_override_ids),
+        "placeholder_mismatches": len(placeholder_errors),
+        "placeholder_mismatch_id_sample": placeholder_errors[:100],
+        "unknown_korean_ids": len(unknown_korean),
+        "unknown_korean_id_sample": unknown_korean[:100],
+        "duplicate_english_ids": None,
+        "duplicate_korean_ids": None,
+        "effective_translation_rate_percent": round(len(translated_ids) * 100 / total, 2) if total else 0,
+        "_effective_entries_for_font_check": effective,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cliloc-source", type=Path,
                         help="optional user-owned Cliloc.enu or Cliloc.kor; never copied into this repo")
+    parser.add_argument("--cliloc-enu", type=Path, help="user-owned English Cliloc file")
+    parser.add_argument("--cliloc-kor", type=Path, help="user-owned Korean Cliloc file")
     parser.add_argument("--cliloc-translations", type=Path,
                         default=ROOT / "Assets/Resources/Localization/ko-KR/cliloc-overrides.json")
     parser.add_argument("--report-json", type=Path, help="write the full machine-readable report")
@@ -157,7 +216,34 @@ def main():
                         "missing_or_untranslated_entries": None, "duplicate_source_ids": None,
                         "duplicate_translation_ids": None, "placeholder_mismatches": None,
                         "unknown_translation_ids": None}
-    if args.cliloc_source:
+    if args.cliloc_source and (args.cliloc_enu or args.cliloc_kor):
+        parser.error("use --cliloc-source or the --cliloc-enu/--cliloc-kor pair, not both")
+    if bool(args.cliloc_enu) != bool(args.cliloc_kor):
+        parser.error("--cliloc-enu and --cliloc-kor must be supplied together")
+
+    if args.cliloc_enu and args.cliloc_kor:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from cliloc_catalog import parse_cliloc, load_translations
+
+        english = parse_cliloc(args.cliloc_enu)
+        korean = parse_cliloc(args.cliloc_kor)
+        translations = load_translations(args.cliloc_translations)
+        cliloc_report = compare_cliloc_languages(english, korean, translations, glossary_catalog)
+        cliloc_report["duplicate_english_ids"] = len(duplicate_cliloc_ids(args.cliloc_enu))
+        cliloc_report["duplicate_korean_ids"] = len(duplicate_cliloc_ids(args.cliloc_kor))
+        effective_entries = cliloc_report.pop("_effective_entries_for_font_check")
+        report["cliloc"] = cliloc_report
+        print(
+            "Cliloc: {effective_hangul_translations}/{english_entries} effective Korean; "
+            "{english_state_entries} English-state, {missing_korean_ids} Korean source IDs absent, "
+            "{additional_translations} added glossary/overlay translations, {placeholder_mismatches} placeholder errors".format(
+                **cliloc_report
+            )
+        )
+        text.extend(korean.values())
+        text.extend(translations.values())
+        text.extend(effective_entries.values())
+    elif args.cliloc_source:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         from cliloc_catalog import audit, parse_cliloc, load_translations
 
@@ -206,6 +292,11 @@ def main():
     if args.cliloc_source:
         errors = errors or any(value for key, value in report["cliloc"].items()
                                if key not in ("source_entries", "translated_entries"))
+    if args.cliloc_enu and args.cliloc_kor:
+        errors = errors or any(report["cliloc"][key] for key in (
+            "english_state_entries", "missing_korean_ids", "placeholder_mismatches",
+            "unknown_korean_ids", "duplicate_english_ids", "duplicate_korean_ids",
+        )) or report["font"]["unsupported_character_count"]
     return 1 if errors else 0
 
 

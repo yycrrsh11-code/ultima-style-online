@@ -4,12 +4,18 @@ import unittest
 from pathlib import Path
 import json
 import re
+import sys
+from contextlib import redirect_stdout
+from io import StringIO
+from unittest.mock import patch
 
 from korean_localization_audit import (
     duplicate_cliloc_ids,
     font_coverage,
     game_name_coverage,
     resource_coverage,
+    compare_cliloc_languages,
+    main,
 )
 
 
@@ -58,6 +64,60 @@ class KoreanLocalizationAuditTests(unittest.TestCase):
                 + struct.pack("<IBH", 100, 0, 1) + b"b"
             )
             self.assertEqual(duplicate_cliloc_ids(path), [100])
+
+    def test_cliloc_pair_audit_counts_native_and_overlay_translations(self):
+        english = {
+            100: "Hello",
+            200: "Name: ~1_NAME~",
+            300: "Animal Taming",
+            400: "Welcome",
+        }
+        korean = {100: "안녕하세요"}
+        report = compare_cliloc_languages(
+            english,
+            korean,
+            {200: "이름: ~1_NAME~"},
+            {"Animal Taming": "동물 조련"},
+        )
+        self.assertEqual(report["english_entries"], 4)
+        self.assertEqual(report["korean_source_entries"], 1)
+        self.assertEqual(report["effective_hangul_translations"], 3)
+        self.assertEqual(report["english_state_entries"], 1)
+        self.assertEqual(report["missing_korean_ids"], 3)
+        self.assertEqual(report["additional_translations"], 2)
+        self.assertEqual(report["additional_id_override_translations"], 1)
+        self.assertEqual(report["placeholder_mismatches"], 0)
+        self.assertEqual(report["effective_translation_rate_percent"], 75.0)
+
+    def test_cli_writes_paired_cliloc_counts_without_source_strings(self):
+        with tempfile.TemporaryDirectory() as temp:
+            temp_path = Path(temp)
+            enu = temp_path / "Cliloc.enu"
+            kor = temp_path / "Cliloc.kor"
+            report_path = temp_path / "coverage.json"
+            self._write_cliloc(enu, [(100, "Animal Taming"), (200, "Name: ~1_NAME~")])
+            self._write_cliloc(kor, [])
+            output = StringIO()
+            args = ["korean_localization_audit", "--cliloc-enu", str(enu), "--cliloc-kor", str(kor),
+                    "--report-json", str(report_path)]
+            with patch.object(sys, "argv", args), redirect_stdout(output):
+                self.assertEqual(main(), 1)
+
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            self.assertEqual(report["cliloc"]["english_entries"], 2)
+            self.assertEqual(report["cliloc"]["effective_hangul_translations"], 1)
+            self.assertEqual(report["cliloc"]["english_state_entries"], 1)
+            self.assertEqual(report["cliloc"]["additional_translations"], 1)
+            self.assertNotIn("effective_entries", report["cliloc"])
+            self.assertIn("1/2 effective Korean", output.getvalue())
+
+    @staticmethod
+    def _write_cliloc(path, entries):
+        data = bytearray(struct.pack("<IH", 0, 0))
+        for number, value in entries:
+            encoded = value.encode("utf-8")
+            data += struct.pack("<IBH", number, 0, len(encoded)) + encoded
+        path.write_bytes(data)
 
 
 if __name__ == "__main__":
