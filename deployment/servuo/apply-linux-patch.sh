@@ -217,4 +217,14 @@ AUTO_HUNT_CUSTOM_URL="${SERVUO_AUTO_HUNT_SOURCE_URL:-https://raw.githubuserconte
 curl --connect-timeout 15 --max-time 120 -fsSL "$AUTO_HUNT_CUSTOM_URL" -o "$SERVUO_DIR/Scripts/Custom/AutoHuntPets.cs"
 test -s "$SERVUO_DIR/Scripts/Custom/AutoHuntPets.cs"
 
+# Apply source-level economy and Korean localization fixes to this existing checkout.
+# update.sh creates and verifies a rollback backup before invoking this script.
+PATCH_BASE="${SERVUO_PATCH_BASE_URL:-https://raw.githubusercontent.com/yycrrsh11-code/ultima-style-online/servuo-production/deployment/servuo}"
+PATCH_TMP=$(mktemp -d)
+trap 'rm -rf "$PATCH_TMP"' EXIT
+curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/audit/economy_guard_patch.py" -o "$PATCH_TMP/economy_guard_patch.py"
+curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/localization/patch_server_ko.py" -o "$PATCH_TMP/patch_server_ko.py"
+python3 "$PATCH_TMP/economy_guard_patch.py" "$SERVUO_DIR" --apply
+python3 "$PATCH_TMP/patch_server_ko.py" "$SERVUO_DIR" --apply
+
 echo "ServUO Linux compatibility patch applied to $SERVUO_DIR"

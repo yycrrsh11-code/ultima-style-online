@@ -132,3 +132,28 @@ The six seeded entrances and town centers are initial coordinates. The server
 rechecks that each selected tile is inside the map and passable before charging.
 Verify the displayed locations in-game before enabling paid travel; this code
 does not alter world or character data.
+
+
+### Vendor economy and Korean server strings
+
+The normal backed-up update path also downloads the reviewed economy and
+server-localization patch scripts from this branch and applies them to the
+existing ServUO checkout before compilation. The economy patch verifies the
+bank withdrawal result before crediting a player vendor and fixes the held-gold
+limit calculation and withdrawal message amount. The localization patch
+changes user-facing direct strings only; it does not change Cliloc IDs,
+protocol fields, or game rules. The Cliloc audit tool reads the operator's
+local `Cliloc.enu` and `Cliloc.kor` files and can write a separate candidate
+overlay without modifying either original.
+
+Run the Cliloc audit on the VPS using local game data:
+
+```sh
+python3 /srv/servuo/deployment/servuo/localization/audit_cliloc_ko.py \
+  /srv/uo-client/Cliloc.enu /srv/uo-client/Cliloc.kor \
+  --output /srv/uo-client/Cliloc.ko-candidates.json
+```
+
+The audit input files must not be copied into the public repository. Updates
+still require the normal source/data backup, graceful stop, compile, health
+check, and rollback flow. This commit does not deploy or restart the live VPS.
