@@ -160,6 +160,7 @@ namespace ClassicUO.Game.UI.Gumps
                 case AutoHuntActionId.WeaponAbility: return "무기 기술";
                 case AutoHuntActionId.WeaponSecondaryAbility: return "보조 무기 기술";
                 case AutoHuntActionId.Meditation: return "명상";
+                case AutoHuntActionId.BasicAttack: return "일반 공격";
                 default: return action.ToString();
             }
         }

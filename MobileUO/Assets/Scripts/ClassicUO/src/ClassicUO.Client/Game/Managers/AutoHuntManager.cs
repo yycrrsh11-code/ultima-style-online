@@ -56,10 +56,14 @@ namespace ClassicUO.Game.Managers
         private readonly AutomationCoordinator _coordinator;
         private readonly Dictionary<uint, long> _blockedTargets = new Dictionary<uint, long>();
         private readonly Dictionary<uint, long> _killedTargets = new Dictionary<uint, long>();
+        private readonly Dictionary<uint, int> _corpseMoveFailures = new Dictionary<uint, int>();
+        private readonly Dictionary<uint, int> _corpseLastDistance = new Dictionary<uint, int>();
+        private readonly Dictionary<uint, long> _nextRetreatAttempt = new Dictionary<uint, long>();
         private readonly HashSet<uint> _lootRequests = new HashSet<uint>();
         private readonly Dictionary<uint, LootPending> _pendingLoot = new Dictionary<uint, LootPending>();
         private readonly Dictionary<uint, int> _lootAttemptCounts = new Dictionary<uint, int>();
         private readonly Dictionary<uint, long> _nextPropertyRequest = new Dictionary<uint, long>();
+        private readonly Dictionary<uint, int> _propertyRequestAttempts = new Dictionary<uint, int>();
         private readonly HashSet<uint> _failedLoot = new HashSet<uint>();
         private readonly HashSet<uint> _carvedCorpses = new HashSet<uint>();
         private readonly HashSet<uint> _scissoredHides = new HashSet<uint>();
@@ -112,6 +116,8 @@ namespace ClassicUO.Game.Managers
         private long _startedAt;
         private uint _targetSerial;
         private uint _attackRequestedTarget;
+        private bool _autoAttackInProgress;
+        private bool _warModeBeforeStart;
         private uint _discordanceTargetSerial;
         private uint _abilityTargetSerial;
         private uint _openedCorpseSerial;
@@ -291,6 +297,8 @@ namespace ClassicUO.Game.Managers
             _nextPathAttempt = 0;
             _targetSerial = 0;
             _attackRequestedTarget = 0;
+            _autoAttackInProgress = false;
+            _warModeBeforeStart = _world.Player.InWarMode;
             _nextBardAction = 0;
             _nextBardStatusRequest = 0;
             _discordanceTargetSerial = 0;
@@ -305,10 +313,14 @@ namespace ClassicUO.Game.Managers
             _goldCollected = 0;
             _blockedTargets.Clear();
             _killedTargets.Clear();
+            _corpseMoveFailures.Clear();
+            _corpseLastDistance.Clear();
+            _nextRetreatAttempt.Clear();
             _lootRequests.Clear();
             _pendingLoot.Clear();
             _lootAttemptCounts.Clear();
             _nextPropertyRequest.Clear();
+            _propertyRequestAttempts.Clear();
             _failedLoot.Clear();
             _carvedCorpses.Clear();
             _scissoredHides.Clear();
@@ -729,6 +741,7 @@ namespace ClassicUO.Game.Managers
             }
 
             _world.Player?.Pathfinder.StopAutoWalk();
+            ClearAutomaticAttack();
             CancelPendingAutomaticTarget();
             ClearPendingTarget();
             ClearPendingToolAction();
@@ -759,6 +772,7 @@ namespace ClassicUO.Game.Managers
 
         public void Stop(string reason, bool returnToStart = false)
         {
+            ClearAutomaticAttack();
             if (!IsActive && State != AutoHuntState.Paused)
             {
                 ClearPendingBardAction();
@@ -995,6 +1009,11 @@ namespace ClassicUO.Game.Managers
                 return;
             }
             _nextTick = tick + 200;
+            if (_nextRetreatAttempt.Count > 64)
+            {
+                foreach (uint serial in _nextRetreatAttempt.Where(pair => pair.Value <= tick).Select(pair => pair.Key).ToArray())
+                    _nextRetreatAttempt.Remove(serial);
+            }
 
             if (!NetClient.Socket.IsConnected)
             {
@@ -1174,8 +1193,9 @@ namespace ClassicUO.Game.Managers
 
             if (target.IsDead)
             {
+                _nextRetreatAttempt.Remove(target.Serial);
                 _kills++;
-                _killedTargets[target.Serial] = Now + 12000;
+                _killedTargets[target.Serial] = Now + 120000;
                 _targetSerial = 0;
                 _attackRequestedTarget = 0;
                 _discordanceTargetSerial = 0;
@@ -1204,20 +1224,21 @@ namespace ClassicUO.Game.Managers
                 return;
             }
 
-            if (Settings.MaintainCombatRange && combatRange > 1 && target.Distance < combatRange - 1)
+            if (Settings.MaintainCombatRange && combatRange > 1 && target.Distance < combatRange - 1
+                && (!_nextRetreatAttempt.TryGetValue(target.Serial, out long retreatAt) || Now >= retreatAt))
             {
-                State = AutoHuntState.Moving;
-                _action = "전투 거리 확보";
+                _nextRetreatAttempt[target.Serial] = Now + 4000;
                 if (Now >= _nextPathAttempt)
                 {
                     _nextPathAttempt = Now + 1500;
-                    if (!TryRetreatFromTarget(target, combatRange))
+                    if (TryRetreatFromTarget(target, combatRange))
                     {
-                        _lastReason = "사냥 반경 안에서 안전한 원거리 위치를 찾지 못했습니다";
-                        _nextAction = Now + ActionIntervalMs;
+                        State = AutoHuntState.Moving;
+                        _action = "전투 거리 확보";
+                        return;
                     }
+                    _lastReason = "후퇴 경로가 없어 현재 위치에서 행동합니다";
                 }
-                return;
             }
 
             if (!Settings.MoveToTarget && target.Distance > combatRange)
@@ -1234,28 +1255,18 @@ namespace ClassicUO.Game.Managers
                 return;
             }
 
+            if (!CanUseBasicAttack() || !Settings.ActionPriority.Any(rule => rule != null
+                && rule.Action == AutoHuntActionId.BasicAttack && rule.Enabled))
+                ClearAutomaticAttack();
+
             if (TryUseCombatAction(target))
             {
                 return;
             }
 
-            if (!CanUseBasicAttack())
-            {
-                _attackRequestedTarget = 0;
-                State = AutoHuntState.Searching;
-                _action = Settings.UseBasicAttack ? "선택한 공격 방식 대기" : "일반 공격 사용 안 함";
-                _nextAction = Now + ActionIntervalMs;
-                return;
-            }
-
-            State = AutoHuntState.Combat;
-            if (_attackRequestedTarget != target.Serial)
-            {
-                _attackRequestedTarget = target.Serial;
-                _action = "일반 공격";
-                PerformAutomaticAction(() => GameActions.Attack(_world, target.Serial));
-                _nextAction = Now + ActionIntervalMs;
-            }
+            State = AutoHuntState.Searching;
+            _action = "설정된 공격 행동 대기";
+            _nextAction = Now + ActionIntervalMs;
         }
 
         private bool CanUseBasicAttack()
@@ -1269,6 +1280,31 @@ namespace ClassicUO.Game.Managers
                 ?? _world.Player.FindItemByLayer(Layer.TwoHanded);
             bool ranged = weapon != null && IsRangedWeaponGraphic(weapon.Graphic);
             return ranged ? Settings.UseRangedAttack : Settings.UseMeleeAttack;
+        }
+
+        private bool TryUseBasicAttack(Mobile target, AutoHuntActionPriority rule)
+        {
+            if (!CanUseBasicAttack() || target == null || _attackRequestedTarget == target.Serial)
+                return false;
+            _attackRequestedTarget = target.Serial;
+            _autoAttackInProgress = true;
+            State = AutoHuntState.Combat;
+            _action = "일반 공격";
+            PerformAutomaticAction(() => GameActions.Attack(_world, target.Serial));
+            _nextAction = Now + ActionIntervalMs;
+            SetActionCooldown(rule);
+            return true;
+        }
+
+        private void ClearAutomaticAttack()
+        {
+            if (!_autoAttackInProgress) return;
+            _autoAttackInProgress = false;
+            _attackRequestedTarget = 0;
+            if (!_warModeBeforeStart && _world.Player != null && !_world.Player.IsDead && NetClient.Socket.IsConnected)
+            {
+                PerformAutomaticAction(() => GameActions.RequestWarMode(_world.Player, false));
+            }
         }
 
         private static bool IsRangedWeaponGraphic(ushort graphic)
@@ -1602,6 +1638,9 @@ namespace ClassicUO.Game.Managers
                     case AutoHuntActionId.WeaponAbility:
                     case AutoHuntActionId.WeaponSecondaryAbility:
                         if (TryUseWeaponAbility(target, rule)) return true;
+                        break;
+                    case AutoHuntActionId.BasicAttack:
+                        if (TryUseBasicAttack(target, rule)) return true;
                         break;
                 }
             }
@@ -2393,12 +2432,21 @@ namespace ClassicUO.Game.Managers
                 return;
             }
 
-            foreach (uint serial in _killedTargets.Where(pair => pair.Value <= now).Select(pair => pair.Key).ToArray())
+            foreach (uint serial in _killedTargets.Where(pair => pair.Value <= now
+                && _world.CorpseManager.GetCorpseObject(pair.Key) == null).Select(pair => pair.Key).ToArray())
             {
                 _killedTargets.Remove(serial);
             }
 
             ProcessPendingLoot(now);
+            if (_pendingLoot.Count != 0)
+            {
+                Mobile threat = GetCurrentTarget();
+                State = threat != null && !threat.IsDead || CountNearbyAttackers() > 0
+                    ? AutoHuntState.Combat : AutoHuntState.Looting;
+                _action = "전리품 이동 결과 대기";
+                return;
+            }
             if (!IsLootEnabled())
             {
                 if (State == AutoHuntState.Looting)
@@ -2447,15 +2495,29 @@ namespace ClassicUO.Game.Managers
                 {
                     if (!Settings.MoveToTarget || Distance(corpse.X, corpse.Y, Settings.CenterX, Settings.CenterY) > Settings.Radius)
                     {
+                        _killedTargets.Remove(killedSerial);
                         continue;
                     }
 
                     if (now >= _nextPathAttempt)
                     {
                         _nextPathAttempt = now + 1500;
+                        int failures = _corpseMoveFailures.TryGetValue(corpse.Serial, out int previous) ? previous : 0;
+                        if (!_corpseLastDistance.TryGetValue(corpse.Serial, out int lastDistance) || corpse.Distance < lastDistance)
+                            failures = 0;
+                        else
+                            failures++;
+                        _corpseLastDistance[corpse.Serial] = corpse.Distance;
+                        _corpseMoveFailures[corpse.Serial] = failures;
+                        if (failures >= 5)
+                        {
+                            _killedTargets.Remove(killedSerial);
+                            _lastReason = "시체 접근 진전이 없어 반복 이동을 중단했습니다";
+                            continue;
+                        }
                         if (!_world.Player.Pathfinder.WalkTo(corpse.X, corpse.Y, corpse.Z, 1))
                         {
-                            _killedTargets[killedSerial] = now + BlockedTargetTimeoutMs;
+                            _killedTargets.Remove(killedSerial);
                             State = AutoHuntState.Searching;
                             _lastReason = "시체까지 이동할 경로가 없습니다";
                             return;
@@ -2465,6 +2527,9 @@ namespace ClassicUO.Game.Managers
                     _action = "시체로 이동";
                     return;
                 }
+
+                _corpseMoveFailures.Remove(corpse.Serial);
+                _corpseLastDistance.Remove(corpse.Serial);
 
                 if (!corpse.Opened)
                 {
@@ -2478,6 +2543,7 @@ namespace ClassicUO.Game.Managers
                     if (_openedCorpseSerial == corpse.Serial && _corpseOpenAttempts >= 2)
                     {
                         _lastReason = "시체 열기 응답이 없어 다음 시체로 이동합니다";
+                        _killedTargets.Remove(killedSerial);
                         continue;
                     }
 
@@ -2539,9 +2605,20 @@ namespace ClassicUO.Game.Managers
                     _pendingLoot[loot.Serial] = new LootPending(corpse.Serial, now, attempts, loot.Graphic, loot.Hue, loot.Amount, bagAmountBefore);
                     State = AutoHuntState.Looting;
                     _action = loot.Graphic == 0x0EED ? "골드 획득 요청" : "전리품 획득 요청";
-                    PerformAutomaticAction(() => GameActions.GrabItem(_world, loot.Serial, loot.Amount));
+                    PerformAutomaticAction(() => GameActions.GrabItem(_world, loot.Serial, loot.Amount, backpack.Serial));
                     _nextAction = now + ActionIntervalMs;
                     return;
+                }
+                if (!GetDirectContents(corpse).Any(item => _nextPropertyRequest.ContainsKey(item.Serial) && !_failedLoot.Contains(item.Serial)
+                    && !_world.OPL.TryGetRaw(item.Serial, out _)))
+                {
+                    foreach (Item remaining in GetDirectContents(corpse))
+                    {
+                        _failedLoot.Remove(remaining.Serial);
+                        _nextPropertyRequest.Remove(remaining.Serial);
+                        _propertyRequestAttempts.Remove(remaining.Serial);
+                    }
+                    _killedTargets.Remove(killedSerial);
                 }
             }
 
@@ -2634,6 +2711,15 @@ namespace ClassicUO.Game.Managers
         {
             foreach (KeyValuePair<uint, LootPending> entry in _pendingLoot.ToArray())
             {
+                if (entry.Value.Denied)
+                {
+                    _pendingLoot.Remove(entry.Key);
+                    _failedLoot.Add(entry.Key);
+                    _lootRequests.Remove(entry.Key);
+                    _lootAttemptCounts.Remove(entry.Key);
+                    _lastReason = "서버가 전리품 이동을 거부했습니다";
+                    continue;
+                }
                 Item item = _world.Items.Get(entry.Key);
                 Item backpack = _world.Player.FindItemByLayer(Layer.Backpack);
                 uint bagAmountAfter = GetContainerItemAmount(backpack, entry.Value.Graphic, entry.Value.Hue);
@@ -2641,7 +2727,7 @@ namespace ClassicUO.Game.Managers
                 uint movedAmount = Math.Min((uint)Math.Max((ushort)1, entry.Value.Amount), amountDelta);
                 bool itemIsInBackpack = item != null && item.RootContainer == _world.Player.Serial && item.Container != entry.Value.CorpseSerial;
                 bool itemStackMerged = item == null && movedAmount > 0;
-                if (movedAmount > 0 && (itemIsInBackpack || itemStackMerged))
+                if (entry.Value.DropAccepted && movedAmount > 0 && (itemIsInBackpack || itemStackMerged))
                 {
                     _itemsCollected++;
                     if (IsLeatherGraphic(entry.Value.Graphic) || IsRawHides(entry.Value.Graphic)) _leatherCollected += movedAmount;
@@ -2652,6 +2738,10 @@ namespace ClassicUO.Game.Managers
                     _lootHistory.Insert(0, name + (movedAmount > 1 ? " x" + movedAmount : string.Empty));
                     if (_lootHistory.Count > 20) _lootHistory.RemoveAt(_lootHistory.Count - 1);
                     _pendingLoot.Remove(entry.Key);
+                    _lootRequests.Remove(entry.Key);
+                    _lootAttemptCounts.Remove(entry.Key);
+                    _nextPropertyRequest.Remove(entry.Key);
+                    _propertyRequestAttempts.Remove(entry.Key);
                     _lastReason = "서버가 아이템 이동을 확인했습니다";
                     continue;
                 }
@@ -2661,6 +2751,8 @@ namespace ClassicUO.Game.Managers
                 if (entry.Value.Attempts >= 2 || item == null || item.Container != entry.Value.CorpseSerial)
                 {
                     _failedLoot.Add(entry.Key);
+                    _lootRequests.Remove(entry.Key);
+                    _lootAttemptCounts.Remove(entry.Key);
                     _lastReason = "전리품 이동이 확인되지 않아 해당 아이템을 건너뜁니다";
                 }
                 else
@@ -2669,6 +2761,18 @@ namespace ClassicUO.Game.Managers
                     _lastReason = "전리품 응답이 없어 한 번 더 요청합니다";
                 }
             }
+        }
+
+        public void OnAutoLootDropAccepted(uint serial)
+        {
+            if (_pendingLoot.TryGetValue(serial, out LootPending pending))
+                pending.DropAccepted = true;
+        }
+
+        public void OnAutoLootMoveDenied(uint serial)
+        {
+            if (_pendingLoot.TryGetValue(serial, out LootPending pending))
+                pending.Denied = true;
         }
 
         private bool ShouldLootItem(Item item)
@@ -2710,6 +2814,12 @@ namespace ClassicUO.Game.Managers
         private bool EnsureRawItemProperties(Item item)
         {
             if (_world.OPL.TryGetRaw(item.Serial, out _)) return true;
+            if (_propertyRequestAttempts.TryGetValue(item.Serial, out int attempts) && attempts >= 3)
+            {
+                _failedLoot.Add(item.Serial);
+                _lastReason = "장비 속성 응답이 없어 획득을 건너뜁니다";
+                return false;
+            }
 
             if (!_nextPropertyRequest.TryGetValue(item.Serial, out long nextRequest) || Now >= nextRequest)
             {
@@ -2717,6 +2827,7 @@ namespace ClassicUO.Game.Managers
                 if (Now >= _nextAnyPropertyRequest)
                 {
                     _nextAnyPropertyRequest = Now + 250;
+                    _propertyRequestAttempts[item.Serial] = attempts + 1;
                     PacketHandlers.AddMegaClilocRequest(item.Serial);
                     _lastReason = "장비 속성을 서버에 요청했습니다";
                 }
@@ -3113,6 +3224,8 @@ namespace ClassicUO.Game.Managers
             public ushort Hue { get; }
             public ushort Amount { get; }
             public uint BagAmountBefore { get; }
+            public bool DropAccepted { get; set; }
+            public bool Denied { get; set; }
         }
 
         private Mobile FindTarget()

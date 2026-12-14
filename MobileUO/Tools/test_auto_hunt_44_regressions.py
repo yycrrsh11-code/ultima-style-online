@@ -40,12 +40,10 @@ class AutoHunt44SourceChecks(unittest.TestCase):
             self.assertIn(value, self.settings)
 
     def test_basic_attack_is_optional_and_follows_configured_actions(self):
-        start = self.manager.index("if (TryUseCombatAction(target))")
-        combat = self.manager[start:].split("private bool CanUseBasicAttack", 1)[0]
-        self.assertIn("if (!CanUseBasicAttack())", combat)
-        self.assertIn('"일반 공격 사용 안 함"', combat)
-        self.assertIn("GameActions.Attack(_world, target.Serial)", combat)
-        self.assertLess(self.manager.index("if (TryUseCombatAction(target))"), self.manager.index("GameActions.Attack(_world, target.Serial)"))
+        self.assertIn("case AutoHuntActionId.BasicAttack:", self.manager)
+        self.assertIn("if (!CanUseBasicAttack() || target == null", self.manager)
+        self.assertIn("GameActions.Attack(_world, target.Serial)", self.manager)
+        self.assertIn("ClearAutomaticAttack();", self.manager)
         self.assertIn("AutoHuntPreset.Tamer", self.settings)
         self.assertIn("AutoHuntPreset.Bard", self.settings)
 
@@ -64,7 +62,7 @@ class AutoHunt44SourceChecks(unittest.TestCase):
         loot = self.manager.split("private void UpdateLoot()", 1)[1].split("private bool IsLootEnabled()", 1)[0]
         self.assertIn("corpse.Opened", loot)
         self.assertIn("GameActions.DoubleClick(_world, corpse.Serial)", loot)
-        self.assertIn("GameActions.GrabItem(_world, loot.Serial, loot.Amount)", loot)
+        self.assertIn("GameActions.GrabItem(_world, loot.Serial, loot.Amount, backpack.Serial)", loot)
         self.assertIn("ProcessPendingLoot(now)", loot)
         self.assertIn("item.RootContainer == _world.Player.Serial", self.manager)
         self.assertNotIn("new Item(", self.manager)

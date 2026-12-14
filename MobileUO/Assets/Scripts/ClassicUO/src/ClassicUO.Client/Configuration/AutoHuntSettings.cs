@@ -75,7 +75,8 @@ namespace ClassicUO.Configuration
         AttackSpell = 6,
         WeaponAbility = 7,
         Meditation = 8,
-        WeaponSecondaryAbility = 9
+        WeaponSecondaryAbility = 9,
+        BasicAttack = 10
     }
 
     internal enum AutoHuntTargetSelection
@@ -181,7 +182,8 @@ namespace ClassicUO.Configuration
                 new AutoHuntActionPriority { Action = AutoHuntActionId.AttackSpell, CooldownMilliseconds = 2500 },
                 new AutoHuntActionPriority { Action = AutoHuntActionId.WeaponAbility, CooldownMilliseconds = 2500 },
                 new AutoHuntActionPriority { Action = AutoHuntActionId.WeaponSecondaryAbility, Enabled = false, CooldownMilliseconds = 2500 },
-                new AutoHuntActionPriority { Action = AutoHuntActionId.Meditation, MinimumMana = 20, CooldownMilliseconds = 5000 }
+                new AutoHuntActionPriority { Action = AutoHuntActionId.Meditation, MinimumMana = 20, CooldownMilliseconds = 5000 },
+                new AutoHuntActionPriority { Action = AutoHuntActionId.BasicAttack, CooldownMilliseconds = 1000 }
             };
         }
 
@@ -194,6 +196,8 @@ namespace ClassicUO.Configuration
             }
 
             ActionPriority.RemoveAll(rule => rule == null || !System.Enum.IsDefined(typeof(AutoHuntActionId), rule.Action));
+            if (!ActionPriority.Any(rule => rule.Action == AutoHuntActionId.BasicAttack))
+                ActionPriority.Add(new AutoHuntActionPriority { Action = AutoHuntActionId.BasicAttack, CooldownMilliseconds = 1000 });
             HashSet<string> ruleIds = new HashSet<string>(StringComparer.Ordinal);
             foreach (AutoHuntActionPriority rule in ActionPriority)
             {

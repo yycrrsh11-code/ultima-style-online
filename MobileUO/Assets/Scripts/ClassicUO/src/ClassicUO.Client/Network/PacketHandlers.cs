@@ -1588,6 +1588,7 @@ namespace ClassicUO.Network
                 return;
             }
 
+            world.AutoHuntManager?.OnAutoLootMoveDenied(Client.Game.UO.GameCursor.ItemHold.Serial);
             Item firstItem = world.Items.Get(Client.Game.UO.GameCursor.ItemHold.Serial);
 
             if (
@@ -1736,6 +1737,7 @@ namespace ClassicUO.Network
                 return;
             }
 
+            world.AutoHuntManager?.OnAutoLootDropAccepted(Client.Game.UO.GameCursor.ItemHold.Serial);
             Client.Game.UO.GameCursor.ItemHold.Enabled = false;
             Client.Game.UO.GameCursor.ItemHold.Dropped = false;
 

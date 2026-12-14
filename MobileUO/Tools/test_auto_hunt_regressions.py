@@ -89,7 +89,7 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
             "GameActions.CastSpell(spell.ID)",
             "GameActions.UseSkill(_pendingBardSkillIndex)",
             "GameActions.DoubleClick(_world, bandage.Serial)",
-            "GameActions.GrabItem(_world, loot.Serial, loot.Amount)",
+            "GameActions.GrabItem(_world, loot.Serial, loot.Amount, backpack.Serial)",
         ):
             self.assertIn(method, self.manager)
         self.assertIn("SendAutomaticPetOrder(pet, AutoHuntPetOrder.Attack, target.Serial)", self.manager)
@@ -98,7 +98,7 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
         self.assertIn("Socket.Send_UseSkill(index)", self.actions)
 
     def test_attacks_are_not_sent_once_per_frame(self):
-        self.assertIn("_attackRequestedTarget != target.Serial", self.manager)
+        self.assertIn("_attackRequestedTarget == target.Serial", self.manager)
         self.assertIn("_attackRequestedTarget = target.Serial", self.manager)
         self.assertIn("_nextTick = tick + 200", self.manager)
         self.assertIn("_nextScan = Now + ScanIntervalMs", self.manager)
