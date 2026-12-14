@@ -35,6 +35,12 @@ class DungeonTravelSourceChecks(unittest.TestCase):
         self.assertIn("d.Cost != _cost", confirm)
         self.assertIn("d.Map != _map", confirm)
         self.assertIn("info.ButtonID != 1", confirm)
+        self.assertIn("DateTime.UtcNow > _expiresAt", confirm)
+
+    def test_admin_validates_all_rows_before_mutating(self):
+        admin = CODE.split("public sealed class DungeonTravelAdminGump", 1)[1]
+        self.assertLess(admin.index("!targetMap.CanFit"), admin.index("destinations[i] = proposed[i]"))
+        self.assertLess(admin.index("destinations[i] = proposed[i]"), admin.index("DungeonTravel.Save()"))
 
     def test_reused_menu_exposes_town_and_dungeon_tabs(self):
         self.assertIn("DungeonTravel.TryTravelTown(_player, _index)", CODE)
