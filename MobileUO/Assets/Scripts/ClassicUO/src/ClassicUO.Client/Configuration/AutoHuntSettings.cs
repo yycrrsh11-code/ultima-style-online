@@ -6,24 +6,76 @@ namespace ClassicUO.Configuration
 {
     internal enum AutoHuntPreset
     {
-        Warrior,
-        Mage,
-        Tamer,
-        Bard,
-        Hybrid
+        Warrior = 0,
+        Mage = 1,
+        Tamer = 2,
+        Bard = 3,
+        Hybrid = 4,
+        Archer = 5
+    }
+
+    internal enum AutoHuntLootCategory
+    {
+        Gems,
+        // Reserved until ServUO provides an exact artifact/reward classification signal.
+        Artifacts,
+        PowerScrolls,
+        MasteryBooks,
+        Weapons,
+        MagicWeapons,
+        Armor,
+        MagicArmor,
+        Shields,
+        Jewelry,
+        Spellbooks,
+        Instruments,
+        Leather,
+        Wood,
+        OreAndIngots,
+        Scales,
+        Feathers,
+        Meat,
+        Wool,
+        Alchemy,
+        Reagents,
+        ImbuingMaterials,
+        OtherRareRewards
+    }
+
+    internal enum AutoHuntLootAttribute
+    {
+        HitChance, DefenseChance, SwingSpeed, DamageIncrease, LowerManaCost, LowerReagentCost,
+        ManaRegeneration, ManaIncrease, Intelligence, SpellDamage, FasterCastRecovery, FasterCasting,
+        Luck, HitPoints, Stamina, HitRegeneration, StaminaRegeneration,
+        PhysicalResistance, FireResistance, ColdResistance, PoisonResistance, EnergyResistance, Durability,
+        HitLifeLeech, HitManaLeech, HitStaminaLeech, Slayer, Exceptional
+    }
+
+    internal enum AutoHuntLootConditionMode
+    {
+        Any,
+        All,
+        AtLeast
+    }
+
+    internal sealed class AutoHuntLootAttributeRule
+    {
+        public AutoHuntLootAttribute Attribute { get; set; }
+        public int Minimum { get; set; }
     }
 
     internal enum AutoHuntActionId
     {
-        Discordance,
-        PeacemakingSingle,
-        PeacemakingArea,
-        Provocation,
-        Mastery,
-        PetAttack,
-        AttackSpell,
-        WeaponAbility,
-        Meditation
+        Discordance = 0,
+        PeacemakingSingle = 1,
+        PeacemakingArea = 2,
+        Provocation = 3,
+        Mastery = 4,
+        PetAttack = 5,
+        AttackSpell = 6,
+        WeaponAbility = 7,
+        Meditation = 8,
+        WeaponSecondaryAbility = 9
     }
 
     internal enum AutoHuntTargetSelection
@@ -39,6 +91,7 @@ namespace ClassicUO.Configuration
 
     internal sealed class AutoHuntActionPriority
     {
+        public string RuleId { get; set; } = Guid.NewGuid().ToString("N");
         public AutoHuntActionId Action { get; set; }
         public bool Enabled { get; set; } = true;
         public int MinimumMana { get; set; }
@@ -60,6 +113,11 @@ namespace ClassicUO.Configuration
         public int CenterMap { get; set; } = -1;
         public bool HasCenter { get; set; }
         public bool MoveToTarget { get; set; } = true;
+        public bool UseBasicAttack { get; set; } = true;
+        public bool UseMeleeAttack { get; set; } = true;
+        public bool UseRangedAttack { get; set; } = true;
+        public bool MaintainCombatRange { get; set; } = true;
+        public int PreferredCombatRange { get; set; } = 1;
         public bool ReturnToStart { get; set; }
         public bool UseMagery { get; set; }
         // SpellDefinition.ID is the existing full school-aware spell index.
@@ -80,6 +138,19 @@ namespace ClassicUO.Configuration
         public int PeaceAtIncomingMonsters { get; set; } = 3;
         public bool UseBandages { get; set; } = true;
         public bool LootGold { get; set; } = true;
+        public HashSet<AutoHuntLootCategory> LootCategories { get; set; } = new HashSet<AutoHuntLootCategory>();
+        public HashSet<ushort> AlwaysLootGraphics { get; set; } = new HashSet<ushort>();
+        public HashSet<ushort> NeverLootGraphics { get; set; } = new HashSet<ushort>();
+        public bool LootAllEquipment { get; set; }
+        public bool LootImbuingMaterials { get; set; }
+        public List<AutoHuntLootAttributeRule> MinimumAttributes { get; set; } = new List<AutoHuntLootAttributeRule>();
+        public AutoHuntLootConditionMode LootConditionMode { get; set; } = AutoHuntLootConditionMode.Any;
+        public int LootConditionsRequired { get; set; } = 1;
+        public int MinimumMagicPropertyCount { get; set; }
+        public bool CarveCorpses { get; set; }
+        public bool CutHidesWithShears { get; set; }
+        public int MaximumLootWeightPercent { get; set; } = 90;
+        public int MaximumLootItemCount { get; set; } = 120;
         public int HealAtPercent { get; set; } = 50;
         public int StopAtPercent { get; set; } = 30;
         public int PetHealAtPercent { get; set; } = 60;
@@ -109,6 +180,7 @@ namespace ClassicUO.Configuration
                 new AutoHuntActionPriority { Action = AutoHuntActionId.PetAttack, CooldownMilliseconds = 1000 },
                 new AutoHuntActionPriority { Action = AutoHuntActionId.AttackSpell, CooldownMilliseconds = 2500 },
                 new AutoHuntActionPriority { Action = AutoHuntActionId.WeaponAbility, CooldownMilliseconds = 2500 },
+                new AutoHuntActionPriority { Action = AutoHuntActionId.WeaponSecondaryAbility, Enabled = false, CooldownMilliseconds = 2500 },
                 new AutoHuntActionPriority { Action = AutoHuntActionId.Meditation, MinimumMana = 20, CooldownMilliseconds = 5000 }
             };
         }
@@ -122,6 +194,16 @@ namespace ClassicUO.Configuration
             }
 
             ActionPriority.RemoveAll(rule => rule == null || !System.Enum.IsDefined(typeof(AutoHuntActionId), rule.Action));
+            HashSet<string> ruleIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (AutoHuntActionPriority rule in ActionPriority)
+            {
+                if (string.IsNullOrWhiteSpace(rule.RuleId) || !ruleIds.Add(rule.RuleId))
+                {
+                    rule.RuleId = Guid.NewGuid().ToString("N");
+                    ruleIds.Add(rule.RuleId);
+                }
+            }
+
             foreach (AutoHuntActionPriority rule in ActionPriority)
             {
                 rule.MinimumMana = Math.Max(0, Math.Min(100, rule.MinimumMana));
@@ -138,9 +220,13 @@ namespace ClassicUO.Configuration
         public bool AddNextAction()
         {
             EnsureActionPriority();
+            if (ActionPriority.Count >= 24)
+            {
+                return false;
+            }
             foreach (AutoHuntActionPriority candidate in CreateDefaultActionPriority())
             {
-                if (!ActionPriority.Any(rule => rule.Action == candidate.Action))
+                if (candidate.Action == AutoHuntActionId.AttackSpell || !ActionPriority.Any(rule => rule.Action == candidate.Action))
                 {
                     ActionPriority.Add(candidate);
                     return true;
@@ -158,13 +244,19 @@ namespace ClassicUO.Configuration
         public void ApplyPreset(AutoHuntPreset preset)
         {
             Preset = preset;
-            UsePrimaryAbility = preset == AutoHuntPreset.Warrior || preset == AutoHuntPreset.Hybrid;
+            UsePrimaryAbility = preset == AutoHuntPreset.Warrior || preset == AutoHuntPreset.Archer || preset == AutoHuntPreset.Hybrid;
             UseMagery = preset == AutoHuntPreset.Mage || preset == AutoHuntPreset.Hybrid;
             UsePets = preset == AutoHuntPreset.Tamer || preset == AutoHuntPreset.Hybrid;
             UseDiscordance = preset == AutoHuntPreset.Bard || preset == AutoHuntPreset.Hybrid;
             UsePeacemaking = preset == AutoHuntPreset.Bard || preset == AutoHuntPreset.Hybrid;
             UseProvocation = preset == AutoHuntPreset.Bard || preset == AutoHuntPreset.Hybrid;
             UseBandages = true;
+            UseBasicAttack = preset == AutoHuntPreset.Warrior || preset == AutoHuntPreset.Archer || preset == AutoHuntPreset.Hybrid;
+            UseMeleeAttack = preset == AutoHuntPreset.Warrior || preset == AutoHuntPreset.Hybrid;
+            UseRangedAttack = preset == AutoHuntPreset.Archer || preset == AutoHuntPreset.Hybrid;
+            PreferredCombatRange = preset == AutoHuntPreset.Tamer ? 9
+                : preset == AutoHuntPreset.Mage || preset == AutoHuntPreset.Bard || preset == AutoHuntPreset.Archer ? 7
+                : preset == AutoHuntPreset.Hybrid ? 1 : 1;
         }
     }
 }

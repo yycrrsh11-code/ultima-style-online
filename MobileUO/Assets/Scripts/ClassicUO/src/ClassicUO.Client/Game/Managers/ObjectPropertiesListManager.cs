@@ -1,6 +1,7 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 
 using System.Collections.Generic;
+using System.Linq;
 using ClassicUO.Network;
 
 namespace ClassicUO.Game.Managers
@@ -8,6 +9,30 @@ namespace ClassicUO.Game.Managers
     internal sealed class ObjectPropertiesListManager
     {
         private readonly Dictionary<uint, ItemProperty> _itemsProperties = new Dictionary<uint, ItemProperty>();
+        private readonly Dictionary<uint, List<RawItemProperty>> _rawProperties = new Dictionary<uint, List<RawItemProperty>>();
+
+        public void AddRaw(uint serial, IEnumerable<RawItemProperty> properties)
+        {
+            if (properties == null)
+            {
+                _rawProperties.Remove(serial);
+                return;
+            }
+
+            _rawProperties[serial] = properties.Where(property => property != null).ToList();
+        }
+
+        public bool TryGetRaw(uint serial, out IReadOnlyList<RawItemProperty> properties)
+        {
+            if (_rawProperties.TryGetValue(serial, out List<RawItemProperty> found))
+            {
+                properties = found;
+                return true;
+            }
+
+            properties = null;
+            return false;
+        }
 
 
         public void Add(uint serial, uint revision, string name, string data, int namecliloc)
@@ -98,12 +123,26 @@ namespace ClassicUO.Game.Managers
         public void Remove(uint serial)
         {
             _itemsProperties.Remove(serial);
+            _rawProperties.Remove(serial);
         }
 
         public void Clear()
         {
             _itemsProperties.Clear();
+            _rawProperties.Clear();
         }
+    }
+
+    internal sealed class RawItemProperty
+    {
+        public RawItemProperty(int clilocId, string arguments)
+        {
+            ClilocId = clilocId;
+            Arguments = arguments ?? string.Empty;
+        }
+
+        public int ClilocId { get; }
+        public string Arguments { get; }
     }
 
     internal class ItemProperty

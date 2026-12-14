@@ -61,7 +61,7 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
             self.assertIn("AutoHuntState." + state, self.manager)
         self.assertIn("ScanIntervalMs = 750", self.manager)
         self.assertIn("Now + 1500", self.manager)
-        self.assertIn("WalkTo(target.X, target.Y, target.Z, 1)", self.manager)
+        self.assertIn("WalkTo(target.X, target.Y, target.Z, combatRange)", self.manager)
         self.assertIn("Distance(mobile.X, mobile.Y, settings.CenterX, settings.CenterY) <= settings.Radius", self.manager)
 
     def test_target_scan_excludes_players_followers_party_and_nonhostile(self):
@@ -89,7 +89,7 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
             "GameActions.CastSpell(spell.ID)",
             "GameActions.UseSkill(_pendingBardSkillIndex)",
             "GameActions.DoubleClick(_world, bandage.Serial)",
-            "GameActions.GrabItem(_world, gold.Serial, gold.Amount)",
+            "GameActions.GrabItem(_world, loot.Serial, loot.Amount)",
         ):
             self.assertIn(method, self.manager)
         self.assertIn("SendAutomaticPetOrder(pet, AutoHuntPetOrder.Attack, target.Serial)", self.manager)
@@ -115,7 +115,7 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
         self.assertIn("Settings.UsePetBandages", self.manager)
         self.assertIn("Settings.UsePetHealingSpells", self.manager)
         self.assertIn("Settings.UsePetCureSpells", self.manager)
-        self.assertIn("HasMagerySpell(spellId)", self.manager)
+        self.assertIn("HasKnownSpell(spellId)", self.manager)
         self.assertIn("FindSkill(\"Meditation\", \"명상\")", self.manager)
         self.assertIn("Settings.StopAtPercent", self.manager)
 
@@ -132,7 +132,8 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
 
     def test_loot_requests_use_corpse_mapping_and_existing_grab_packet(self):
         self.assertIn("CorpseManager.GetCorpseObject(killedSerial)", self.manager)
-        self.assertIn("item.Container == corpse.Serial && item.Graphic == 0x0EED", self.manager)
+        self.assertIn("GetDirectContents(corpse)", self.manager)
+        self.assertIn("item.Graphic == 0x0EED", self.manager)
         self.assertIn("_lootRequests.Contains(item.Serial)", self.manager)
         self.assertIn("GameActions.GrabItem", self.manager)
         self.assertIn("_world.Player.AutoOpenedCorpses.Add(corpse.Serial)", self.manager)
@@ -154,12 +155,12 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
 
     def test_running_hunt_switches_to_compact_status_with_stop_control(self):
         self.assertIn("if (active && !_wasActive)", self.gump)
-        self.assertIn("_background.Height = _compactMode ? 170 : 525", self.gump)
+        self.assertIn("_background.Height = _compactMode ? 190 : 640", self.gump)
         self.assertIn("_status.Y = 78", self.gump)
         self.assertIn("_stopButton", self.gump)
 
     def test_presets_are_configurations_not_skill_locks(self):
-        self.assertIn("UsePrimaryAbility = preset == AutoHuntPreset.Warrior || preset == AutoHuntPreset.Hybrid", self.settings)
+        self.assertIn("UsePrimaryAbility = preset == AutoHuntPreset.Warrior || preset == AutoHuntPreset.Archer || preset == AutoHuntPreset.Hybrid", self.settings)
         self.assertIn("UseMagery = preset == AutoHuntPreset.Mage || preset == AutoHuntPreset.Hybrid", self.settings)
         self.assertIn("UsePets = preset == AutoHuntPreset.Tamer || preset == AutoHuntPreset.Hybrid", self.settings)
         self.assertIn("UseDiscordance = preset == AutoHuntPreset.Bard || preset == AutoHuntPreset.Hybrid", self.settings)
@@ -247,9 +248,9 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
             self.assertIn(spell_id, self.manager)
         self.assertIn("spell.TargetType != TargetType.Beneficial", self.manager)
         self.assertIn("_world.Player.Mana < spell.ManaCost", self.manager)
-        self.assertIn("HasMagerySpell(spellId)", self.manager)
+        self.assertIn("HasKnownSpell(spellId)", self.manager)
         self.assertIn("book.HasSpell(spellId)", self.manager)
-        self.assertIn("spell.Amount == spellId", self.manager)
+        self.assertIn("spell.Amount == spellSlot", self.manager)
 
     def test_pet_recovery_bandage_fallback_keeps_normal_target_cursor(self):
         self.assertIn("Settings.UsePetBandages && UseBandage(injured.Value", self.manager)
@@ -274,7 +275,7 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
     def test_pet_recovery_spellbook_check_preserves_magery_book_identity(self):
         self.assertIn("if (_spellBookType == SpellBookType.Magery)", self.spellbook)
         self.assertIn("_spells[spellID - 1]", self.spellbook)
-        self.assertIn("item.Graphic != 0x0EFA", self.manager)
+        self.assertIn("bookGraphic = 0x0EFA", self.manager)
 
     def test_pet_roster_caches_owner_snapshots_and_throttles_refreshes(self):
         self.assertIn("List<AutoHuntPetSnapshot> _petRoster", self.manager)

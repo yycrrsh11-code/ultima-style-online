@@ -39,6 +39,13 @@ namespace ClassicUO.Game.Managers
         Stopped
     }
 
+    internal enum AutoHuntToolAction
+    {
+        None,
+        CarveCorpse,
+        CutHides
+    }
+
     internal sealed class AutoHuntManager
     {
         private const int ScanIntervalMs = 750;
@@ -50,6 +57,15 @@ namespace ClassicUO.Game.Managers
         private readonly Dictionary<uint, long> _blockedTargets = new Dictionary<uint, long>();
         private readonly Dictionary<uint, long> _killedTargets = new Dictionary<uint, long>();
         private readonly HashSet<uint> _lootRequests = new HashSet<uint>();
+        private readonly Dictionary<uint, LootPending> _pendingLoot = new Dictionary<uint, LootPending>();
+        private readonly Dictionary<uint, int> _lootAttemptCounts = new Dictionary<uint, int>();
+        private readonly Dictionary<uint, long> _nextPropertyRequest = new Dictionary<uint, long>();
+        private readonly HashSet<uint> _failedLoot = new HashSet<uint>();
+        private readonly HashSet<uint> _carvedCorpses = new HashSet<uint>();
+        private readonly HashSet<uint> _scissoredHides = new HashSet<uint>();
+        private readonly Dictionary<uint, int> _toolAttemptCounts = new Dictionary<uint, int>();
+        private readonly Dictionary<uint, ushort> _toolItemsBeforeAction = new Dictionary<uint, ushort>();
+        private readonly List<string> _lootHistory = new List<string>();
         private readonly List<AutoHuntPetSnapshot> _petRoster = new List<AutoHuntPetSnapshot>();
         private readonly Dictionary<uint, uint> _petAttackTargets = new Dictionary<uint, uint>();
         private readonly Dictionary<uint, long> _petBandageCureCooldown = new Dictionary<uint, long>();
@@ -60,7 +76,7 @@ namespace ClassicUO.Game.Managers
         private readonly HashSet<uint> _pacificationStatusPending = new HashSet<uint>();
         private readonly Dictionary<uint, MasteryStatus> _masteryStatuses = new Dictionary<uint, MasteryStatus>();
         private readonly HashSet<uint> _incomingAttackerSerials = new HashSet<uint>();
-        private readonly Dictionary<AutoHuntActionId, long> _actionCooldowns = new Dictionary<AutoHuntActionId, long>();
+        private readonly Dictionary<string, long> _actionCooldowns = new Dictionary<string, long>(StringComparer.Ordinal);
         private readonly AutoHuntSettings _fallbackSettings = new AutoHuntSettings();
         private bool _performingAutomaticAction;
         private bool _awaitingTargetCursor;
@@ -99,6 +115,16 @@ namespace ClassicUO.Game.Managers
         private uint _discordanceTargetSerial;
         private uint _abilityTargetSerial;
         private uint _openedCorpseSerial;
+        private long _corpseOpenDeadline;
+        private int _corpseOpenAttempts;
+        private bool _awaitingToolTarget;
+        private AutoHuntToolAction _pendingToolAction;
+        private uint _pendingToolTargetSerial;
+        private uint _pendingToolCorpseSerial;
+        private long _toolTargetDeadline;
+        private long _toolResultDeadline;
+        private long _nextAnyPropertyRequest;
+        private bool _awaitingToolResult;
         private int _startX;
         private int _startY;
         private sbyte _startZ;
@@ -106,7 +132,9 @@ namespace ClassicUO.Game.Managers
         private string _action = "대기";
         private int _kills;
         private uint _goldCollected;
-        private uint _lastGoldAmount;
+        private uint _itemsCollected;
+        private uint _leatherCollected;
+        private uint _imbuingMaterialsCollected;
 
         public AutoHuntManager(World world, AutomationCoordinator coordinator)
         {
@@ -140,6 +168,14 @@ namespace ClassicUO.Game.Managers
                     settings.SelectedPetSerials = new List<uint>();
                 }
 
+                if (settings.LootCategories == null)
+                {
+                    settings.LootCategories = new HashSet<AutoHuntLootCategory>();
+                }
+
+                if (settings.AlwaysLootGraphics == null) settings.AlwaysLootGraphics = new HashSet<ushort>();
+                if (settings.NeverLootGraphics == null) settings.NeverLootGraphics = new HashSet<ushort>();
+
                 settings.EnsureActionPriority();
 
                 settings.PetHealAtPercent = Clamp(settings.PetHealAtPercent, 10, 95);
@@ -147,6 +183,9 @@ namespace ClassicUO.Game.Managers
                 settings.PetResumeAtPercent = Clamp(settings.PetResumeAtPercent, settings.PetStopAtPercent + 5, 100);
                 settings.HealAtPercent = Clamp(settings.HealAtPercent, 10, 95);
                 settings.StopAtPercent = Clamp(settings.StopAtPercent, 5, Math.Min(90, settings.HealAtPercent - 5));
+                settings.PreferredCombatRange = Clamp(settings.PreferredCombatRange, 1, 10);
+                settings.MaximumLootWeightPercent = Clamp(settings.MaximumLootWeightPercent, 50, 100);
+                settings.MaximumLootItemCount = Clamp(settings.MaximumLootItemCount, 1, 250);
 
                 return settings;
             }
@@ -157,10 +196,47 @@ namespace ClassicUO.Game.Managers
         public uint CurrentTargetSerial => _targetSerial;
         public int Kills => _kills;
         public uint GoldCollected => _goldCollected;
+        public uint ItemsCollected => _itemsCollected;
+        public uint LeatherCollected => _leatherCollected;
+        public uint ImbuingMaterialsCollected => _imbuingMaterialsCollected;
+        public IReadOnlyList<string> LootHistory => _lootHistory;
         public string LastReason => _lastReason;
         public bool IsPerformingAutomaticAction => _performingAutomaticAction;
         public IReadOnlyList<AutoHuntPetSnapshot> PetRoster => _petRoster;
         public bool HasPetRoster => _petRosterReceived;
+
+        public void ToggleLastTargetLootGraphic(bool alwaysLoot)
+        {
+            uint serial = _world.TargetManager.LastTargetInfo.Serial;
+            Item item = _world.Items.Get(serial);
+            if (item == null)
+            {
+                _lastReason = "마지막 대상으로 선택된 아이템을 찾지 못했습니다";
+                return;
+            }
+
+            AutoHuntSettings settings = Settings;
+            HashSet<ushort> selected = alwaysLoot ? settings.AlwaysLootGraphics : settings.NeverLootGraphics;
+            HashSet<ushort> opposite = alwaysLoot ? settings.NeverLootGraphics : settings.AlwaysLootGraphics;
+            if (selected.Remove(item.Graphic))
+            {
+                _lastReason = "그래픽 0x" + item.Graphic.ToString("X4") + " 규칙을 해제했습니다";
+                return;
+            }
+
+            opposite.Remove(item.Graphic);
+            selected.Add(item.Graphic);
+            _lastReason = "그래픽 0x" + item.Graphic.ToString("X4") + (alwaysLoot ? " 획득을 고정했습니다" : " 획득에서 제외했습니다");
+        }
+
+        public string GetLastTargetLootGraphicText()
+        {
+            Item item = _world.Items.Get(_world.TargetManager.LastTargetInfo.Serial);
+            if (item == null) return "마지막 선택 아이템 없음";
+            string rule = Settings.AlwaysLootGraphics.Contains(item.Graphic) ? "강제 획득"
+                : Settings.NeverLootGraphics.Contains(item.Graphic) ? "제외" : "규칙 없음";
+            return "마지막 아이템 그래픽 0x" + item.Graphic.ToString("X4") + " / " + rule;
+        }
 
         private bool _petRosterReceived;
 
@@ -227,11 +303,26 @@ namespace ClassicUO.Game.Managers
             _abilityTargetSerial = 0;
             _kills = 0;
             _goldCollected = 0;
-            _lastGoldAmount = _world.Player.Gold;
             _blockedTargets.Clear();
             _killedTargets.Clear();
             _lootRequests.Clear();
+            _pendingLoot.Clear();
+            _lootAttemptCounts.Clear();
+            _nextPropertyRequest.Clear();
+            _failedLoot.Clear();
+            _carvedCorpses.Clear();
+            _scissoredHides.Clear();
+            _toolAttemptCounts.Clear();
+            _toolItemsBeforeAction.Clear();
+            _lootHistory.Clear();
+            _nextAnyPropertyRequest = 0;
             _openedCorpseSerial = 0;
+            _corpseOpenDeadline = 0;
+            _corpseOpenAttempts = 0;
+            ClearPendingToolAction();
+            _itemsCollected = 0;
+            _leatherCollected = 0;
+            _imbuingMaterialsCollected = 0;
             _lastReason = "사냥 중";
             State = AutoHuntState.Searching;
             RefreshPetRoster();
@@ -640,6 +731,7 @@ namespace ClassicUO.Game.Managers
             _world.Player?.Pathfinder.StopAutoWalk();
             CancelPendingAutomaticTarget();
             ClearPendingTarget();
+            ClearPendingToolAction();
             ClearPendingBardAction();
             ClearPendingBardStatus();
             State = AutoHuntState.Paused;
@@ -681,6 +773,7 @@ namespace ClassicUO.Game.Managers
                 _world.Player.Pathfinder.StopAutoWalk();
                 CancelPendingAutomaticTarget();
                 ClearPendingTarget();
+                ClearPendingToolAction();
                 ClearPendingBardAction();
                 ClearPendingBardStatus();
                 State = AutoHuntState.Returning;
@@ -692,6 +785,7 @@ namespace ClassicUO.Game.Managers
             _world.Player?.Pathfinder.StopAutoWalk();
             CancelPendingAutomaticTarget();
             ClearPendingTarget();
+            ClearPendingToolAction();
             ClearPendingBardAction();
             ClearPendingBardStatus();
             _coordinator.Release(AutomationMode.AutoHunt);
@@ -727,6 +821,11 @@ namespace ClassicUO.Game.Managers
             if (!IsRunning || !_awaitingTargetCursor || type != _expectedTargetType || DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond > _cursorDeadline)
             {
                 return false;
+            }
+
+            if (_awaitingToolTarget)
+            {
+                return HandleToolTargetCursor(type);
             }
 
             uint serial = _targetForCursor;
@@ -797,6 +896,15 @@ namespace ClassicUO.Game.Managers
         {
             if (_awaitingTargetCursor)
             {
+                if (_awaitingToolTarget)
+                {
+                    RegisterToolAttemptFailure("도구 대상 지정이 취소되었습니다");
+                    ClearPendingTarget();
+                    State = AutoHuntState.Looting;
+                    _nextAction = Now + ActionIntervalMs;
+                    return;
+                }
+
                 ClearPendingTarget();
                 if (_pendingBardAction != AutoHuntBardAction.None)
                 {
@@ -869,7 +977,9 @@ namespace ClassicUO.Game.Managers
         {
             string targetName = _world.Mobiles.Get(_targetSerial)?.Name ?? "없음";
             long elapsed = _startedAt == 0 ? 0 : Math.Max(0, (Now - _startedAt) / 60000);
-            return $"상태: {StateText(State)}   대상: {targetName}\n행동: {_action}   경과: {elapsed}분\n처치: {_kills}   골드: {_goldCollected}   {_lastReason}";
+            int weight = _world.Player?.Weight ?? 0;
+            int weightMax = _world.Player?.WeightMax ?? 0;
+            return $"상태: {StateText(State)}   대상: {targetName}\n행동: {_action}   경과: {elapsed}분\n처치: {_kills}   골드: {_goldCollected}   아이템: {_itemsCollected}\n가죽 {_leatherCollected}   임뷰잉 재료 {_imbuingMaterialsCollected}   무게 {weight}/{weightMax}\n{_lastReason}";
         }
 
         public void Update()
@@ -968,12 +1078,6 @@ namespace ClassicUO.Game.Managers
                 }
             }
 
-            if (_world.Player.Gold > _lastGoldAmount)
-            {
-                _goldCollected += _world.Player.Gold - _lastGoldAmount;
-            }
-            _lastGoldAmount = _world.Player.Gold;
-
             if (Settings.StopAtPercent > 0 && Percent(_world.Player.Hits, _world.Player.HitsMax) <= Settings.StopAtPercent)
             {
                 Stop("체력이 위험 기준 이하입니다");
@@ -983,6 +1087,14 @@ namespace ClassicUO.Game.Managers
             if (_awaitingTargetCursor && Now > _cursorDeadline)
             {
                 CancelPendingAutomaticTarget();
+                if (_awaitingToolTarget)
+                {
+                    RegisterToolAttemptFailure("도구 대상 응답 시간 초과");
+                    ClearPendingTarget();
+                    State = AutoHuntState.Looting;
+                    _nextAction = Now + ActionIntervalMs;
+                    return;
+                }
                 ClearPendingTarget();
                 if (_pendingBardAction != AutoHuntBardAction.None)
                 {
@@ -1072,14 +1184,15 @@ namespace ClassicUO.Game.Managers
                 return;
             }
 
-            if (Settings.MoveToTarget && target.Distance > 1)
+            int combatRange = Clamp(Settings.PreferredCombatRange, 1, 10);
+            if (Settings.MoveToTarget && target.Distance > combatRange)
             {
                 State = AutoHuntState.Moving;
                 _action = "대상에게 이동";
                 if (Now >= _nextPathAttempt)
                 {
                     _nextPathAttempt = Now + 1500;
-                    if (!_world.Player.Pathfinder.WalkTo(target.X, target.Y, target.Z, 1))
+                    if (!_world.Player.Pathfinder.WalkTo(target.X, target.Y, target.Z, combatRange))
                     {
                         _blockedTargets[target.Serial] = Now + BlockedTargetTimeoutMs;
                         _targetSerial = 0;
@@ -1091,7 +1204,23 @@ namespace ClassicUO.Game.Managers
                 return;
             }
 
-            if (!Settings.MoveToTarget && target.Distance > 1)
+            if (Settings.MaintainCombatRange && combatRange > 1 && target.Distance < combatRange - 1)
+            {
+                State = AutoHuntState.Moving;
+                _action = "전투 거리 확보";
+                if (Now >= _nextPathAttempt)
+                {
+                    _nextPathAttempt = Now + 1500;
+                    if (!TryRetreatFromTarget(target, combatRange))
+                    {
+                        _lastReason = "사냥 반경 안에서 안전한 원거리 위치를 찾지 못했습니다";
+                        _nextAction = Now + ActionIntervalMs;
+                    }
+                }
+                return;
+            }
+
+            if (!Settings.MoveToTarget && target.Distance > combatRange)
             {
                 _targetSerial = 0;
                 _attackRequestedTarget = 0;
@@ -1105,6 +1234,20 @@ namespace ClassicUO.Game.Managers
                 return;
             }
 
+            if (TryUseCombatAction(target))
+            {
+                return;
+            }
+
+            if (!CanUseBasicAttack())
+            {
+                _attackRequestedTarget = 0;
+                State = AutoHuntState.Searching;
+                _action = Settings.UseBasicAttack ? "선택한 공격 방식 대기" : "일반 공격 사용 안 함";
+                _nextAction = Now + ActionIntervalMs;
+                return;
+            }
+
             State = AutoHuntState.Combat;
             if (_attackRequestedTarget != target.Serial)
             {
@@ -1112,13 +1255,54 @@ namespace ClassicUO.Game.Managers
                 _action = "일반 공격";
                 PerformAutomaticAction(() => GameActions.Attack(_world, target.Serial));
                 _nextAction = Now + ActionIntervalMs;
-                return;
+            }
+        }
+
+        private bool CanUseBasicAttack()
+        {
+            if (!Settings.UseBasicAttack)
+            {
+                return false;
             }
 
-            if (TryUseCombatAction(target))
+            Item weapon = _world.Player.FindItemByLayer(Layer.OneHanded)
+                ?? _world.Player.FindItemByLayer(Layer.TwoHanded);
+            bool ranged = weapon != null && IsRangedWeaponGraphic(weapon.Graphic);
+            return ranged ? Settings.UseRangedAttack : Settings.UseMeleeAttack;
+        }
+
+        private static bool IsRangedWeaponGraphic(ushort graphic)
+        {
+            switch (graphic)
             {
-                return;
+                case 0x13B1: case 0x13B2: // bow
+                case 0x0F4F: case 0x0F50: case 0x13FC: case 0x13FD: // crossbows
+                case 0x26C2: case 0x26C3: // composite and repeating bows
+                case 0x27A5: case 0x27A6: // yumi
+                case 0x2D1E: case 0x2D2A: // elven ranged weapons
+                    return true;
+                default:
+                    return false;
             }
+        }
+
+        private bool TryRetreatFromTarget(Mobile target, int desiredRange)
+        {
+            int dx = _world.Player.X - target.X;
+            int dy = _world.Player.Y - target.Y;
+            int length = Math.Max(1, Math.Max(Math.Abs(dx), Math.Abs(dy)));
+            int steps = Math.Max(2, desiredRange - target.Distance + 1);
+            int x = _world.Player.X + dx * steps / length;
+            int y = _world.Player.Y + dy * steps / length;
+
+            if (x >= 0 && y >= 0 && x < 0x10000 && y < 0x10000
+                && Distance(x, y, Settings.CenterX, Settings.CenterY) <= Settings.Radius
+                && _world.Player.Pathfinder.WalkTo(x, y, _world.Player.Z, 0))
+            {
+                return true;
+            }
+
+            return false;
         }
 
         private bool UpdateHealing()
@@ -1234,7 +1418,7 @@ namespace ClassicUO.Game.Managers
             if (rule == null || !rule.Enabled || Settings.ManaRestAtPercent <= 0
                 || Percent(_world.Player.Mana, _world.Player.ManaMax) > Settings.ManaRestAtPercent
                 || CountNearbyAttackers() > 0 || _incomingAttackerSerials.Any(serial => _world.Mobiles.TryGetValue(serial, out Mobile attacker) && IsAttackable(attacker))
-                || Now < GetActionCooldown(rule.Action))
+                || Now < GetActionCooldown(rule))
             {
                 return false;
             }
@@ -1263,7 +1447,7 @@ namespace ClassicUO.Game.Managers
             foreach (int spellId in spellIds)
             {
                 SpellDefinition spell = SpellDefinition.FullIndexGetSpell(spellId);
-                if (spell == null || spell.ID <= 0 || spell.TargetType != TargetType.Beneficial || _world.Player.Mana < spell.ManaCost || !HasMagerySpell(spellId))
+                if (spell == null || spell.ID != spellId || spell.TargetType != TargetType.Beneficial || _world.Player.Mana < spell.ManaCost || !HasKnownSpell(spellId))
                 {
                     continue;
                 }
@@ -1277,16 +1461,16 @@ namespace ClassicUO.Game.Managers
             return false;
         }
 
-        private bool HasMagerySpell(int spellId)
+        private bool HasKnownSpell(int spellId)
         {
-            if (spellId < 1 || spellId > 64)
+            if (!TryGetSpellbookLocation(spellId, out ushort bookGraphic, out ushort spellSlot))
             {
                 return false;
             }
 
             foreach (Item item in _world.Items.Values)
             {
-                if (item.Graphic != 0x0EFA)
+                if (item.Graphic != bookGraphic || item.RootContainer != _world.Player.Serial)
                 {
                     continue;
                 }
@@ -1299,7 +1483,7 @@ namespace ClassicUO.Game.Managers
 
                 for (LinkedObject node = item.Items; node != null; node = node.Next)
                 {
-                    if (node is Item spell && spell.Amount == spellId)
+                    if (node is Item spell && spell.Graphic == 0x1F2E && spell.Amount == spellSlot)
                     {
                         return true;
                     }
@@ -1307,6 +1491,54 @@ namespace ClassicUO.Game.Managers
             }
 
             return false;
+        }
+
+        private static bool TryGetSpellbookLocation(int spellId, out ushort bookGraphic, out ushort spellSlot)
+        {
+            bookGraphic = 0;
+            spellSlot = 0;
+            if (spellId >= 1 && spellId <= SpellsMagery.MaxSpellCount)
+            {
+                bookGraphic = 0x0EFA;
+                spellSlot = (ushort)spellId;
+            }
+            else if (spellId >= 101 && spellId <= 100 + SpellsNecromancy.MaxSpellCount)
+            {
+                bookGraphic = 0x2253;
+                spellSlot = (ushort)(spellId - 100);
+            }
+            else if (spellId >= 201 && spellId <= 200 + SpellsChivalry.MaxSpellCount)
+            {
+                bookGraphic = 0x2252;
+                spellSlot = (ushort)(spellId - 200);
+            }
+            else if (spellId >= 401 && spellId <= 400 + SpellsBushido.MaxSpellCount)
+            {
+                bookGraphic = 0x238C;
+                spellSlot = (ushort)(spellId - 400);
+            }
+            else if (spellId >= 501 && spellId <= 500 + SpellsNinjitsu.MaxSpellCount)
+            {
+                bookGraphic = 0x23A0;
+                spellSlot = (ushort)(spellId - 500);
+            }
+            else if (spellId >= 601 && spellId <= 600 + SpellsSpellweaving.MaxSpellCount)
+            {
+                bookGraphic = 0x2D50;
+                spellSlot = (ushort)(spellId - 600);
+            }
+            else if (spellId >= 678 && spellId <= 677 + SpellsMysticism.MaxSpellCount)
+            {
+                bookGraphic = 0x2D9D;
+                spellSlot = (ushort)(spellId - 677);
+            }
+            else if (spellId >= 701 && spellId <= 700 + SpellsMastery.MaxSpellCount)
+            {
+                bookGraphic = 0x225A;
+                spellSlot = (ushort)(spellId - 700);
+            }
+
+            return bookGraphic != 0;
         }
 
         private bool UseBandage(Mobile recipient, AutoHuntState state, string action)
@@ -1339,7 +1571,7 @@ namespace ClassicUO.Game.Managers
             Settings.EnsureActionPriority();
             foreach (AutoHuntActionPriority rule in Settings.ActionPriority)
             {
-                if (rule == null || !rule.Enabled || Now < GetActionCooldown(rule.Action) || !PassesActionConditions(rule))
+                if (rule == null || !rule.Enabled || Now < GetActionCooldown(rule) || !PassesActionConditions(rule))
                 {
                     continue;
                 }
@@ -1368,6 +1600,7 @@ namespace ClassicUO.Game.Managers
                         if (TryUseAttackSpell(target, rule)) return true;
                         break;
                     case AutoHuntActionId.WeaponAbility:
+                    case AutoHuntActionId.WeaponSecondaryAbility:
                         if (TryUseWeaponAbility(target, rule)) return true;
                         break;
                 }
@@ -1491,7 +1724,7 @@ namespace ClassicUO.Game.Managers
             if (!_masteryStatuses.TryGetValue((uint)masterySpellId, out MasteryStatus masteryStatus) || masteryStatus.Passive || !masteryStatus.Ready)
             {
                 _lastReason = "현재 활성 계열, 습득 상태 또는 기술 요구치를 충족하지 않아 마스터리를 건너뜁니다";
-                _actionCooldowns[AutoHuntActionId.Mastery] = Now + 5000;
+                SetActionCooldown(rule, 5000);
                 return false;
             }
 
@@ -1576,32 +1809,47 @@ namespace ClassicUO.Game.Managers
 
             int spellId = rule.SpellID > 0 ? rule.SpellID : Settings.SpellID;
             SpellDefinition spell = SpellDefinition.FullIndexGetSpell(spellId);
-            if (spell == null || spell.ID <= 0 || spell.TargetType == TargetType.Neutral
-                || _world.Player.Mana < spell.ManaCost || !HasMagerySpell(spellId))
+            if (spell == null || spell.ID != spellId || _world.Player.Mana < spell.ManaCost || !HasKnownSpell(spellId))
             {
                 return false;
             }
 
-            Mobile spellTarget = ResolveActionTarget(rule, spell.TargetType, target);
-            if (spellTarget == null) return false;
-
             State = AutoHuntState.Casting;
             _action = "마법 시전: " + KoreanGameNames.Spell(spell.Name);
-            BeginTargetedAction(spell.TargetType, spellTarget.Serial, () => GameActions.CastSpell(spell.ID));
+            if (spell.TargetType == TargetType.Neutral)
+            {
+                PerformAutomaticAction(() => GameActions.CastSpell(spell.ID));
+                _nextAction = Now + ActionIntervalMs;
+            }
+            else
+            {
+                Mobile spellTarget = ResolveActionTarget(rule, spell.TargetType, target);
+                if (spellTarget == null) return false;
+                BeginTargetedAction(spell.TargetType, spellTarget.Serial, () => GameActions.CastSpell(spell.ID));
+            }
             SetActionCooldown(rule);
             return true;
         }
 
         private bool TryUseWeaponAbility(Mobile target, AutoHuntActionPriority rule)
         {
-            if (!Settings.UsePrimaryAbility || _abilityTargetSerial == target.Serial || _world.Player.PrimaryAbility == Ability.Invalid || Now < _nextAction)
+            bool secondary = rule.Action == AutoHuntActionId.WeaponSecondaryAbility;
+            Ability ability = secondary ? _world.Player.SecondaryAbility : _world.Player.PrimaryAbility;
+            if ((!secondary && !Settings.UsePrimaryAbility) || _abilityTargetSerial == target.Serial || ability == Ability.Invalid || Now < _nextAction)
             {
                 return false;
             }
 
             _abilityTargetSerial = target.Serial;
-            _action = "무기 특수 기술";
-            PerformAutomaticAction(() => GameActions.UsePrimaryAbility(_world));
+            _action = secondary ? "보조 무기 특수 기술" : "무기 특수 기술";
+            if (secondary)
+            {
+                PerformAutomaticAction(() => GameActions.UseSecondaryAbility(_world));
+            }
+            else
+            {
+                PerformAutomaticAction(() => GameActions.UsePrimaryAbility(_world));
+            }
             _nextAction = Now + ActionIntervalMs;
             SetActionCooldown(rule);
             return true;
@@ -1812,6 +2060,12 @@ namespace ClassicUO.Game.Managers
             _lastReason = "가방에서 배운 마스터리를 찾지 못했습니다";
         }
 
+        public bool CanSelectSpell(int spellId)
+        {
+            SpellDefinition spell = SpellDefinition.FullIndexGetSpell(spellId);
+            return spell != null && spell.ID == spellId && HasKnownSpell(spellId);
+        }
+
         public void CycleActionSpell(int index)
         {
             if (index < 0 || index >= Settings.ActionPriority.Count) return;
@@ -1829,7 +2083,7 @@ namespace ClassicUO.Game.Managers
             {
                 candidate = candidate >= 799 ? 1 : candidate + 1;
                 SpellDefinition spell = SpellDefinition.FullIndexGetSpell(candidate);
-                if (spell != null && spell.ID == candidate && spell.TargetType != TargetType.Neutral && HasMagerySpell(candidate))
+                if (spell != null && spell.ID == candidate && HasKnownSpell(candidate))
                 {
                     rule.SpellID = candidate;
                     rule.TargetSelection = spell.TargetType == TargetType.Beneficial
@@ -2002,14 +2256,27 @@ namespace ClassicUO.Game.Managers
             public long UpdatedAt { get; }
         }
 
-        private long GetActionCooldown(AutoHuntActionId action)
+        private string GetActionCooldownKey(AutoHuntActionPriority rule)
         {
-            return _actionCooldowns.TryGetValue(action, out long until) ? until : 0;
+            if (rule == null) return string.Empty;
+            if (rule.Action == AutoHuntActionId.AttackSpell || rule.Action == AutoHuntActionId.Mastery)
+            {
+                int spellId = rule.SpellID > 0 ? rule.SpellID
+                    : rule.Action == AutoHuntActionId.Mastery ? Settings.MasterySpellID : Settings.SpellID;
+                return rule.Action + ":spell:" + spellId;
+            }
+
+            return rule.Action + ":rule:" + rule.RuleId;
         }
 
-        private void SetActionCooldown(AutoHuntActionPriority rule)
+        private long GetActionCooldown(AutoHuntActionPriority rule)
         {
-            if (rule != null) _actionCooldowns[rule.Action] = Now + rule.CooldownMilliseconds;
+            return _actionCooldowns.TryGetValue(GetActionCooldownKey(rule), out long until) ? until : 0;
+        }
+
+        private void SetActionCooldown(AutoHuntActionPriority rule, int? milliseconds = null)
+        {
+            if (rule != null) _actionCooldowns[GetActionCooldownKey(rule)] = Now + (milliseconds ?? rule.CooldownMilliseconds);
         }
 
         public void ReceiveCliloc(uint sourceSerial, int cliloc)
@@ -2061,7 +2328,7 @@ namespace ClassicUO.Game.Managers
             AutoHuntActionPriority actionRule = Settings.ActionPriority.FirstOrDefault(rule => rule != null && rule.Action == actionId);
             if (failure && actionRule != null && !actionRule.RetryOnFailure)
             {
-                _actionCooldowns[actionId] = Now + 60000;
+                SetActionCooldown(actionRule, 60000);
             }
             if (success && _pendingBardAction == AutoHuntBardAction.PeacemakingSingle
                 && _bardTargetStatuses.TryGetValue(_pendingBardTargetSerial, out BardTargetStatus peace))
@@ -2120,16 +2387,45 @@ namespace ClassicUO.Game.Managers
         private void UpdateLoot()
         {
             long now = Now;
+            ProcessPendingToolResult(now);
+            if (_awaitingToolResult)
+            {
+                return;
+            }
+
             foreach (uint serial in _killedTargets.Where(pair => pair.Value <= now).Select(pair => pair.Key).ToArray())
             {
                 _killedTargets.Remove(serial);
             }
 
-            if (!Settings.LootGold)
+            ProcessPendingLoot(now);
+            if (!IsLootEnabled())
             {
                 if (State == AutoHuntState.Looting)
                 {
                     State = AutoHuntState.Searching;
+                }
+                return;
+            }
+
+            if (IsLootLimitReached())
+            {
+                if (State == AutoHuntState.Looting)
+                {
+                    State = AutoHuntState.Searching;
+                }
+                _lastReason = "가방 무게 또는 아이템 수 제한에 도달했습니다";
+                return;
+            }
+
+            // Combat and healing have priority. Only resume corpse work when nearby
+            // attackable creatures are gone; server loot-right checks still apply.
+            Mobile activeTarget = GetCurrentTarget();
+            if (activeTarget != null && !activeTarget.IsDead || CountNearbyAttackers() > 0)
+            {
+                if (State == AutoHuntState.Looting && _pendingLoot.Count == 0)
+                {
+                    State = AutoHuntState.Combat;
                 }
                 return;
             }
@@ -2149,7 +2445,7 @@ namespace ClassicUO.Game.Managers
 
                 if (corpse.Distance > 2)
                 {
-                    if (!Settings.MoveToTarget)
+                    if (!Settings.MoveToTarget || Distance(corpse.X, corpse.Y, Settings.CenterX, Settings.CenterY) > Settings.Radius)
                     {
                         continue;
                     }
@@ -2170,24 +2466,80 @@ namespace ClassicUO.Game.Managers
                     return;
                 }
 
-                if (!corpse.Opened && _openedCorpseSerial != corpse.Serial)
+                if (!corpse.Opened)
                 {
+                    if (_openedCorpseSerial == corpse.Serial && now < _corpseOpenDeadline)
+                    {
+                        State = AutoHuntState.Looting;
+                        _action = "시체 열기 서버 응답 대기";
+                        return;
+                    }
+
+                    if (_openedCorpseSerial == corpse.Serial && _corpseOpenAttempts >= 2)
+                    {
+                        _lastReason = "시체 열기 응답이 없어 다음 시체로 이동합니다";
+                        continue;
+                    }
+
+                    if (_openedCorpseSerial != corpse.Serial)
+                    {
+                        _corpseOpenAttempts = 0;
+                    }
                     _openedCorpseSerial = corpse.Serial;
+                    _corpseOpenAttempts++;
+                    _corpseOpenDeadline = now + 3000;
                     _world.Player.AutoOpenedCorpses.Add(corpse.Serial);
                     State = AutoHuntState.Looting;
-                    _action = "처치한 몬스터 시체 확인";
+                    _action = "시체 열기 요청";
                     PerformAutomaticAction(() => GameActions.DoubleClick(_world, corpse.Serial));
                     _nextAction = now + ActionIntervalMs;
                     return;
                 }
 
-                Item gold = _world.Items.Values.FirstOrDefault(item => item.Container == corpse.Serial && item.Graphic == 0x0EED && !_lootRequests.Contains(item.Serial));
-                if (gold != null)
+                _openedCorpseSerial = corpse.Serial;
+                _corpseOpenAttempts = 0;
+
+                if (Settings.CarveCorpses && !_carvedCorpses.Contains(corpse.Serial))
                 {
-                    _lootRequests.Add(gold.Serial);
+                    Item knife = FindCarvingTool();
+                    if (knife != null)
+                    {
+                        BeginToolTarget(AutoHuntToolAction.CarveCorpse, knife.Serial, corpse.Serial, "시체 채집");
+                        return;
+                    }
+                    _lastReason = "시체 채집용 칼이 가방에 없습니다";
+                }
+
+                if (Settings.CutHidesWithShears)
+                {
+                    Item hides = GetDirectContents(corpse).FirstOrDefault(item => IsRawHides(item.Graphic)
+                        && !_scissoredHides.Contains(item.Serial));
+                    if (hides != null)
+                    {
+                        Item scissors = FindScissors();
+                        if (scissors != null)
+                        {
+                            BeginToolTarget(AutoHuntToolAction.CutHides, hides.Serial, corpse.Serial, "원피 가공");
+                            return;
+                        }
+                        _lastReason = "원피 가공용 가위가 가방에 없습니다";
+                    }
+                }
+
+                Item loot = GetDirectContents(corpse).FirstOrDefault(item => item.IsLootable
+                    && !_lootRequests.Contains(item.Serial) && !_failedLoot.Contains(item.Serial)
+                    && ShouldLootItem(item));
+                if (loot != null)
+                {
+                    int attempts = _lootAttemptCounts.TryGetValue(loot.Serial, out int count) ? count + 1 : 1;
+                    _lootAttemptCounts[loot.Serial] = attempts;
+                    _lootRequests.Add(loot.Serial);
+                    Item backpack = _world.Player.FindItemByLayer(Layer.Backpack);
+                    uint bagAmountBefore = GetContainerItemAmount(backpack, loot.Graphic, loot.Hue);
+                    _pendingLoot[loot.Serial] = new LootPending(corpse.Serial, now, attempts, loot.Graphic, loot.Hue, loot.Amount, bagAmountBefore);
                     State = AutoHuntState.Looting;
-                    _action = "골드 획득 요청";
-                    PerformAutomaticAction(() => GameActions.GrabItem(_world, gold.Serial, gold.Amount));
+                    _action = loot.Graphic == 0x0EED ? "골드 획득 요청" : "전리품 획득 요청";
+                    PerformAutomaticAction(() => GameActions.GrabItem(_world, loot.Serial, loot.Amount));
                     _nextAction = now + ActionIntervalMs;
                     return;
                 }
@@ -2197,6 +2549,570 @@ namespace ClassicUO.Game.Managers
             {
                 State = AutoHuntState.Searching;
             }
+        }
+
+        private bool IsLootEnabled()
+        {
+            return Settings.LootGold || Settings.LootAllEquipment || Settings.LootImbuingMaterials
+                || Settings.CarveCorpses || Settings.CutHidesWithShears
+                || Settings.AlwaysLootGraphics != null && Settings.AlwaysLootGraphics.Count > 0
+                || Settings.LootCategories != null && Settings.LootCategories.Count > 0
+                || Settings.MinimumAttributes != null && Settings.MinimumAttributes.Any(rule => rule != null && rule.Minimum > 0)
+                || Settings.MinimumMagicPropertyCount > 0;
+        }
+
+        private bool IsLootLimitReached()
+        {
+            if (_world.Player.WeightMax > 0
+                && _world.Player.Weight * 100 >= _world.Player.WeightMax * Settings.MaximumLootWeightPercent)
+            {
+                return true;
+            }
+
+            Item backpack = _world.Player.FindItemByLayer(Layer.Backpack);
+            return backpack != null && CountContainedItems(backpack) >= Settings.MaximumLootItemCount;
+        }
+
+        private static int CountContainedItems(Item container)
+        {
+            int count = 0;
+            foreach (Item item in EnumerateContainerItems(container))
+            {
+                if (++count >= 1000) break;
+            }
+            return count;
+        }
+
+        private static IEnumerable<Item> GetDirectContents(Item container)
+        {
+            if (container == null) yield break;
+
+            for (LinkedObject node = container.Items; node != null; node = node.Next)
+            {
+                if (node is Item item)
+                {
+                    yield return item;
+                }
+            }
+        }
+
+        private static IEnumerable<Item> EnumerateContainerItems(Item container)
+        {
+            if (container == null) yield break;
+
+            Stack<Item> pending = new Stack<Item>();
+            pending.Push(container);
+            while (pending.Count > 0)
+            {
+                Item current = pending.Pop();
+                foreach (Item item in GetDirectContents(current))
+                {
+                    yield return item;
+                    if (item.Items != null)
+                    {
+                        pending.Push(item);
+                    }
+                }
+            }
+        }
+
+        private static uint GetContainerItemAmount(Item container, ushort graphic, ushort hue)
+        {
+            uint amount = 0;
+            foreach (Item item in EnumerateContainerItems(container))
+            {
+                if (item.Graphic == graphic && item.Hue == hue)
+                {
+                    amount += Math.Max((ushort)1, item.Amount);
+                }
+            }
+
+            return amount;
+        }
+
+        private void ProcessPendingLoot(long now)
+        {
+            foreach (KeyValuePair<uint, LootPending> entry in _pendingLoot.ToArray())
+            {
+                Item item = _world.Items.Get(entry.Key);
+                Item backpack = _world.Player.FindItemByLayer(Layer.Backpack);
+                uint bagAmountAfter = GetContainerItemAmount(backpack, entry.Value.Graphic, entry.Value.Hue);
+                uint amountDelta = bagAmountAfter > entry.Value.BagAmountBefore ? bagAmountAfter - entry.Value.BagAmountBefore : 0;
+                uint movedAmount = Math.Min((uint)Math.Max((ushort)1, entry.Value.Amount), amountDelta);
+                bool itemIsInBackpack = item != null && item.RootContainer == _world.Player.Serial && item.Container != entry.Value.CorpseSerial;
+                bool itemStackMerged = item == null && movedAmount > 0;
+                if (movedAmount > 0 && (itemIsInBackpack || itemStackMerged))
+                {
+                    _itemsCollected++;
+                    if (IsLeatherGraphic(entry.Value.Graphic) || IsRawHides(entry.Value.Graphic)) _leatherCollected += movedAmount;
+                    if (IsImbuingMaterialGraphic(entry.Value.Graphic)) _imbuingMaterialsCollected += movedAmount;
+                    if (entry.Value.Graphic == 0x0EED) _goldCollected += movedAmount;
+                    string name = item != null && _world.OPL.TryGetNameAndData(item.Serial, out string itemName, out _) && !string.IsNullOrWhiteSpace(itemName)
+                        ? itemName : "아이템 0x" + entry.Value.Graphic.ToString("X4");
+                    _lootHistory.Insert(0, name + (movedAmount > 1 ? " x" + movedAmount : string.Empty));
+                    if (_lootHistory.Count > 20) _lootHistory.RemoveAt(_lootHistory.Count - 1);
+                    _pendingLoot.Remove(entry.Key);
+                    _lastReason = "서버가 아이템 이동을 확인했습니다";
+                    continue;
+                }
+
+                if (now - entry.Value.RequestedAt < 4000) continue;
+                _pendingLoot.Remove(entry.Key);
+                if (entry.Value.Attempts >= 2 || item == null || item.Container != entry.Value.CorpseSerial)
+                {
+                    _failedLoot.Add(entry.Key);
+                    _lastReason = "전리품 이동이 확인되지 않아 해당 아이템을 건너뜁니다";
+                }
+                else
+                {
+                    _lootRequests.Remove(entry.Key);
+                    _lastReason = "전리품 응답이 없어 한 번 더 요청합니다";
+                }
+            }
+        }
+
+        private bool ShouldLootItem(Item item)
+        {
+            if (item == null || item.IsCorpse || item.IsMulti || item.IsLocked) return false;
+            if (Settings.NeverLootGraphics.Contains(item.Graphic)) return false;
+            if (Settings.AlwaysLootGraphics.Contains(item.Graphic)) return true;
+            if (Settings.LootGold && item.Graphic == 0x0EED) return true;
+            bool isEquipment = item.ItemData.IsWearable;
+            if (Settings.LootAllEquipment && isEquipment && PassesLootAttributeFilters(item)) return true;
+
+            if (isEquipment && HasEquipmentLootSelection() && !EnsureRawItemProperties(item))
+            {
+                return false;
+            }
+
+            AutoHuntLootCategory? category = ClassifyLoot(item);
+            if (category == null) return false;
+            bool enabled = Settings.LootCategories != null && Settings.LootCategories.Contains(category.Value)
+                || category == AutoHuntLootCategory.ImbuingMaterials && Settings.LootImbuingMaterials;
+            return enabled && (!isEquipment || PassesLootAttributeFilters(item));
+        }
+
+        private bool HasEquipmentLootSelection()
+        {
+            return Settings.LootAllEquipment
+                || Settings.LootCategories != null && (Settings.LootCategories.Contains(AutoHuntLootCategory.Weapons)
+                    || Settings.LootCategories.Contains(AutoHuntLootCategory.MagicWeapons)
+                    || Settings.LootCategories.Contains(AutoHuntLootCategory.Armor)
+                    || Settings.LootCategories.Contains(AutoHuntLootCategory.MagicArmor)
+                    || Settings.LootCategories.Contains(AutoHuntLootCategory.Shields)
+                    || Settings.LootCategories.Contains(AutoHuntLootCategory.Jewelry)
+                    || Settings.LootCategories.Contains(AutoHuntLootCategory.Spellbooks)
+                    || Settings.LootCategories.Contains(AutoHuntLootCategory.Instruments))
+                || Settings.MinimumMagicPropertyCount > 0
+                || Settings.MinimumAttributes != null && Settings.MinimumAttributes.Any(rule => rule != null && rule.Minimum > 0);
+        }
+
+        private bool EnsureRawItemProperties(Item item)
+        {
+            if (_world.OPL.TryGetRaw(item.Serial, out _)) return true;
+
+            if (!_nextPropertyRequest.TryGetValue(item.Serial, out long nextRequest) || Now >= nextRequest)
+            {
+                _nextPropertyRequest[item.Serial] = Now + 3000;
+                if (Now >= _nextAnyPropertyRequest)
+                {
+                    _nextAnyPropertyRequest = Now + 250;
+                    PacketHandlers.AddMegaClilocRequest(item.Serial);
+                    _lastReason = "장비 속성을 서버에 요청했습니다";
+                }
+            }
+
+            return false;
+        }
+
+        private AutoHuntLootCategory? ClassifyLoot(Item item)
+        {
+            ushort graphic = item.Graphic;
+            if (IsGemGraphic(graphic)) return AutoHuntLootCategory.Gems;
+            if (graphic == 0x14F0 || _world.OPL.GetNameCliloc(item.Serial) == 1061086) return AutoHuntLootCategory.PowerScrolls;
+            if (graphic == 0x225A || graphic == 0x225B) return AutoHuntLootCategory.MasteryBooks;
+            if (graphic == 0x0EFA || graphic == 0x2252 || graphic == 0x2253 || graphic == 0x238C || graphic == 0x23A0
+                || graphic == 0x2D50 || graphic == 0x2D9D) return AutoHuntLootCategory.Spellbooks;
+            if (IsInstrumentGraphic(graphic)) return AutoHuntLootCategory.Instruments;
+            if (IsImbuingMaterialGraphic(graphic)) return AutoHuntLootCategory.ImbuingMaterials;
+            if (IsRawHides(graphic) || IsLeatherGraphic(graphic)) return AutoHuntLootCategory.Leather;
+            if (graphic == 0x1BDD || graphic == 0x1BE0 || graphic == 0x1BD7 || graphic == 0x1BD8) return AutoHuntLootCategory.Wood;
+            if (graphic >= 0x19B7 && graphic <= 0x19BA || graphic >= 0x1BF2 && graphic <= 0x1BF5) return AutoHuntLootCategory.OreAndIngots;
+            if (graphic >= 0x26B8 && graphic <= 0x26BC) return AutoHuntLootCategory.Scales;
+            if (graphic == 0x1BD1) return AutoHuntLootCategory.Feathers;
+            if (graphic >= 0x09F1 && graphic <= 0x09F5) return AutoHuntLootCategory.Meat;
+            if (graphic == 0x0DF8 || graphic == 0x0DF9) return AutoHuntLootCategory.Wool;
+            if (IsReagentGraphic(graphic)) return AutoHuntLootCategory.Reagents;
+            if (graphic >= 0x0F0B && graphic <= 0x0F0E) return AutoHuntLootCategory.Alchemy;
+
+            Layer layer = (Layer)item.ItemData.Layer;
+            bool jewelry = layer == Layer.Ring || layer == Layer.Bracelet || layer == Layer.Necklace
+                || layer == Layer.Earrings || layer == Layer.Talisman;
+            if (jewelry) return AutoHuntLootCategory.Jewelry;
+            if (IsShieldGraphic(graphic)) return AutoHuntLootCategory.Shields;
+            bool weapon = layer == Layer.OneHanded || layer == Layer.TwoHanded;
+            int propertyCount = CountMagicProperties(item);
+            if (weapon) return propertyCount > 0 ? AutoHuntLootCategory.MagicWeapons : AutoHuntLootCategory.Weapons;
+            if (item.ItemData.IsWearable) return propertyCount > 0 ? AutoHuntLootCategory.MagicArmor : AutoHuntLootCategory.Armor;
+
+            // Artifact and other reward classes are not reliably distinguishable by the
+            // existing OPL payload. The Gump offers an explicit Graphic-ID allowlist instead.
+            return null;
+        }
+
+        private bool PassesLootAttributeFilters(Item item)
+        {
+            List<AutoHuntLootAttributeRule> active = Settings.MinimumAttributes?.Where(rule => rule != null && rule.Minimum > 0).ToList();
+            if ((active == null || active.Count == 0) && Settings.MinimumMagicPropertyCount <= 0) return true;
+            if (!EnsureRawItemProperties(item) || !_world.OPL.TryGetRaw(item.Serial, out IReadOnlyList<RawItemProperty> raw))
+            {
+                return false;
+            }
+
+            if (Settings.MinimumMagicPropertyCount > 0 && CountMagicProperties(raw) < Settings.MinimumMagicPropertyCount)
+            {
+                return false;
+            }
+            if (active == null || active.Count == 0) return true;
+
+            int matched = 0;
+            foreach (AutoHuntLootAttributeRule rule in active)
+            {
+                if (TryGetAttributeValue(raw, rule.Attribute, out int value) && value >= rule.Minimum) matched++;
+            }
+
+            switch (Settings.LootConditionMode)
+            {
+                case AutoHuntLootConditionMode.All: return matched == active.Count;
+                case AutoHuntLootConditionMode.AtLeast: return matched >= Clamp(Settings.LootConditionsRequired, 1, active.Count);
+                default: return matched > 0;
+            }
+        }
+
+        private int CountMagicProperties(Item item)
+        {
+            if (!_world.OPL.TryGetRaw(item.Serial, out IReadOnlyList<RawItemProperty> raw))
+            {
+                _world.OPL.Contains(item.Serial);
+                return 0;
+            }
+            return CountMagicProperties(raw);
+        }
+
+        private static int CountMagicProperties(IReadOnlyList<RawItemProperty> raw)
+        {
+            if (raw == null) return 0;
+            return raw.Select(entry => entry.ClilocId).Where(IsAttributeCliloc).Distinct().Count();
+        }
+
+        private static bool IsAttributeCliloc(int cliloc)
+        {
+            return cliloc == 1060401 || cliloc == 1060408 || cliloc == 1060411 || cliloc == 1060412 || cliloc == 1060413
+                || cliloc == 1060415 || cliloc == 1060431 || cliloc == 1060432 || cliloc == 1060433 || cliloc == 1060434
+                || cliloc == 1060436 || cliloc == 1060439 || cliloc == 1060440 || cliloc == 1060443 || cliloc == 1060444
+                || cliloc == 1060445 || cliloc == 1060446 || cliloc == 1060447 || cliloc == 1060448 || cliloc == 1060449
+                || cliloc == 1060450 || cliloc == 1060482 || cliloc == 1060483 || cliloc == 1060484 || cliloc == 1060485
+                || cliloc == 1060486 || cliloc == 1060636 || cliloc == 1060639 || cliloc >= 1072503 && cliloc <= 1072540
+                || cliloc >= 1060416 && cliloc <= 1060430;
+        }
+
+        private static bool TryGetAttributeValue(IReadOnlyList<RawItemProperty> raw, AutoHuntLootAttribute attribute, out int value)
+        {
+            int cliloc = AttributeCliloc(attribute);
+            foreach (RawItemProperty entry in raw)
+            {
+                if (attribute == AutoHuntLootAttribute.Slayer && entry.ClilocId >= 1072503 && entry.ClilocId <= 1072540)
+                {
+                    value = 1;
+                    return true;
+                }
+                if (attribute == AutoHuntLootAttribute.Exceptional && entry.ClilocId == 1060636)
+                {
+                    value = 1;
+                    return true;
+                }
+                if (entry.ClilocId != cliloc) continue;
+                List<int> values = ParsePropertyIntegers(entry.Arguments);
+                if (values.Count == 0 && (attribute == AutoHuntLootAttribute.Slayer || attribute == AutoHuntLootAttribute.Exceptional))
+                {
+                    value = 1;
+                    return true;
+                }
+                if (values.Count > 0)
+                {
+                    value = attribute == AutoHuntLootAttribute.Durability ? values[values.Count - 1] : values[0];
+                    return true;
+                }
+            }
+            value = 0;
+            return false;
+        }
+
+        private static int AttributeCliloc(AutoHuntLootAttribute attribute)
+        {
+            switch (attribute)
+            {
+                case AutoHuntLootAttribute.HitChance: return 1060415;
+                case AutoHuntLootAttribute.DefenseChance: return 1060408;
+                case AutoHuntLootAttribute.SwingSpeed: return 1060486;
+                case AutoHuntLootAttribute.DamageIncrease: return 1060401;
+                case AutoHuntLootAttribute.LowerManaCost: return 1060433;
+                case AutoHuntLootAttribute.LowerReagentCost: return 1060434;
+                case AutoHuntLootAttribute.ManaRegeneration: return 1060440;
+                case AutoHuntLootAttribute.ManaIncrease: return 1060439;
+                case AutoHuntLootAttribute.Intelligence: return 1060432;
+                case AutoHuntLootAttribute.SpellDamage: return 1060483;
+                case AutoHuntLootAttribute.FasterCastRecovery: return 1060412;
+                case AutoHuntLootAttribute.FasterCasting: return 1060413;
+                case AutoHuntLootAttribute.Luck: return 1060436;
+                case AutoHuntLootAttribute.HitPoints: return 1060431;
+                case AutoHuntLootAttribute.Stamina: return 1060484;
+                case AutoHuntLootAttribute.HitRegeneration: return 1060444;
+                case AutoHuntLootAttribute.StaminaRegeneration: return 1060443;
+                case AutoHuntLootAttribute.PhysicalResistance: return 1060448;
+                case AutoHuntLootAttribute.FireResistance: return 1060447;
+                case AutoHuntLootAttribute.ColdResistance: return 1060445;
+                case AutoHuntLootAttribute.PoisonResistance: return 1060449;
+                case AutoHuntLootAttribute.EnergyResistance: return 1060446;
+                case AutoHuntLootAttribute.Durability: return 1060639;
+                case AutoHuntLootAttribute.HitLifeLeech: return 1060422;
+                case AutoHuntLootAttribute.HitManaLeech: return 1060427;
+                case AutoHuntLootAttribute.HitStaminaLeech: return 1060430;
+                case AutoHuntLootAttribute.Exceptional: return 1060636;
+                default: return 0;
+            }
+        }
+
+        private static List<int> ParsePropertyIntegers(string arguments)
+        {
+            List<int> values = new List<int>();
+            if (string.IsNullOrEmpty(arguments)) return values;
+            string token = string.Empty;
+            foreach (char c in arguments)
+            {
+                if (char.IsDigit(c) || c == '-' || c == '+')
+                {
+                    token += c;
+                }
+                else if (token.Length > 0)
+                {
+                    if (int.TryParse(token, out int parsed)) values.Add(parsed);
+                    token = string.Empty;
+                }
+            }
+            if (token.Length > 0 && int.TryParse(token, out int last)) values.Add(last);
+            return values;
+        }
+
+        private Item FindCarvingTool()
+        {
+            Item backpack = _world.Player.FindItemByLayer(Layer.Backpack);
+            return EnumerateContainerItems(backpack).FirstOrDefault(item => item.Graphic == 0x0F51 || item.Graphic == 0x0F52 || item.Graphic == 0x0EC4 || item.Graphic == 0x0EC5
+                    || item.Graphic == 0x13F6 || item.Graphic == 0x13F7);
+        }
+
+        private Item FindScissors()
+        {
+            Item backpack = _world.Player.FindItemByLayer(Layer.Backpack);
+            return EnumerateContainerItems(backpack).FirstOrDefault(item => item.Graphic == 0x0F9E || item.Graphic == 0x0F9F);
+        }
+
+        private bool HandleToolTargetCursor(TargetType type)
+        {
+            uint targetSerial = _pendingToolTargetSerial;
+            Item target = _world.Items.Get(targetSerial);
+            Item corpse = _world.Items.Get(_pendingToolCorpseSerial);
+            bool valid = type == TargetType.Neutral && corpse != null && corpse.IsCorpse && corpse.Distance <= 2;
+            if (valid && _pendingToolAction == AutoHuntToolAction.CarveCorpse)
+            {
+                valid = target != null && target.Serial == corpse.Serial && FindCarvingTool() != null
+                    && !_carvedCorpses.Contains(corpse.Serial);
+            }
+            else if (valid && _pendingToolAction == AutoHuntToolAction.CutHides)
+            {
+                valid = target != null && target.Container == corpse.Serial && IsRawHides(target.Graphic)
+                    && FindScissors() != null && !_scissoredHides.Contains(target.Serial);
+            }
+            else
+            {
+                valid = false;
+            }
+
+            if (!valid)
+            {
+                if (_world.TargetManager.IsTargeting) _world.TargetManager.CancelTarget();
+                RegisterToolAttemptFailure("시체 또는 도구 대상이 변경되어 작업을 취소했습니다");
+                ClearPendingTarget();
+                State = AutoHuntState.Looting;
+                return false;
+            }
+
+            _toolItemsBeforeAction.Clear();
+            foreach (Item item in GetDirectContents(corpse).Concat(EnumerateContainerItems(_world.Player.FindItemByLayer(Layer.Backpack))))
+            {
+                _toolItemsBeforeAction[item.Serial] = item.Amount;
+            }
+
+            PerformAutomaticAction(() => _world.TargetManager.Target(targetSerial));
+            _toolAttemptCounts[targetSerial] = _toolAttemptCounts.TryGetValue(targetSerial, out int attempts) ? attempts + 1 : 1;
+            _awaitingToolTarget = false;
+            _awaitingTargetCursor = false;
+            _targetForCursor = 0;
+            _expectedTargetType = TargetType.Neutral;
+            _awaitingToolResult = true;
+            _toolResultDeadline = Now + 3500;
+            _action = _pendingToolAction == AutoHuntToolAction.CarveCorpse ? "시체 채집 결과 확인" : "원피 가공 결과 확인";
+            _lastReason = "서버 도구 요청을 보냈습니다. 실제 시체·아이템 변경을 확인합니다";
+            _nextAction = Now + ActionIntervalMs;
+            return true;
+        }
+
+        private void ProcessPendingToolResult(long now)
+        {
+            if (!_awaitingToolResult) return;
+
+            bool changed = false;
+            if (_pendingToolAction == AutoHuntToolAction.CarveCorpse)
+            {
+                Item corpse = _world.Items.Get(_pendingToolCorpseSerial);
+                Item backpack = _world.Player.FindItemByLayer(Layer.Backpack);
+                changed = GetDirectContents(corpse).Concat(EnumerateContainerItems(backpack)).Any(item =>
+                    IsCarveOutput(item.Graphic) && HasToolOutputChanged(item));
+            }
+            else if (_pendingToolAction == AutoHuntToolAction.CutHides)
+            {
+                Item hides = _world.Items.Get(_pendingToolTargetSerial);
+                changed = hides == null || hides.Container != _pendingToolCorpseSerial || !IsRawHides(hides.Graphic)
+                    || EnumerateContainerItems(_world.Player.FindItemByLayer(Layer.Backpack)).Any(item =>
+                        IsLeatherGraphic(item.Graphic) && HasToolOutputChanged(item));
+            }
+
+            if (changed)
+            {
+                if (_pendingToolAction == AutoHuntToolAction.CarveCorpse)
+                {
+                    _carvedCorpses.Add(_pendingToolCorpseSerial);
+                    _lastReason = "서버가 시체 채집으로 생성된 재료를 확인했습니다";
+                }
+                else
+                {
+                    _scissoredHides.Add(_pendingToolTargetSerial);
+                    _lastReason = "서버가 원피 아이템 변경을 확인했습니다";
+                }
+
+                ClearPendingToolAction();
+                _nextAction = now + ActionIntervalMs;
+                return;
+            }
+
+            if (now < _toolResultDeadline) return;
+
+            uint attemptKey = _pendingToolTargetSerial;
+            int attempts = _toolAttemptCounts.TryGetValue(attemptKey, out int count) ? count : 1;
+            if (attempts >= 2)
+            {
+                if (_pendingToolAction == AutoHuntToolAction.CarveCorpse) _carvedCorpses.Add(_pendingToolCorpseSerial);
+                if (_pendingToolAction == AutoHuntToolAction.CutHides) _scissoredHides.Add(_pendingToolTargetSerial);
+                _lastReason = "도구 요청 후 서버 아이템 변경을 확인하지 못해 반복을 중단했습니다";
+            }
+            else
+            {
+                _lastReason = "도구 결과를 확인하지 못했습니다. 한 번 더 시도합니다";
+            }
+
+            ClearPendingToolAction();
+            _nextAction = now + ActionIntervalMs;
+        }
+
+        private bool HasToolOutputChanged(Item item)
+        {
+            return !_toolItemsBeforeAction.TryGetValue(item.Serial, out ushort previousAmount) || item.Amount > previousAmount;
+        }
+
+        private void RegisterToolAttemptFailure(string reason)
+        {
+            uint attemptKey = _pendingToolTargetSerial;
+            int attempts = _toolAttemptCounts.TryGetValue(attemptKey, out int count) ? count + 1 : 1;
+            _toolAttemptCounts[attemptKey] = attempts;
+            if (attempts >= 2)
+            {
+                if (_pendingToolAction == AutoHuntToolAction.CarveCorpse) _carvedCorpses.Add(_pendingToolCorpseSerial);
+                if (_pendingToolAction == AutoHuntToolAction.CutHides) _scissoredHides.Add(_pendingToolTargetSerial);
+            }
+            _lastReason = reason + (attempts >= 2 ? " 반복 시도를 제한했습니다" : " 다시 시도할 수 있습니다");
+            ClearPendingToolAction();
+        }
+
+        private static bool IsCarveOutput(ushort graphic)
+        {
+            return IsRawHides(graphic) || graphic >= 0x26B8 && graphic <= 0x26BC
+                || graphic >= 0x09F1 && graphic <= 0x09F5 || graphic == 0x1BD1
+                || graphic == 0x0DF8 || graphic == 0x0DF9;
+        }
+
+        private void BeginToolTarget(AutoHuntToolAction action, uint toolTargetSerial, uint corpseSerial, string label)
+        {
+            if (_toolAttemptCounts.TryGetValue(toolTargetSerial, out int attempts) && attempts >= 2)
+            {
+                if (action == AutoHuntToolAction.CarveCorpse) _carvedCorpses.Add(corpseSerial);
+                else _scissoredHides.Add(toolTargetSerial);
+                return;
+            }
+            Item tool = action == AutoHuntToolAction.CarveCorpse ? FindCarvingTool() : FindScissors();
+            if (tool == null) return;
+            _pendingToolAction = action;
+            _pendingToolTargetSerial = toolTargetSerial;
+            _pendingToolCorpseSerial = corpseSerial;
+            _awaitingToolTarget = true;
+            _awaitingTargetCursor = true;
+            _expectedTargetType = TargetType.Neutral;
+            _targetForCursor = toolTargetSerial;
+            _toolTargetDeadline = _cursorDeadline = Now + TargetTimeoutMs;
+            State = AutoHuntState.Looting;
+            _action = label + " 대상 지정 요청";
+            PerformAutomaticAction(() => GameActions.DoubleClick(_world, tool.Serial));
+        }
+
+        private void ClearPendingToolAction()
+        {
+            _awaitingToolTarget = false;
+            _awaitingToolResult = false;
+            _pendingToolAction = AutoHuntToolAction.None;
+            _pendingToolTargetSerial = 0;
+            _pendingToolCorpseSerial = 0;
+            _toolTargetDeadline = 0;
+            _toolResultDeadline = 0;
+            _toolItemsBeforeAction.Clear();
+        }
+
+        private static bool IsRawHides(ushort graphic) => graphic >= 0x1078 && graphic <= 0x107F;
+        private static bool IsLeatherGraphic(ushort graphic) => graphic >= 0x1081 && graphic <= 0x1085;
+        private static bool IsImbuingMaterialGraphic(ushort graphic) => graphic >= 0x2DB1 && graphic <= 0x2DB3;
+        private static bool IsGemGraphic(ushort graphic) => graphic == 0x0F0F || graphic == 0x0F10 || graphic == 0x0F11
+            || graphic >= 0x0F13 && graphic <= 0x0F30;
+        private static bool IsReagentGraphic(ushort graphic) => graphic == 0x0F7A || graphic == 0x0F7B || graphic == 0x0F84
+            || graphic == 0x0F85 || graphic == 0x0F86 || graphic == 0x0F88 || graphic == 0x0F8C || graphic == 0x0F8D;
+        private static bool IsShieldGraphic(ushort graphic) => graphic >= 0x1B72 && graphic <= 0x1B7B || graphic >= 0x1BC3 && graphic <= 0x1BC5;
+
+        private sealed class LootPending
+        {
+            public LootPending(uint corpseSerial, long requestedAt, int attempts, ushort graphic, ushort hue, ushort amount, uint bagAmountBefore)
+            {
+                CorpseSerial = corpseSerial;
+                RequestedAt = requestedAt;
+                Attempts = attempts;
+                Graphic = graphic;
+                Hue = hue;
+                Amount = amount;
+                BagAmountBefore = bagAmountBefore;
+            }
+            public uint CorpseSerial { get; }
+            public long RequestedAt { get; }
+            public int Attempts { get; }
+            public ushort Graphic { get; }
+            public ushort Hue { get; }
+            public ushort Amount { get; }
+            public uint BagAmountBefore { get; }
         }
 
         private Mobile FindTarget()
@@ -2212,7 +3128,7 @@ namespace ClassicUO.Game.Managers
                 .Where(IsAttackable)
                 .Where(mobile => Distance(mobile.X, mobile.Y, settings.CenterX, settings.CenterY) <= settings.Radius)
                 .Where(mobile => mobile.Distance <= _world.ClientViewRange)
-                .Where(mobile => Settings.MoveToTarget || mobile.Distance <= 1)
+                .Where(mobile => Settings.MoveToTarget || mobile.Distance <= Clamp(Settings.PreferredCombatRange, 1, 10))
                 .Where(mobile => !_blockedTargets.ContainsKey(mobile.Serial))
                 .OrderBy(mobile => mobile.Serial == _world.TargetManager.LastAttack ? 0 : 1)
                 .ThenBy(mobile => mobile.Distance)

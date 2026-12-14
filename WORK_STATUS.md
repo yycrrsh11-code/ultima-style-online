@@ -156,3 +156,57 @@ Android에서 최초 로그인/캐릭터 선택/월드 진입, 캐릭터 변경 
 - 클라이언트 코드: `unity-client`, 093a69b1903816779b2a4a6351d4c07f420a1c6d.
 - 서버 코드: `servuo-production`, 13a11ba4f527a528d4c0fed97007307a4ea10c79.
 - 운영 서버 배포/재시작과 Unity Cloud 빌드는 하지 않았다.
+
+
+## 4-4단계 전투 선택 및 자동 전리품
+
+기준: `unity-client@a617807f2e664e9b95344c9577eaf2b7c29ea5dd`, `servuo-production@13a11ba4f527a528d4c0fed97007307a4ea10c79`. 이번 체크아웃은 해당 커밋의 원격 트리에서 만들었으며 `/workspace/ultima-style-online`은 수정하지 않았다.
+
+### 구현 상태
+
+| 요구사항 | 상태 | 연결 경로 및 제한 |
+|---|---|---|
+| 근접·원거리 거리 설정 | 소스 구현 / 정적 검사 통과 | `AutoHuntGump`에서 1~10타일과 거리 유지 설정, 궁수 7·마법사/바드 7·테이머 9·전사 1타일 프리셋. `Pathfinder.WalkTo`로 접근/후퇴하며 장애물·반경 실패 시 대상을 보류한다. 무기/주문별 서버 사거리 표를 읽어 자동 설정하는 기능은 없고 최종 거리 적합성은 서버에 맡긴다. |
+| 기본 공격 선택 | 소스 구현 / 정적 검사 통과 | 우선순위 행동 처리 후 일반 공격 여부를 확인한다. 일반·근접·원거리 토글을 따로 두며 테이머/바드 프리셋은 기본 공격을 끈다. 무기 그래픽으로 원거리 여부를 분류하며 모든 확장 무기 그래픽은 아직 실기기에서 대조하지 않았다. |
+| 캐릭터 설정 역호환 | 소스 구현 / 정적 검사 통과 | 기존 프로필에서 숫자로 저장되는 프리셋과 행동 enum 값(Mage/Tamer/Bard/Hybrid, 기존 능동 행동)을 고정값으로 유지하고 신규 Archer/보조 무기 행동은 기존 번호 뒤에 배치했다. |
+| 주문 계열 선택·사용 | 부분 구현 / 정적 검사 통과 | 기존 `SpellDefinition.FullIndexGetSpell`와 책/주문 소유 확인을 사용한다. Magery, Necromancy, Chivalry, Bushido, Ninjitsu, Spellweaving, Mysticism, Mastery 책 그래픽 및 주문 ID 구간을 확인하고, Neutral/Harmful/Beneficial 대상 유형으로 실행한다. 개별 무기 능력과 기존 마스터리 행동은 유지한다. 모든 기술 마스터리 외 액티브 스킬, 모든 대상/지면 지정 변형을 메뉴에서 구성할 수 있는 것은 아니며 자동화 불가 조합 설명도 완성되지 않았다. |
+| 기술별 재사용 | 소스 구현 / 정적 검사 통과 | 주문·마스터리는 실제 Spell ID 키를 사용해 같은 주문의 중복 등록으로 대기시간을 우회하지 못하게 한다. 다른 행동은 RuleId별 대기시간이며 서버 원본 제한도 그대로 적용한다. |
+| 시체 열기와 전리품 이동 | 소스 구현 / 정적 검사 통과 | 처치 모바일을 `CorpseManager.GetCorpseObject`로 시체와 연결하고, 2타일 접근·기존 DoubleClick 열기·열림 상태 대기 후 필터와 `GameActions.GrabItem`을 순차 호출한다. 가방에 들어온 수량 증가를 확인한 뒤 통계를 올리고, 한 번 재시도 후 실패 항목은 제외한다. ServUO의 기존 시체 권리 검사를 그대로 사용한다. 실제 loot-right 서버 실행은 하지 않았다. |
+| 종류 및 장비 속성 필터 | 부분 구현 / 정적 검사 통과 | Graphic/레이어 및 서버 OPL Cliloc ID·인수로 보석, 파워스크롤, 마스터리 교본, 마법서, 악기, 장비, 가죽, 목재, 광석/주괴, 비늘, 깃털, 고기, 양털, 물약, 시약, 임뷰잉 재료를 분류한다. 명중/방어확률/공격속도/피해/LMC/LRC/마나·속성·시전·행운/저항/내구도/흡수/슬레이어/Exceptional과 속성 개수에 대해 최소값·Any/All/AtLeast를 제공한다. OPL 데이터가 오기 전에는 획득하지 않고 요청한다. |
+| 아티팩트·기타 희귀 보상 | 부분 구현 | 서버 클래스/보상 종류를 나타내는 OPL 범용 데이터가 없어 이름 추측 분류를 하지 않는다. 아티팩트/희귀 보상은 자동 분류 목록에서 감췄고, 이용자가 마지막 선택 아이템의 Graphic ID를 직접 허용/제외하는 우회 설정을 제공한다. 서버 보상 종류 프로토콜은 이번에 추가하지 않았다. |
+| 시체 채집·원피 가공 | 소스 구현 / 정적 검사 통과 | 가방의 칼/가위로 기존 DoubleClick→서버 대상 커서→대상 지정 흐름을 사용한다. 채집 권한·도구 효과·수량 변환은 ServUO 원본 처리에 맡기고, 시체/가방의 생성 또는 스택 증가를 확인한다. 작업별 2회 제한과 시간초과가 있다. 서버/Android에서 도구 성공을 실행 확인하지 않았다. |
+| 전리품 설정 UI·기록·안전 한도 | 소스 구현 / 정적 검사 통과 | 한국어 페이지 Gump에서 분류, 장비 속성 임계값, 결합 규칙, 채집/가공, 무게 50~100%, 가방 아이템 수, 최근 이동 기록 및 마지막 아이템 Graphic ID 허용/제외를 조작한다. 기본 무게 기준 90%, 가방 120개다. |
+| 서버 전투·전리품 검증 | 기존 서버 권한 사용 / 신규 패치 없음 | 클라이언트는 기본 공격·마법·도구·Grab 요청만 보낸다. 소유권·거리·지역·시야·loot rights·아이템 이동은 ServUO의 기본 처리에 맡긴다. 이 단계에서 새 AutoHunt 세션 패킷 또는 일괄 서버 필터를 추가하지 않았다. |
+
+### 추적된 호출 경로
+
+- 전투 거리/기본 공격: `AutoHuntGump.OnButtonClick` → 캐릭터 `AutoHuntSettings` → `AutoHuntManager.Update` → 우선순위 행동 → 선택된 기본 공격/경로 탐색.
+- 주문: 우선순위 Gump 주문 변경 → Spell ID 및 소유 책 검사 → `GameActions.CastSpell` → 기존 대상 커서/서버 시전 처리. 주문 성공이나 피해는 클라이언트가 만들지 않는다.
+- 속성: MegaCliloc 패킷 파서가 원본 Cliloc ID와 변수를 보관 → 필터가 서버 요청/응답 OPL을 사용 → 일치 시 기존 Grab 요청 → 컨테이너 이동/동일 그래픽 스택 증가 후 기록.
+- 채집/가공: 설정 Gump → 보유 도구 검색 → 서버 대상 커서 대기 → 시체/원피 대상 확인 → 기본 서버 carve/scissor 실행 → 생성된 재료/스택 변화를 확인.
+
+### 변경 파일
+
+- `MobileUO/Assets/Scripts/ClassicUO/src/ClassicUO.Client/Configuration/AutoHuntSettings.cs`
+- `MobileUO/Assets/Scripts/ClassicUO/src/ClassicUO.Client/Game/Managers/AutoHuntManager.cs`
+- `MobileUO/Assets/Scripts/ClassicUO/src/ClassicUO.Client/Game/Managers/ObjectPropertiesListManager.cs`
+- `MobileUO/Assets/Scripts/ClassicUO/src/ClassicUO.Client/Network/PacketHandlers.cs`
+- `MobileUO/Assets/Scripts/ClassicUO/src/ClassicUO.Client/Game/UI/Gumps/AutoHuntGump.cs`
+- `MobileUO/Assets/Scripts/ClassicUO/src/ClassicUO.Client/Game/UI/Gumps/AutoHuntPriorityGump.cs`
+- 신규 `MobileUO/Assets/Scripts/ClassicUO/src/ClassicUO.Client/Game/UI/Gumps/AutoHuntLootGump.cs`
+- `MobileUO/Tools/test_auto_hunt_regressions.py`
+- 신규 `MobileUO/Tools/test_auto_hunt_44_regressions.py`
+- `WORK_STATUS.md`
+
+### 검증 및 미검증 항목
+
+- `python3 -m unittest discover MobileUO/Tools -p 'test*.py' -q`: **129개 통과**. 기존 클라이언트 검사와 4-4 정적 소스 계약 검사 19개가 포함된다. 이 검사는 Unity/서버 동작을 실행하지 않는다.
+- `python3 -m unittest discover -s deployment/servuo/tests -q`: **31개 통과**. 4-4에서 서버 파일은 수정하지 않았으며, 기존 ServUO 배포 패치/검사 코드의 회귀 결과다.
+- 변경 C# 파일의 줄 끝 공백 검사 통과. 소스 정적 검사 통과는 C# 컴파일 결과가 아니다.
+- `dotnet build`를 실제 시도했으나 `dotnet: command not found`로 실패했다. 작업 소스 트리에서 `.sln`/`.csproj`가 없고 `csc`, `mcs`, `mono`, `msbuild`도 확인되지 않아 다른 컴파일 경로가 없다. Unity/ServUO/Android 런타임 연결 테스트와 화면·타깃 커서·가방 이동 확인도 미수행이다. Unity Cloud 빌드 및 운영 서버 배포/재시작은 하지 않았다.
+- 남은 기능 범위: 아티팩트 자동 분류, 모든 희귀 보상 서버 유형, 전 기술/마법의 모든 대상 지정 유형과 해당 기술 조합 안내, 서버가 실제 허용하는 주문/무기별 사거리의 자동 협상, 서버에서 신규 자동사냥 세션 검증은 부분 또는 미구현이다. 잘못된 주문/무기 그래픽 분류 가능성과 한글 UI 레이아웃은 실제 게임에서 확인해야 한다.
+
+### GitHub 반영
+
+- 클라이언트 변경은 `unity-client`에 이 문서와 함께 커밋할 예정이다. 작업 기준 HEAD는 `a617807f2e664e9b95344c9577eaf2b7c29ea5dd`다.
+- `servuo-production`은 수정하지 않았다. 운영 데이터/서버, `main`, 신묘담, 키스토어, Unity Cloud 빌드는 변경하지 않았다.

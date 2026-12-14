@@ -5096,6 +5096,7 @@ namespace ClassicUO.Network
             }
 
             List<(int, string, int)> list = new List<(int, string, int)>();
+            List<RawItemProperty> rawProperties = new List<RawItemProperty>();
             int totalLength = 0;
 
             while (p.Position < p.Length)
@@ -5115,6 +5116,8 @@ namespace ClassicUO.Network
                 {
                     argument = p.ReadUnicodeLE(length / 2);
                 }
+
+                rawProperties.Add(new RawItemProperty(cliloc, argument));
 
                 string str = Client.Game.UO.FileManager.Clilocs.Translate(cliloc, argument, true);
 
@@ -5234,6 +5237,7 @@ namespace ClassicUO.Network
             }
 
             world.OPL.Add(serial, revision, name, data, namecliloc);
+            world.OPL.AddRaw(serial, rawProperties);
 
             if (inBuyList && container != null && SerialHelper.IsValid(container.Serial))
             {

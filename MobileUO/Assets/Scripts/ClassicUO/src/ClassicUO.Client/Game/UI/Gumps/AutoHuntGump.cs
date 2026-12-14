@@ -12,6 +12,7 @@ namespace ClassicUO.Game.UI.Gumps
     internal sealed class AutoHuntGump : Gump
     {
         private const int ButtonWarrior = 1;
+        private const int ButtonArcher = 6;
         private const int ButtonMage = 2;
         private const int ButtonTamer = 3;
         private const int ButtonBard = 4;
@@ -32,6 +33,13 @@ namespace ClassicUO.Game.UI.Gumps
         private const int ButtonAllowTargetType = 23;
         private const int ButtonTargetFilter = 24;
         private const int ButtonBardSettings = 25;
+        private const int ButtonBasicAttack = 26;
+        private const int ButtonRangeDown = 27;
+        private const int ButtonRangeUp = 28;
+        private const int ButtonMaintainRange = 29;
+        private const int ButtonLootSettings = 33;
+        private const int ButtonMeleeAttack = 34;
+        private const int ButtonRangedAttack = 35;
         private const int ButtonStartPause = 30;
         private const int ButtonStop = 31;
         private const int ButtonToggleSettings = 32;
@@ -54,18 +62,19 @@ namespace ClassicUO.Game.UI.Gumps
             CanCloseWithRightClick = true;
             CanCloseWithEsc = true;
             Width = 360;
-            Height = 525;
+            Height = 640;
             X = 24;
             Y = 45;
 
             Add(_background = new ResizePic(0x0BB8) { Width = Width, Height = Height });
             _title = AddLabel("자동사냥 설정", 16, 10, 0x0481, 1);
             _toggleSettingsButton = AddButton("간단히", 230, 8, 108, 24, ButtonToggleSettings);
-            AddButton("전사형", 12, 42, 62, 25, ButtonWarrior);
-            AddButton("마법사형", 78, 42, 62, 25, ButtonMage);
-            AddButton("테이머형", 144, 42, 62, 25, ButtonTamer);
-            AddButton("바드형", 210, 42, 62, 25, ButtonBard);
-            AddButton("혼합형", 276, 42, 62, 25, ButtonHybrid);
+            AddButton("전사", 12, 42, 50, 25, ButtonWarrior);
+            AddButton("궁수", 67, 42, 50, 25, ButtonArcher);
+            AddButton("마법사", 122, 42, 50, 25, ButtonMage);
+            AddButton("테이머", 177, 42, 50, 25, ButtonTamer);
+            AddButton("바드", 232, 42, 50, 25, ButtonBard);
+            AddButton("혼합", 287, 42, 50, 25, ButtonHybrid);
 
             AddButton("반경 −", 12, 75, 70, 26, ButtonRadiusDown);
             AddButton("반경 +", 88, 75, 70, 26, ButtonRadiusUp);
@@ -83,19 +92,26 @@ namespace ClassicUO.Game.UI.Gumps
             AddButton("선택 몬스터 종류 추가", 12, 273, 158, 26, ButtonAllowTargetType);
             AddButton("대상 목록 필터", 178, 273, 160, 26, ButtonTargetFilter);
             AddButton("바드·마스터리·우선순위", 12, 306, 326, 28, ButtonBardSettings);
-            _startPauseButton = AddButton("시작 / 일시정지", 12, 340, 158, 30, ButtonStartPause);
-            _stopButton = AddButton("중지", 178, 340, 160, 30, ButtonStop);
+            AddButton("일반 공격", 12, 340, 88, 27, ButtonBasicAttack);
+            AddButton("거리 −", 106, 340, 50, 27, ButtonRangeDown);
+            AddButton("거리 +", 162, 340, 50, 27, ButtonRangeUp);
+            AddButton("거리 유지", 218, 340, 70, 27, ButtonMaintainRange);
+            AddButton("전리품", 294, 340, 44, 27, ButtonLootSettings);
+            AddButton("근접 공격", 12, 376, 158, 27, ButtonMeleeAttack);
+            AddButton("원거리 공격", 178, 376, 160, 27, ButtonRangedAttack);
+            _startPauseButton = AddButton("시작 / 일시정지", 12, 412, 158, 30, ButtonStartPause);
+            _stopButton = AddButton("중지", 178, 412, 160, 30, ButtonStop);
 
             _settings = new Label(string.Empty, true, 0x0481, 330, 1)
             {
                 X = 15,
-                Y = 376
+                Y = 448
             };
             Add(_settings);
             _status = new Label(string.Empty, true, 0x03B2, 330, 1)
             {
                 X = 15,
-                Y = 460
+                Y = 548
             };
             Add(_status);
 
@@ -120,6 +136,7 @@ namespace ClassicUO.Game.UI.Gumps
             switch (buttonID)
             {
                 case ButtonWarrior: settings.ApplyPreset(AutoHuntPreset.Warrior); break;
+                case ButtonArcher: settings.ApplyPreset(AutoHuntPreset.Archer); break;
                 case ButtonMage: settings.ApplyPreset(AutoHuntPreset.Mage); break;
                 case ButtonTamer: settings.ApplyPreset(AutoHuntPreset.Tamer); break;
                 case ButtonBard: settings.ApplyPreset(AutoHuntPreset.Bard); break;
@@ -157,6 +174,19 @@ namespace ClassicUO.Game.UI.Gumps
                     AutoHuntBardGump bard = UIManager.GetGump<AutoHuntBardGump>();
                     if (bard == null) UIManager.Add(new AutoHuntBardGump(World));
                     else bard.BringOnTop();
+                    break;
+                }
+                case ButtonBasicAttack: settings.UseBasicAttack = !settings.UseBasicAttack; break;
+                case ButtonRangeDown: settings.PreferredCombatRange = Clamp(settings.PreferredCombatRange - 1, 1, 10); break;
+                case ButtonRangeUp: settings.PreferredCombatRange = Clamp(settings.PreferredCombatRange + 1, 1, 10); break;
+                case ButtonMaintainRange: settings.MaintainCombatRange = !settings.MaintainCombatRange; break;
+                case ButtonMeleeAttack: settings.UseMeleeAttack = !settings.UseMeleeAttack; break;
+                case ButtonRangedAttack: settings.UseRangedAttack = !settings.UseRangedAttack; break;
+                case ButtonLootSettings:
+                {
+                    AutoHuntLootGump loot = UIManager.GetGump<AutoHuntLootGump>();
+                    if (loot == null) UIManager.Add(new AutoHuntLootGump(World));
+                    else loot.BringOnTop();
                     break;
                 }
                 case ButtonToggleSettings:
@@ -202,8 +232,11 @@ namespace ClassicUO.Game.UI.Gumps
                 SpellDefinition spell = SpellDefinition.FullIndexGetSpell(candidate);
                 if (spell != null && spell.ID > 0 && spell.TargetType == TargetType.Harmful)
                 {
-                    settings.SpellID = spell.ID;
-                    return;
+                    if (spell.ID == candidate && World.AutoHuntManager.CanSelectSpell(candidate))
+                    {
+                        settings.SpellID = spell.ID;
+                        return;
+                    }
                 }
             }
         }
@@ -224,7 +257,7 @@ namespace ClassicUO.Game.UI.Gumps
 
             AutoHuntSettings settings = World.AutoHuntManager.Settings;
             SpellDefinition spell = SpellDefinition.FullIndexGetSpell(settings.SpellID);
-            _settings.Text = $"반경 {settings.Radius}타일   중심 ({settings.CenterX},{settings.CenterY})\n이동 {OnOff(settings.MoveToTarget)}  복귀 {OnOff(settings.ReturnToStart)}  무기 기술 {OnOff(settings.UsePrimaryAbility)}\n마법 {OnOff(settings.UseMagery)}: {KoreanGameNames.Spell(spell?.Name ?? "없음")}   펫 {OnOff(settings.UsePets)}\n바드 {OnOff(settings.UseDiscordance || settings.UsePeacemaking || settings.UseProvocation)}  붕대 {OnOff(settings.UseBandages)}  골드 {OnOff(settings.LootGold)}\n대상 목록 {OnOff(settings.UseAllowedGraphics)} ({settings.AllowedGraphics.Count}종)";
+            _settings.Text = $"반경 {settings.Radius}타일 중심 ({settings.CenterX},{settings.CenterY}) / 이동 {OnOff(settings.MoveToTarget)} 복귀 {OnOff(settings.ReturnToStart)}\n일반 공격 {OnOff(settings.UseBasicAttack)} 근접 {OnOff(settings.UseMeleeAttack)} 원거리 {OnOff(settings.UseRangedAttack)}\n전투 거리 {settings.PreferredCombatRange}타일 유지 {OnOff(settings.MaintainCombatRange)} / 무기 기술 {OnOff(settings.UsePrimaryAbility)}\n주문 {OnOff(settings.UseMagery)}: {KoreanGameNames.Spell(spell?.Name ?? "없음")} / 펫 {OnOff(settings.UsePets)}\n바드 {OnOff(settings.UseDiscordance || settings.UsePeacemaking || settings.UseProvocation)} 붕대 {OnOff(settings.UseBandages)} 골드 {OnOff(settings.LootGold)} / 대상 목록 {OnOff(settings.UseAllowedGraphics)} ({settings.AllowedGraphics.Count}종)";
             _status.Text = World.AutoHuntManager.GetStatusText();
         }
 
@@ -258,8 +291,8 @@ namespace ClassicUO.Game.UI.Gumps
             }
 
             _settings.IsVisible = !_compactMode;
-            _background.Height = _compactMode ? 170 : 525;
-            Height = _compactMode ? 170 : 525;
+            _background.Height = _compactMode ? 190 : 640;
+            Height = _compactMode ? 190 : 640;
             _title.Text = _compactMode ? "자동사냥" : "자동사냥 설정";
             _toggleSettingsButton.TextLabel.Text = _compactMode ? "설정 열기" : "간단히";
 
@@ -283,11 +316,11 @@ namespace ClassicUO.Game.UI.Gumps
             else
             {
                 _startPauseButton.X = 12;
-                _startPauseButton.Y = 340;
+                _startPauseButton.Y = 412;
                 _startPauseButton.Width = 158;
                 _startPauseButton.Height = 30;
                 _stopButton.X = 178;
-                _stopButton.Y = 340;
+                _stopButton.Y = 412;
                 _stopButton.Width = 160;
                 _stopButton.Height = 30;
                 _toggleSettingsButton.X = 230;
@@ -295,7 +328,7 @@ namespace ClassicUO.Game.UI.Gumps
                 _toggleSettingsButton.Width = 108;
                 _toggleSettingsButton.Height = 24;
                 _status.X = 15;
-                _status.Y = 460;
+                _status.Y = 548;
             }
 
             SetInScreen();
