@@ -1139,7 +1139,7 @@ namespace ClassicUO.Network
             writer.WriteUInt8(ID);
             writer.WriteZero(2);
             writer.WriteUInt16BE(SUBCOMMAND);
-            writer.WriteUInt8(1);
+            writer.WriteUInt8(2);
             writer.WriteUInt8(operation);
             writer.WriteUInt8(radius);
             writer.WriteUInt32BE(token);
