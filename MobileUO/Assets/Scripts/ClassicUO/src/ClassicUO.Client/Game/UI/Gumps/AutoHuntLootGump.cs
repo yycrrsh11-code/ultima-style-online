@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
+using ClassicUO.Game.Managers;
 using ClassicUO.Game.UI.Controls;
 
 namespace ClassicUO.Game.UI.Gumps
