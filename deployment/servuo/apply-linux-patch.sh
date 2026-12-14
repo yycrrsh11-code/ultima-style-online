@@ -82,8 +82,26 @@ def set_data_path():
             return
     raise SystemExit('expected CustomPath setting not found: Config/DataPath.cfg')
 
-replace('Config/Accounts.cfg', 'AutoCreateAccounts=True', 'AutoCreateAccounts=False')
-replace('Config/Accounts.cfg', 'ProtectPasswords=NewCrypt', 'ProtectPasswords=NewSecureCrypt')
+def set_public_account_policy():
+    p = root / 'Config/Accounts.cfg'
+    text = read_text(p)
+    values = {
+        'AutoCreateAccounts': 'True',
+        'AccountsPerIp': '3',
+        'ProtectPasswords': 'NewSecureCrypt',
+    }
+    lines = text.splitlines()
+    for key, value in values.items():
+        matches = [i for i, line in enumerate(lines) if line.startswith(key + '=')]
+        if len(matches) != 1:
+            raise SystemExit(f'expected exactly one active {key} in Config/Accounts.cfg')
+        lines[matches[0]] = f'{key}={value}'
+    newline = '\r\n' if '\r\n' in text else '\n'
+    updated = newline.join(lines) + (newline if text.endswith('\n') else '')
+    if updated != text:
+        write_text(p, updated)
+
+set_public_account_policy()
 replace('Config/Compiler.cfg', 'Dynamic=True', 'Dynamic=False')
 set_data_path()
 set_player_caps()

@@ -122,7 +122,226 @@ configure_files() {
     echo 'WARNING: public IPv4 discovery failed; set Config/Server.cfg Address manually.' >&2
   fi
   grep -q '^CustomPath=/srv/uo-client$' "$SERVUO_DIR/Config/DataPath.cfg"
-  grep -q '^AutoCreateAccounts=False$' "$SERVUO_DIR/Config/Accounts.cfg"
+  grep -q '^AutoCreateAccounts=True
+  grep -q '^ProtectPasswords=NewSecureCrypt$' "$SERVUO_DIR/Config/Accounts.cfg"
+}
+
+install_service_and_backup() {
+  install -d -o "$RUN_USER" -g "$RUN_USER" -m 0750 "$BACKUP_DIR"
+  cat > "$SERVUO_DIR/admin-bootstrap.sh" <<'BOOT'
+#!/usr/bin/env bash
+set -euo pipefail
+cd /srv/servuo
+export PATH=/opt/dotnet:${PATH}
+echo 'Create the owner account interactively. Do not put the password in a command or log.'
+exec /usr/bin/script -q -c '/opt/dotnet/dotnet /srv/servuo/ServUO.exe' /dev/null
+BOOT
+  chmod 700 "$SERVUO_DIR/admin-bootstrap.sh"
+  cat > /etc/systemd/system/servuo.service <<SERVICE
+[Unit]
+Description=ServUO pub57 Ultima Online server
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=simple
+User=$RUN_USER
+WorkingDirectory=$SERVUO_DIR
+Environment=PATH=$DOTNET_DIR:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=$DOTNET_DIR/dotnet $SERVUO_DIR/ServUO.exe
+Restart=always
+RestartSec=5
+KillSignal=SIGINT
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ReadWritePaths=$SERVUO_DIR $CLIENT_DIR $BACKUP_DIR
+[Install]
+WantedBy=multi-user.target
+SERVICE
+  cat > /usr/local/sbin/servuo-backup <<'BACKUP'
+#!/usr/bin/env bash
+set -euo pipefail
+install -d -o user -g user -m 0750 /srv/backups/servuo
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+flock -n /run/servuo-backup.lock tar -czf "/srv/backups/servuo/servuo-saves-$stamp.tar.gz" -C /srv/servuo Saves Config/Accounts.cfg Config/Compiler.cfg
+tar -tzf "/srv/backups/servuo/servuo-saves-$stamp.tar.gz" >/dev/null
+find /srv/backups/servuo -type f -name 'servuo-saves-*.tar.gz' -mtime +14 -delete
+BACKUP
+  chmod 755 /usr/local/sbin/servuo-backup
+  cat > /usr/local/sbin/servuo-restore-latest <<'RESTORE'
+#!/usr/bin/env bash
+set -euo pipefail
+systemctl is-active --quiet servuo.service && { echo 'Stop servuo.service before restoring.' >&2; exit 1; }
+archive=$(find /srv/backups/servuo -type f -name 'servuo-saves-*.tar.gz' -printf '%T@ %p\n' | sort -nr | awk 'NR==1 {print $2}')
+test -n "$archive" && test -f "$archive"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+tar -xzf "$archive" -C "$tmp"
+test -d "$tmp/Saves"
+if [[ -d /srv/servuo/Saves ]]; then
+  mv /srv/servuo/Saves "/srv/servuo/Saves.before-restore-$(date -u +%Y%m%dT%H%M%SZ)"
+fi
+mv "$tmp/Saves" /srv/servuo/Saves
+chown -R user:user /srv/servuo/Saves
+echo "Restored: $archive"
+RESTORE
+  chmod 755 /usr/local/sbin/servuo-restore-latest
+  cat > /etc/systemd/system/servuo-backup.service <<'SERVICE'
+[Unit]
+Description=Backup ServUO world saves
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/servuo-backup
+SERVICE
+  cat > /etc/systemd/system/servuo-backup.timer <<'TIMER'
+[Unit]
+Description=Daily ServUO world backup
+[Timer]
+OnCalendar=*-*-* 04:15:00 UTC
+Persistent=true
+[Install]
+WantedBy=timers.target
+TIMER
+  chown -R "$RUN_USER:$RUN_USER" "$SERVUO_DIR" "$CLIENT_DIR" "$BACKUP_DIR"
+  systemctl daemon-reload
+  systemctl enable servuo-backup.timer
+  systemctl start servuo-backup.timer
+}
+
+configure_firewall() {
+  ufw allow OpenSSH
+  ufw allow 22/tcp
+  ufw allow 2593/tcp
+  ufw --force enable
+  ufw status verbose
+}
+
+check_resources
+run_phase packages install_packages
+run_phase dotnet install_dotnet
+run_phase source prepare_source
+run_phase client prepare_client
+run_phase build build_server
+run_phase config configure_files
+run_phase service install_service_and_backup
+run_phase firewall configure_firewall
+
+echo
+echo 'Installation is complete and resumable.'
+echo "Create the private administrator account: sudo -u $RUN_USER $SERVUO_DIR/admin-bootstrap.sh"
+echo 'Then enable the shard: sudo systemctl enable --now servuo.service'
+echo 'After MobileUO login, run CreateWorld and Save, then test Imbuing, salvage, and Runic Reforging.'
+ "$SERVUO_DIR/Config/Accounts.cfg"
+  grep -q '^AccountsPerIp=3
+  grep -q '^ProtectPasswords=NewSecureCrypt$' "$SERVUO_DIR/Config/Accounts.cfg"
+}
+
+install_service_and_backup() {
+  install -d -o "$RUN_USER" -g "$RUN_USER" -m 0750 "$BACKUP_DIR"
+  cat > "$SERVUO_DIR/admin-bootstrap.sh" <<'BOOT'
+#!/usr/bin/env bash
+set -euo pipefail
+cd /srv/servuo
+export PATH=/opt/dotnet:${PATH}
+echo 'Create the owner account interactively. Do not put the password in a command or log.'
+exec /usr/bin/script -q -c '/opt/dotnet/dotnet /srv/servuo/ServUO.exe' /dev/null
+BOOT
+  chmod 700 "$SERVUO_DIR/admin-bootstrap.sh"
+  cat > /etc/systemd/system/servuo.service <<SERVICE
+[Unit]
+Description=ServUO pub57 Ultima Online server
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=simple
+User=$RUN_USER
+WorkingDirectory=$SERVUO_DIR
+Environment=PATH=$DOTNET_DIR:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=$DOTNET_DIR/dotnet $SERVUO_DIR/ServUO.exe
+Restart=always
+RestartSec=5
+KillSignal=SIGINT
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ReadWritePaths=$SERVUO_DIR $CLIENT_DIR $BACKUP_DIR
+[Install]
+WantedBy=multi-user.target
+SERVICE
+  cat > /usr/local/sbin/servuo-backup <<'BACKUP'
+#!/usr/bin/env bash
+set -euo pipefail
+install -d -o user -g user -m 0750 /srv/backups/servuo
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+flock -n /run/servuo-backup.lock tar -czf "/srv/backups/servuo/servuo-saves-$stamp.tar.gz" -C /srv/servuo Saves Config/Accounts.cfg Config/Compiler.cfg
+tar -tzf "/srv/backups/servuo/servuo-saves-$stamp.tar.gz" >/dev/null
+find /srv/backups/servuo -type f -name 'servuo-saves-*.tar.gz' -mtime +14 -delete
+BACKUP
+  chmod 755 /usr/local/sbin/servuo-backup
+  cat > /usr/local/sbin/servuo-restore-latest <<'RESTORE'
+#!/usr/bin/env bash
+set -euo pipefail
+systemctl is-active --quiet servuo.service && { echo 'Stop servuo.service before restoring.' >&2; exit 1; }
+archive=$(find /srv/backups/servuo -type f -name 'servuo-saves-*.tar.gz' -printf '%T@ %p\n' | sort -nr | awk 'NR==1 {print $2}')
+test -n "$archive" && test -f "$archive"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+tar -xzf "$archive" -C "$tmp"
+test -d "$tmp/Saves"
+if [[ -d /srv/servuo/Saves ]]; then
+  mv /srv/servuo/Saves "/srv/servuo/Saves.before-restore-$(date -u +%Y%m%dT%H%M%SZ)"
+fi
+mv "$tmp/Saves" /srv/servuo/Saves
+chown -R user:user /srv/servuo/Saves
+echo "Restored: $archive"
+RESTORE
+  chmod 755 /usr/local/sbin/servuo-restore-latest
+  cat > /etc/systemd/system/servuo-backup.service <<'SERVICE'
+[Unit]
+Description=Backup ServUO world saves
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/servuo-backup
+SERVICE
+  cat > /etc/systemd/system/servuo-backup.timer <<'TIMER'
+[Unit]
+Description=Daily ServUO world backup
+[Timer]
+OnCalendar=*-*-* 04:15:00 UTC
+Persistent=true
+[Install]
+WantedBy=timers.target
+TIMER
+  chown -R "$RUN_USER:$RUN_USER" "$SERVUO_DIR" "$CLIENT_DIR" "$BACKUP_DIR"
+  systemctl daemon-reload
+  systemctl enable servuo-backup.timer
+  systemctl start servuo-backup.timer
+}
+
+configure_firewall() {
+  ufw allow OpenSSH
+  ufw allow 22/tcp
+  ufw allow 2593/tcp
+  ufw --force enable
+  ufw status verbose
+}
+
+check_resources
+run_phase packages install_packages
+run_phase dotnet install_dotnet
+run_phase source prepare_source
+run_phase client prepare_client
+run_phase build build_server
+run_phase config configure_files
+run_phase service install_service_and_backup
+run_phase firewall configure_firewall
+
+echo
+echo 'Installation is complete and resumable.'
+echo "Create the private administrator account: sudo -u $RUN_USER $SERVUO_DIR/admin-bootstrap.sh"
+echo 'Then enable the shard: sudo systemctl enable --now servuo.service'
+echo 'After MobileUO login, run CreateWorld and Save, then test Imbuing, salvage, and Runic Reforging.'
+ "$SERVUO_DIR/Config/Accounts.cfg"
   grep -q '^ProtectPasswords=NewSecureCrypt$' "$SERVUO_DIR/Config/Accounts.cfg"
 }
 
