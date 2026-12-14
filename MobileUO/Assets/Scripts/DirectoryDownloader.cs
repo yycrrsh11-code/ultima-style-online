@@ -88,7 +88,15 @@ public class DirectoryDownloader : DownloaderBase
         if (DownloadState.IsKoreanLocalizationFile(fileName))
         {
             var existingPath = Path.Combine(pathToSaveFiles, fileName);
-            RestoreInterruptedLocalizationInstall(existingPath);
+            try
+            {
+                RestoreInterruptedLocalizationInstall(existingPath);
+            }
+            catch (Exception exception)
+            {
+                RetryOrStop(fileName, fileName, $"localization backup recovery failed: {exception.Message}");
+                return;
+            }
             if (File.Exists(existingPath) && downloadState.ValidateInstalledLocalizationFile(fileName, existingPath))
             {
                 ++numberOfFilesDownloaded;

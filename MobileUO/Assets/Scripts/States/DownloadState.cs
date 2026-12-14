@@ -183,7 +183,7 @@ public class DownloadState : IState
             {
                 DirectoryDownloader.RestoreInterruptedLocalizationInstall(path);
             }
-            catch (IOException exception)
+            catch (Exception exception)
             {
                 downloadPresenter.gameObject.SetActive(true);
                 StopAndShowError($"한국어 파일 복구에 실패했습니다: {exception.Message}");
