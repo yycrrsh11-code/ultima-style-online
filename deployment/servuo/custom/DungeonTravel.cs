@@ -1081,11 +1081,56 @@ namespace Server.Custom
         private readonly PlayerMobile _player;
         private readonly SourceRegionEntry _entry;
         private readonly int _offset;
+        // Constructor and GenerateLoot definitions of selected upstream BaseCreature classes.
+        // Base HP and item examples are source values, not live stats or guaranteed drops.
+        private static string CreatureSample(string name)
+        {
+            switch (name.ToLowerInvariant())
+            {
+                case "fireelemental": return "불 정령 HP 76~93 / 유황·보석";
+                case "hellhound": return "헬하운드 HP 130~300 / 조련 85.5";
+                case "frosttroll": return "서리 트롤 HP 140~156 / 도끼·보석";
+                case "snowelemental": return "눈 정령 HP 196~213 / 광석·흑진주";
+                case "orc": return "오크 HP 58~72 / 무기·고기";
+                case "orcishlord": return "오크 로드 HP 95~123 / 갑옷·시약";
+                case "terathanavenger": return "테라탄 어벤저 HP 296~372 / Rich";
+                case "terathandrone": return "테라탄 드론 HP 22~39 / 거미줄";
+                case "terathanmatriarch": return "테라탄 매트리악 HP 190~243 / 거미줄";
+                case "terathanwarrior": return "테라탄 전사 HP 100~129 / 씨앗";
+                case "imp": return "임프 HP 55~70 / 조련 83.1";
+                case "gargoyle": return "가고일 HP 88~105 / 보석·스크롤";
+                case "poisonelemental": return "독 정령 HP 256~309 / 독 물약·시약";
+                case "bloodelemental": return "피 정령 HP 316~369 / Rich";
+                case "ancientwyrm": return "고대 웜 HP 658~711 / 가죽·비늘";
+                case "daemon": return "데몬 HP 286~303 / 스크롤";
+                case "giantspider": return "거대 거미 HP 46~60 / 조련 59.1";
+                case "dreadspider": return "드레드 거미 HP 118~132 / 조련 96.0";
+                default: return null;
+            }
+        }
+
+        private static List<string> CreatureSamples(SourceRegionEntry entry)
+        {
+            var result = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string name in (entry.Objects1 + " / " + entry.Objects2).Split(new string[] { " / " }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!seen.Add(name))
+                    continue;
+                string sample = CreatureSample(name);
+                if (sample != null)
+                    result.Add(sample);
+                if (result.Count == 2)
+                    break;
+            }
+            return result;
+        }
+
         internal SourceRegionDetailGump(PlayerMobile player, SourceRegionEntry entry, int offset, string facet) : base(30, 30)
         {
             _player = player; _entry = entry; _offset = offset;
             AddPage(0);
-            AddBackground(0, 0, 380, 460, 5054);
+            AddBackground(0, 0, 380, 500, 5054);
             AddLabel(18, 12, 1153, DungeonTravelGump.KoreanDungeonName(entry.Name));
             AddLabel(18, 38, 1153, facet + " / " + entry.Category);
             AddLabel(18, 64, 63, "원본 지역 정의 / 운영 서버 미검증");
@@ -1095,14 +1140,18 @@ namespace Server.Custom
             AddLabel(18, 167, 1153, "스폰 객체 후보 / 몬스터 여부 미검증");
             AddLabel(18, 190, 1153, String.IsNullOrEmpty(entry.Objects1) ? "표본 없음 / 스폰 존재 여부 미확인" : entry.Objects1);
             AddLabel(18, 213, 1153, entry.Objects2);
-            AddLabel(18, 236, 1153, "체력·조련 요구치·전리품: 미확인");
-            AddLabel(18, 259, 1153, "가죽·비늘·임뷰잉 재료: 미확인");
-            AddLabel(18, 282, 1153, String.IsNullOrEmpty(entry.Champion) ? "챔피언 정의: 이름 일치 항목 없음" : "챔피언: " + entry.Champion);
-            AddLabel(18, 305, 1153, "파워스크롤·아티팩트: 지급 조건 미검증");
-            AddLabel(18, 328, 1153, "순간이동: 미등록 / 비용 미정");
-            AddLabel(18, 351, 1153, "검증 전에는 골드를 차감하지 않습니다.");
-            AddButton(18, 395, 4017, 4019, 1, GumpButtonType.Reply, 0);
-            AddLabel(52, 395, 1153, "지역 목록");
+            List<string> samples = CreatureSamples(entry);
+            AddLabel(18, 236, 63, "원본 몬스터 표본 / 드랍 보장 없음");
+            AddLabel(18, 259, 1153, samples.Count > 0 ? samples[0] : "몬스터 능력치·전리품 미확인");
+            if (samples.Count > 1)
+                AddLabel(18, 282, 1153, samples[1]);
+            AddLabel(18, 305, 1153, "기타 조련·임뷰잉·전리품: 미확인");
+            AddLabel(18, 328, 1153, String.IsNullOrEmpty(entry.Champion) ? "챔피언 정의: 이름 일치 항목 없음" : "챔피언: " + entry.Champion);
+            AddLabel(18, 351, 1153, "파워스크롤·아티팩트: 지급 조건 미검증");
+            AddLabel(18, 374, 1153, "순간이동: 미등록 / 비용 미정");
+            AddLabel(18, 397, 1153, "검증 전에는 골드를 차감하지 않습니다.");
+            AddButton(18, 445, 4017, 4019, 1, GumpButtonType.Reply, 0);
+            AddLabel(52, 445, 1153, "지역 목록");
         }
 
         public override void OnResponse(NetState sender, RelayInfo info)
