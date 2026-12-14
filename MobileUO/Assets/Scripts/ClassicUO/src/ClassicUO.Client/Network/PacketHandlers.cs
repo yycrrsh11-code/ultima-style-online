@@ -4136,6 +4136,14 @@ namespace ClassicUO.Network
 
             switch (cmd)
             {
+                case 0x7F02: // authoritative AutoHunt pet roster
+                    ReadAutoHuntPetRoster(world, ref p);
+                    break;
+
+                case 0x7F04: // server-validated AutoHunt pet order result
+                    ReadAutoHuntPetOrderResult(world, ref p);
+                    break;
+
                 case 0:
                     break;
 
@@ -4739,6 +4747,63 @@ namespace ClassicUO.Network
 
                     break;
             }
+        }
+
+        private static void ReadAutoHuntPetRoster(World world, ref StackDataReader p)
+        {
+            if (world?.AutoHuntManager == null || p.Remaining < 3 || p.ReadUInt8() != 1)
+            {
+                return;
+            }
+
+            ushort count = p.ReadUInt16BE();
+            if (count > 32)
+            {
+                return;
+            }
+
+            List<AutoHuntPetSnapshot> pets = new List<AutoHuntPetSnapshot>(count);
+            for (int i = 0; i < count; i++)
+            {
+                if (p.Remaining < 18)
+                {
+                    return;
+                }
+
+                uint serial = p.ReadUInt32BE();
+                ushort graphic = p.ReadUInt16BE();
+                ushort x = p.ReadUInt16BE();
+                ushort y = p.ReadUInt16BE();
+                sbyte z = p.ReadInt8();
+                byte map = p.ReadUInt8();
+                ushort hits = p.ReadUInt16BE();
+                ushort hitsMax = p.ReadUInt16BE();
+                byte flags = p.ReadUInt8();
+                byte nameLength = p.ReadUInt8();
+                if (nameLength > 64 || nameLength > p.Remaining)
+                {
+                    return;
+                }
+
+                string name = p.ReadUTF8(nameLength, true);
+                pets.Add(new AutoHuntPetSnapshot(serial, graphic, x, y, z, map, hits, hitsMax, flags, name));
+            }
+
+            world.AutoHuntManager.ReceivePetRoster(pets);
+        }
+
+        private static void ReadAutoHuntPetOrderResult(World world, ref StackDataReader p)
+        {
+            if (world?.AutoHuntManager == null || p.Remaining < 11 || p.ReadUInt8() != 1)
+            {
+                return;
+            }
+
+            byte order = p.ReadUInt8();
+            uint petSerial = p.ReadUInt32BE();
+            uint targetSerial = p.ReadUInt32BE();
+            bool accepted = p.ReadUInt8() != 0;
+            world.AutoHuntManager.ReceivePetOrderResult(petSerial, order, targetSerial, accepted);
         }
 
         private static void DisplayClilocString(World world, ref StackDataReader p)

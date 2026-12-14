@@ -33,6 +33,13 @@ namespace ClassicUO.Configuration
         public int StopAtPercent { get; set; } = 30;
         public int PetHealAtPercent { get; set; } = 60;
         public int PetStopAtPercent { get; set; } = 25;
+        public int PetResumeAtPercent { get; set; } = 80;
+        public bool UsePetBandages { get; set; } = true;
+        public bool UsePetHealingSpells { get; set; } = true;
+        public bool UsePetCureSpells { get; set; } = true;
+        public bool StopOnPetDeath { get; set; } = true;
+        public bool PetSelectionConfigured { get; set; }
+        public List<uint> SelectedPetSerials { get; set; } = new List<uint>();
         public int ManaRestAtPercent { get; set; } = 20;
         public List<ushort> ExcludedGraphics { get; set; } = new List<ushort>();
         public bool UseAllowedGraphics { get; set; }

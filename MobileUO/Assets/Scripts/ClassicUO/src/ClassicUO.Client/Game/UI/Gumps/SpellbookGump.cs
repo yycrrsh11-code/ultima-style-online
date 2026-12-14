@@ -79,6 +79,11 @@ namespace ClassicUO.Game.UI.Gumps
 
         public override GumpType GumpType => GumpType.SpellBook;
 
+        public bool HasSpell(int spellID)
+        {
+            return _spellBookType == SpellBookType.Magery && spellID > 0 && spellID <= _spells.Length && _spells[spellID - 1];
+        }
+
         public override void Save(XmlTextWriter writer)
         {
             base.Save(writer);

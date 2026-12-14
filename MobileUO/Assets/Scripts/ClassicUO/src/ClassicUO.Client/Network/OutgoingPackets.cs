@@ -1099,6 +1099,38 @@ namespace ClassicUO.Network
             writer.Dispose();
         }
 
+        public static void Send_AutoHuntPetRosterRequest(this NetClient socket)
+        {
+            const byte ID = 0xBF;
+            const ushort SUBCOMMAND = 0x7F01;
+            var writer = new StackDataWriter(5);
+            writer.WriteUInt8(ID);
+            writer.WriteZero(2);
+            writer.WriteUInt16BE(SUBCOMMAND);
+            writer.Seek(1, SeekOrigin.Begin);
+            writer.WriteUInt16BE((ushort)writer.BytesWritten);
+            socket.Send(writer.BufferWritten);
+            writer.Dispose();
+        }
+
+        public static void Send_AutoHuntPetOrderRequest(this NetClient socket, byte order, uint petSerial, uint targetSerial)
+        {
+            const byte ID = 0xBF;
+            const ushort SUBCOMMAND = 0x7F03;
+            var writer = new StackDataWriter(15);
+            writer.WriteUInt8(ID);
+            writer.WriteZero(2);
+            writer.WriteUInt16BE(SUBCOMMAND);
+            writer.WriteUInt8(1);
+            writer.WriteUInt8(order);
+            writer.WriteUInt32BE(petSerial);
+            writer.WriteUInt32BE(targetSerial);
+            writer.Seek(1, SeekOrigin.Begin);
+            writer.WriteUInt16BE((ushort)writer.BytesWritten);
+            socket.Send(writer.BufferWritten);
+            writer.Dispose();
+        }
+
         public static void Send_CastSpellFromBook(this NetClient socket, int idx, uint serial)
         {
             const byte ID = 0x12;

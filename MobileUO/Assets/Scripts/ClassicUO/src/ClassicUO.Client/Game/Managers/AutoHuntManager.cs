@@ -38,6 +38,10 @@ namespace ClassicUO.Game.Managers
         private readonly Dictionary<uint, long> _blockedTargets = new Dictionary<uint, long>();
         private readonly Dictionary<uint, long> _killedTargets = new Dictionary<uint, long>();
         private readonly HashSet<uint> _lootRequests = new HashSet<uint>();
+        private readonly List<AutoHuntPetSnapshot> _petRoster = new List<AutoHuntPetSnapshot>();
+        private readonly Dictionary<uint, uint> _petAttackTargets = new Dictionary<uint, uint>();
+        private readonly Dictionary<uint, long> _petBandageCureCooldown = new Dictionary<uint, long>();
+        private readonly HashSet<uint> _retreatingPets = new HashSet<uint>();
         private readonly AutoHuntSettings _fallbackSettings = new AutoHuntSettings();
         private bool _performingAutomaticAction;
         private bool _awaitingTargetCursor;
@@ -49,11 +53,10 @@ namespace ClassicUO.Game.Managers
         private long _nextAction;
         private long _nextPathAttempt;
         private long _nextBardAction;
+        private long _nextPetRosterRequest;
         private long _startedAt;
         private uint _targetSerial;
         private uint _attackRequestedTarget;
-        private uint _petSerial;
-        private uint _petCommandTargetSerial;
         private uint _discordanceTargetSerial;
         private uint _abilityTargetSerial;
         private uint _openedCorpseSerial;
@@ -93,6 +96,17 @@ namespace ClassicUO.Game.Managers
                     settings.AllowedGraphics = new List<ushort>();
                 }
 
+                if (settings.SelectedPetSerials == null)
+                {
+                    settings.SelectedPetSerials = new List<uint>();
+                }
+
+                settings.PetHealAtPercent = Clamp(settings.PetHealAtPercent, 10, 95);
+                settings.PetStopAtPercent = Clamp(settings.PetStopAtPercent, 5, Math.Min(90, settings.PetHealAtPercent - 5));
+                settings.PetResumeAtPercent = Clamp(settings.PetResumeAtPercent, settings.PetStopAtPercent + 5, 100);
+                settings.HealAtPercent = Clamp(settings.HealAtPercent, 10, 95);
+                settings.StopAtPercent = Clamp(settings.StopAtPercent, 5, Math.Min(90, settings.HealAtPercent - 5));
+
                 return settings;
             }
         }
@@ -104,6 +118,10 @@ namespace ClassicUO.Game.Managers
         public uint GoldCollected => _goldCollected;
         public string LastReason => _lastReason;
         public bool IsPerformingAutomaticAction => _performingAutomaticAction;
+        public IReadOnlyList<AutoHuntPetSnapshot> PetRoster => _petRoster;
+        public bool HasPetRoster => _petRosterReceived;
+
+        private bool _petRosterReceived;
 
         private static long Now => DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
 
@@ -124,6 +142,23 @@ namespace ClassicUO.Game.Managers
 
             AutoHuntSettings settings = Settings;
             settings.Radius = Clamp(settings.Radius, 5, 18);
+            if (settings.UsePets && settings.Preset == AutoHuntPreset.Tamer && !_petRosterReceived)
+            {
+                RefreshPetRoster();
+                _lastReason = "서버에서 펫 목록을 확인한 뒤 다시 시작하세요";
+                State = AutoHuntState.Stopped;
+                _coordinator.Release(AutomationMode.AutoHunt);
+                return false;
+            }
+
+            if (settings.UsePets && settings.Preset == AutoHuntPreset.Tamer && !settings.SelectedPetSerials.Any(IsOwnedPetSerial))
+            {
+                _lastReason = "사냥에 참여할 펫을 먼저 선택하세요";
+                State = AutoHuntState.Stopped;
+                _coordinator.Release(AutomationMode.AutoHunt);
+                return false;
+            }
+
             if (!settings.HasCenter || settings.CenterMap != _world.MapIndex)
             {
                 SetCenterToPlayer();
@@ -140,9 +175,10 @@ namespace ClassicUO.Game.Managers
             _targetSerial = 0;
             _attackRequestedTarget = 0;
             _nextBardAction = 0;
-            _petCommandTargetSerial = 0;
             _discordanceTargetSerial = 0;
-            _petSerial = Settings.UsePets ? (FindOwnedPet()?.Serial ?? 0u) : 0u;
+            _petAttackTargets.Clear();
+            _petBandageCureCooldown.Clear();
+            _retreatingPets.Clear();
             _abilityTargetSerial = 0;
             _kills = 0;
             _goldCollected = 0;
@@ -153,7 +189,212 @@ namespace ClassicUO.Game.Managers
             _openedCorpseSerial = 0;
             _lastReason = "사냥 중";
             State = AutoHuntState.Searching;
+            RefreshPetRoster();
             return true;
+        }
+
+        public void RefreshPetRoster()
+        {
+            if (!_world.InGame || !NetClient.Socket.IsConnected || Now < _nextPetRosterRequest)
+            {
+                return;
+            }
+
+            _nextPetRosterRequest = Now + 2500;
+            NetClient.Socket.Send_AutoHuntPetRosterRequest();
+        }
+
+        public void ReceivePetRoster(IReadOnlyList<AutoHuntPetSnapshot> pets)
+        {
+            if (pets == null)
+            {
+                return;
+            }
+
+            AutoHuntSettings settings = Settings;
+            HashSet<uint> previouslyKnown = new HashSet<uint>(_petRoster.Select(pet => pet.Serial));
+            _petRoster.Clear();
+            foreach (AutoHuntPetSnapshot pet in pets)
+            {
+                if (pet != null && pet.Serial != 0 && pet.Serial != _world.Player?.Serial && pet.IsCommandable && !_petRoster.Any(known => known.Serial == pet.Serial))
+                {
+                    Mobile localMobile = _world.Mobiles.Get(pet.Serial);
+                    string displayName = string.IsNullOrWhiteSpace(localMobile?.Name) ? pet.Name : localMobile.Name;
+                    _petRoster.Add(new AutoHuntPetSnapshot(pet.Serial, pet.Graphic, pet.X, pet.Y, pet.Z, pet.MapIndex, pet.Hits, pet.HitsMax, pet.Flags, displayName));
+                }
+            }
+
+            _petRosterReceived = true;
+            if (!settings.PetSelectionConfigured)
+            {
+                settings.SelectedPetSerials.Clear();
+                settings.SelectedPetSerials.AddRange(_petRoster.Select(pet => pet.Serial));
+                settings.PetSelectionConfigured = true;
+            }
+
+            if (IsActive && previouslyKnown.Count > 0 && settings.SelectedPetSerials.Any(serial => previouslyKnown.Contains(serial) && !IsOwnedPetSerial(serial)))
+            {
+                Stop("선택한 펫이 서버 소유 목록에서 사라졌습니다");
+                return;
+            }
+
+            foreach (uint serial in _retreatingPets.ToArray())
+            {
+                if (!IsOwnedPetSerial(serial))
+                {
+                    _retreatingPets.Remove(serial);
+                }
+            }
+
+            foreach (uint serial in _petAttackTargets.Keys.Where(serial => !IsOwnedPetSerial(serial)).ToArray())
+            {
+                _petAttackTargets.Remove(serial);
+            }
+        }
+
+        public bool IsOwnedPetSerial(uint serial)
+        {
+            return serial != 0 && _petRoster.Any(pet => pet.Serial == serial && pet.IsCommandable);
+        }
+
+        public bool IsPetSelected(uint serial)
+        {
+            return IsOwnedPetSerial(serial) && Settings.SelectedPetSerials.Contains(serial);
+        }
+
+        public void TogglePetSelection(uint serial)
+        {
+            if (!IsOwnedPetSerial(serial))
+            {
+                _lastReason = "서버 소유 목록에서 펫을 찾을 수 없습니다";
+                return;
+            }
+
+            NotifyManualInput();
+            _petAttackTargets.Remove(serial);
+            Settings.PetSelectionConfigured = true;
+            if (!Settings.SelectedPetSerials.Remove(serial))
+            {
+                Settings.SelectedPetSerials.Add(serial);
+            }
+        }
+
+        public void SendPetOrder(uint serial, AutoHuntPetOrder order)
+        {
+            if (!IsOwnedPetSerial(serial) || !NetClient.Socket.IsConnected)
+            {
+                _lastReason = "현재 조작할 수 있는 소유 펫이 아닙니다";
+                return;
+            }
+
+            NotifyManualInput();
+            _petAttackTargets.Remove(serial);
+            uint targetSerial = order == AutoHuntPetOrder.Attack
+                && _world.Mobiles.TryGetValue(_targetSerial, out Mobile target)
+                && IsAttackable(target)
+                    ? _targetSerial
+                    : 0;
+
+            if (!SendPetOrderRequest(serial, order, targetSerial))
+            {
+                _lastReason = "펫 명령을 보낼 수 없습니다";
+                return;
+            }
+
+            _lastReason = targetSerial != 0
+                ? "선택한 펫에 현재 대상을 공격하도록 요청했습니다"
+                : order == AutoHuntPetOrder.Attack
+                    ? "펫 공격 대상 지정을 서버에 요청했습니다"
+                    : "선택한 펫에 명령을 보냈습니다";
+        }
+
+        public void ReceivePetOrderResult(uint serial, byte order, uint targetSerial, bool accepted)
+        {
+            if (!IsOwnedPetSerial(serial))
+            {
+                return;
+            }
+
+            if (!accepted)
+            {
+                if (_petAttackTargets.TryGetValue(serial, out uint requestedTarget) && requestedTarget == targetSerial)
+                {
+                    _petAttackTargets.Remove(serial);
+                }
+
+                _lastReason = "서버가 펫 명령을 거부했습니다. 거리, 시야, 소유권 또는 지역 제한을 확인하세요";
+                return;
+            }
+
+            if (order == (byte)AutoHuntPetOrder.Attack + 1 && targetSerial != 0)
+            {
+                _petAttackTargets[serial] = targetSerial;
+            }
+            else
+            {
+                _petAttackTargets.Remove(serial);
+            }
+
+            _lastReason = "서버가 펫 명령을 처리했습니다";
+        }
+
+        private bool SendPetOrderRequest(uint serial, AutoHuntPetOrder order, uint targetSerial)
+        {
+            if (!IsOwnedPetSerial(serial) || !NetClient.Socket.IsConnected)
+            {
+                return false;
+            }
+
+            byte orderCode;
+            switch (order)
+            {
+                case AutoHuntPetOrder.Attack: orderCode = 1; break;
+                case AutoHuntPetOrder.Follow: orderCode = 2; break;
+                case AutoHuntPetOrder.Stay: orderCode = 3; break;
+                case AutoHuntPetOrder.Guard: orderCode = 4; break;
+                case AutoHuntPetOrder.Stop: orderCode = 5; break;
+                default: return false;
+            }
+
+            if (order == AutoHuntPetOrder.Attack && targetSerial != 0)
+            {
+                _petAttackTargets[serial] = targetSerial;
+            }
+            else if (order != AutoHuntPetOrder.Attack)
+            {
+                _petAttackTargets.Remove(serial);
+            }
+
+            NetClient.Socket.Send_AutoHuntPetOrderRequest(orderCode, serial, targetSerial);
+            return true;
+        }
+
+        public void SendSelectedPetOrder(AutoHuntPetOrder order)
+        {
+            AutoHuntPetSnapshot[] selected = _petRoster.Where(item => IsPetSelected(item.Serial)).ToArray();
+            if (order == AutoHuntPetOrder.Attack && selected.Length != 1)
+            {
+                _lastReason = "수동 공격은 펫 한 마리만 선택한 뒤 실행하세요";
+                return;
+            }
+
+            foreach (AutoHuntPetSnapshot pet in selected)
+            {
+                SendPetOrder(pet.Serial, order);
+            }
+        }
+
+        public void ReturnAllPets()
+        {
+            if (!NetClient.Socket.IsConnected || !_world.InGame)
+            {
+                return;
+            }
+
+            NotifyManualInput();
+            _petAttackTargets.Clear();
+            PerformAutomaticAction(() => GameActions.Say("All Follow Me"));
+            _lastReason = "전체 펫에게 따라오기 명령을 보냈습니다";
         }
 
         public void Pause(string reason)
@@ -353,6 +594,11 @@ namespace ClassicUO.Game.Managers
             if (!NetClient.Socket.IsConnected)
             {
                 Stop("서버 연결 해제");
+                _petRoster.Clear();
+                _petRosterReceived = false;
+                _petAttackTargets.Clear();
+                _petBandageCureCooldown.Clear();
+                _retreatingPets.Clear();
                 return;
             }
 
@@ -368,15 +614,19 @@ namespace ClassicUO.Game.Managers
                 return;
             }
 
-            if (_petSerial != 0 && (!_world.Mobiles.TryGetValue(_petSerial, out Mobile activePet) || activePet.IsDead))
+            if (Settings.UsePets)
             {
-                Stop("사냥용 펫이 사망했거나 월드에서 사라졌습니다");
-                return;
-            }
+                if (!_petRosterReceived || tick >= _nextPetRosterRequest)
+                {
+                    RefreshPetRoster();
+                }
 
-            if (Settings.UsePets && _petSerial == 0)
-            {
-                _petSerial = FindOwnedPet()?.Serial ?? 0u;
+                AutoHuntPetSnapshot deadPet = _petRoster.FirstOrDefault(pet => IsPetSelected(pet.Serial) && (pet.IsDead || (_world.Mobiles.Get(pet.Serial)?.IsDead ?? false)));
+                if (deadPet != null && Settings.StopOnPetDeath)
+                {
+                    Stop(deadPet.Name + " 사망: 자동사냥을 중단했습니다");
+                    return;
+                }
             }
 
             if (_world.Player.Gold > _lastGoldAmount)
@@ -403,6 +653,12 @@ namespace ClassicUO.Game.Managers
             // the target cursor from the previous automatic action.
             if (_awaitingTargetCursor)
             {
+                return;
+            }
+
+            if (_world.TargetManager.IsTargeting)
+            {
+                Pause("다른 대상 지정 요청이 있어 자동사냥을 일시정지했습니다");
                 return;
             }
 
@@ -459,7 +715,6 @@ namespace ClassicUO.Game.Managers
                 _killedTargets[target.Serial] = Now + 12000;
                 _targetSerial = 0;
                 _attackRequestedTarget = 0;
-                _petCommandTargetSerial = 0;
                 _discordanceTargetSerial = 0;
                 _abilityTargetSerial = 0;
                 State = AutoHuntState.Looting;
@@ -528,25 +783,90 @@ namespace ClassicUO.Game.Managers
                 return UseBandage(_world.Player, AutoHuntState.Healing, "본체 회복");
             }
 
-            Mobile pet = Settings.UsePets ? FindOwnedPet() : null;
-            if (pet != null)
+            if (Settings.UsePets)
             {
-                if (pet.IsDead)
+                List<KeyValuePair<AutoHuntPetSnapshot, Mobile>> pets = GetSelectedPetMobiles()
+                    .Where(pair => pair.Value != null && !pair.Value.IsDead)
+                    .OrderBy(pair => Percent(pair.Value.Hits, pair.Value.HitsMax))
+                    .ToList();
+
+                foreach (KeyValuePair<AutoHuntPetSnapshot, Mobile> entry in pets)
                 {
-                    Stop("사냥용 펫 사망");
-                    return true;
+                    AutoHuntPetSnapshot snapshot = entry.Key;
+                    Mobile pet = entry.Value;
+                    int petHealth = Percent(pet.Hits, pet.HitsMax);
+                    if (petHealth <= Settings.PetStopAtPercent)
+                    {
+                        if (_retreatingPets.Add(pet.Serial))
+                        {
+                            SendAutomaticPetOrder(snapshot, AutoHuntPetOrder.Stop, 0);
+                            SendAutomaticPetOrder(snapshot, AutoHuntPetOrder.Follow, 0);
+                            _action = snapshot.Name + " 위험 대응: 공격 중단 및 복귀";
+                            _lastReason = snapshot.Name + " 체력이 위험해 따라오기 명령을 보냈습니다";
+                            _nextAction = Now + 900;
+                            return true;
+                        }
+                    }
                 }
 
-                int petHealth = Percent(pet.Hits, pet.HitsMax);
-                if (petHealth <= Settings.PetStopAtPercent)
+                KeyValuePair<AutoHuntPetSnapshot, Mobile> poisoned = pets
+                    .FirstOrDefault(pair => pair.Value.IsPoisoned || pair.Key.IsPoisoned);
+                if (poisoned.Key != null && Settings.UsePetCureSpells)
                 {
-                    Stop("펫 체력이 위험 기준 이하입니다");
-                    return true;
+                    bool areaCure = pets.Count(pair => pair.Value.IsPoisoned || pair.Key.IsPoisoned) > 1;
+                    int[] cureSpells = areaCure ? new[] { 25, 11 } : new[] { 11, 25 };
+                    if (TryUsePetSpell(poisoned.Key, poisoned.Value, cureSpells, "펫 해독"))
+                    {
+                        return true;
+                    }
                 }
 
-                if (Settings.UseBandages && petHealth <= Settings.PetHealAtPercent)
+                if (poisoned.Key != null && Settings.UsePetBandages
+                    && (!_petBandageCureCooldown.TryGetValue(poisoned.Key.Serial, out long nextCureAttempt) || Now >= nextCureAttempt))
                 {
-                    return UseBandage(pet, AutoHuntState.Healing, "펫 수의학 회복");
+                    _petBandageCureCooldown[poisoned.Key.Serial] = Now + 15000;
+                    return UseBandage(poisoned.Value, AutoHuntState.Healing, poisoned.Key.Name + " 독 치료 붕대");
+                }
+
+                KeyValuePair<AutoHuntPetSnapshot, Mobile> injured = pets
+                    .FirstOrDefault(pair => Percent(pair.Value.Hits, pair.Value.HitsMax) <= Settings.PetHealAtPercent);
+                if (injured.Key != null)
+                {
+                    int injuryPercent = Percent(injured.Value.Hits, injured.Value.HitsMax);
+                    int[] healSpells = injuryPercent <= 40 ? new[] { 29, 4 } : new[] { 4, 29 };
+                    if (Settings.UsePetHealingSpells && TryUsePetSpell(injured.Key, injured.Value, healSpells, "펫 마법 회복"))
+                    {
+                        return true;
+                    }
+
+                    if (Settings.UsePetBandages && UseBandage(injured.Value, AutoHuntState.Healing, injured.Key.Name + " 수의학 붕대 회복"))
+                    {
+                        return true;
+                    }
+
+                    if (injuryPercent <= Settings.PetStopAtPercent)
+                    {
+                        Stop(injured.Key.Name + " 회복에 필요한 마나·마법서·붕대가 없습니다");
+                        return true;
+                    }
+
+                    _lastReason = injured.Key.Name + " 회복 자원이 없어 체력 회복을 기다립니다";
+                }
+
+                foreach (KeyValuePair<AutoHuntPetSnapshot, Mobile> entry in pets)
+                {
+                    if (!entry.Value.IsPoisoned && !entry.Key.IsPoisoned)
+                    {
+                        _petBandageCureCooldown.Remove(entry.Key.Serial);
+                    }
+
+                    int petHealth = Percent(entry.Value.Hits, entry.Value.HitsMax);
+                    if (_retreatingPets.Contains(entry.Value.Serial) && petHealth >= Settings.PetResumeAtPercent && !entry.Value.IsPoisoned)
+                    {
+                        _retreatingPets.Remove(entry.Value.Serial);
+                        _petAttackTargets.Remove(entry.Value.Serial);
+                        _lastReason = entry.Key.Name + " 회복 완료: 공격을 재개합니다";
+                    }
                 }
             }
 
@@ -560,6 +880,62 @@ namespace ClassicUO.Game.Managers
                     PerformAutomaticAction(() => GameActions.UseSkill(meditation));
                     _nextAction = Now + 5000;
                     return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool TryUsePetSpell(AutoHuntPetSnapshot snapshot, Mobile pet, int[] spellIds, string action)
+        {
+            if (snapshot == null || pet == null || !IsPetSelected(snapshot.Serial) || !NetClient.Socket.IsConnected)
+            {
+                return false;
+            }
+
+            foreach (int spellId in spellIds)
+            {
+                SpellDefinition spell = SpellDefinition.FullIndexGetSpell(spellId);
+                if (spell == null || spell.ID <= 0 || spell.TargetType != TargetType.Beneficial || _world.Player.Mana < spell.ManaCost || !HasMagerySpell(spellId))
+                {
+                    continue;
+                }
+
+                State = AutoHuntState.Healing;
+                _action = action + ": " + snapshot.Name + " / " + KoreanGameNames.Spell(spell.Name);
+                BeginTargetedAction(TargetType.Beneficial, pet.Serial, () => GameActions.CastSpell(spell.ID));
+                return true;
+            }
+
+            return false;
+        }
+
+        private bool HasMagerySpell(int spellId)
+        {
+            if (spellId < 1 || spellId > 64)
+            {
+                return false;
+            }
+
+            foreach (Item item in _world.Items.Values)
+            {
+                if (item.Graphic != 0x0EFA)
+                {
+                    continue;
+                }
+
+                SpellbookGump book = UIManager.GetGump<SpellbookGump>(item.Serial);
+                if (book != null && book.HasSpell(spellId))
+                {
+                    return true;
+                }
+
+                for (LinkedObject node = item.Items; node != null; node = node.Next)
+                {
+                    if (node is Item spell && spell.Amount == spellId)
+                    {
+                        return true;
+                    }
                 }
             }
 
@@ -602,13 +978,25 @@ namespace ClassicUO.Game.Managers
                 }
             }
 
-            if (Settings.UsePets && _petSerial != 0 && FindOwnedPet() != null && target.Serial != _petCommandTargetSerial)
+            if (Settings.UsePets)
             {
-                State = AutoHuntState.PetCommand;
-                _action = "펫 공격 명령";
-                _petCommandTargetSerial = target.Serial;
-                BeginTargetedAction(TargetType.Harmful, target.Serial, () => GameActions.Say("All Kill"));
-                return true;
+                foreach (KeyValuePair<AutoHuntPetSnapshot, Mobile> entry in GetSelectedPetMobiles())
+                {
+                    AutoHuntPetSnapshot pet = entry.Key;
+                    if (entry.Value == null || entry.Value.IsDead || _retreatingPets.Contains(pet.Serial))
+                    {
+                        continue;
+                    }
+
+                    if (!_petAttackTargets.TryGetValue(pet.Serial, out uint commandedTarget) || commandedTarget != target.Serial)
+                    {
+                        State = AutoHuntState.PetCommand;
+                        _action = pet.Name + " 공격 명령";
+                        SendAutomaticPetOrder(pet, AutoHuntPetOrder.Attack, target.Serial);
+                        _nextAction = Now + ActionIntervalMs;
+                        return true;
+                    }
+                }
             }
 
             if (Settings.UseMagery && Now >= _nextAction)
@@ -807,14 +1195,31 @@ namespace ClassicUO.Game.Managers
             return _world.Party.Members.Any(member => member != null && member.Serial == serial);
         }
 
-        private Mobile FindOwnedPet()
+        private List<KeyValuePair<AutoHuntPetSnapshot, Mobile>> GetSelectedPetMobiles()
         {
-            if (_petSerial != 0 && _world.Mobiles.TryGetValue(_petSerial, out Mobile pet) && pet.IsRenamable && pet.NotorietyFlag == NotorietyFlag.Ally)
+            List<KeyValuePair<AutoHuntPetSnapshot, Mobile>> pets = new List<KeyValuePair<AutoHuntPetSnapshot, Mobile>>();
+            foreach (AutoHuntPetSnapshot snapshot in _petRoster)
             {
-                return pet;
+                if (!IsPetSelected(snapshot.Serial))
+                {
+                    continue;
+                }
+
+                _world.Mobiles.TryGetValue(snapshot.Serial, out Mobile pet);
+                pets.Add(new KeyValuePair<AutoHuntPetSnapshot, Mobile>(snapshot, pet));
             }
 
-            return _world.Mobiles.Values.FirstOrDefault(mobile => mobile != _world.Player && mobile.IsRenamable && mobile.NotorietyFlag == NotorietyFlag.Ally && !IsPartyMember(mobile.Serial));
+            return pets;
+        }
+
+        private void SendAutomaticPetOrder(AutoHuntPetSnapshot snapshot, AutoHuntPetOrder order, uint targetSerial)
+        {
+            if (snapshot == null || !IsOwnedPetSerial(snapshot.Serial) || !NetClient.Socket.IsConnected)
+            {
+                return;
+            }
+
+            SendPetOrderRequest(snapshot.Serial, order, targetSerial);
         }
 
         private bool CanUseCursorTarget(uint serial, TargetType type)
@@ -826,7 +1231,7 @@ namespace ClassicUO.Game.Managers
 
             if (type == TargetType.Beneficial)
             {
-                return serial == _world.Player.Serial || FindOwnedPet()?.Serial == serial;
+                return serial == _world.Player.Serial || (Settings.UsePets && IsPetSelected(serial));
             }
 
             return false;

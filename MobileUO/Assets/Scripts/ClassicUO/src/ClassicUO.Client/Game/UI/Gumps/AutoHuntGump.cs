@@ -73,7 +73,7 @@ namespace ClassicUO.Game.UI.Gumps
             AddButton("시작 위치 복귀", 178, 108, 160, 26, ButtonReturn);
             AddButton("마법 사용", 12, 141, 158, 26, ButtonMagery);
             AddButton("마법 선택 다음", 178, 141, 160, 26, ButtonSpell);
-            AddButton("펫 공격 명령", 12, 174, 158, 26, ButtonPets);
+            AddButton("펫 관리", 12, 174, 158, 26, ButtonPets);
             AddButton("불협화음", 178, 174, 160, 26, ButtonDiscordance);
             AddButton("붕대 회복", 12, 207, 158, 26, ButtonBandage);
             AddButton("골드 자동 획득", 178, 207, 160, 26, ButtonLootGold);
@@ -129,7 +129,20 @@ namespace ClassicUO.Game.UI.Gumps
                 case ButtonReturn: settings.ReturnToStart = !settings.ReturnToStart; break;
                 case ButtonMagery: settings.UseMagery = !settings.UseMagery; break;
                 case ButtonSpell: CycleSpell(settings); break;
-                case ButtonPets: settings.UsePets = !settings.UsePets; break;
+                case ButtonPets:
+                {
+                    World.AutoHuntManager.RefreshPetRoster();
+                    AutoHuntPetGump petGump = UIManager.GetGump<AutoHuntPetGump>();
+                    if (petGump == null)
+                    {
+                        UIManager.Add(new AutoHuntPetGump(World));
+                    }
+                    else
+                    {
+                        petGump.BringOnTop();
+                    }
+                    break;
+                }
                 case ButtonDiscordance: settings.UseDiscordance = !settings.UseDiscordance; break;
                 case ButtonBandage: settings.UseBandages = !settings.UseBandages; break;
                 case ButtonLootGold: settings.LootGold = !settings.LootGold; break;

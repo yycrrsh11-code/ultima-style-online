@@ -17,6 +17,11 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
         cls.manager = source("Game/Managers/AutoHuntManager.cs")
         cls.settings = source("Configuration/AutoHuntSettings.cs")
         cls.gump = source("Game/UI/Gumps/AutoHuntGump.cs")
+        cls.pet_gump = source("Game/UI/Gumps/AutoHuntPetGump.cs")
+        cls.pet_snapshot = source("Game/Managers/AutoHuntPetSnapshot.cs")
+        cls.spellbook = source("Game/UI/Gumps/SpellbookGump.cs")
+        cls.packet_handlers = source("Network/PacketHandlers.cs")
+        cls.outgoing = source("Network/OutgoingPackets.cs")
         cls.world = source("Game/World.cs")
         cls.targets = source("Game/Managers/TargetManager.cs")
         cls.actions = source("Game/GameActions.cs")
@@ -37,6 +42,7 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
             "StopAtPercent { get; set; } = 30",
             "PetHealAtPercent { get; set; } = 60",
             "PetStopAtPercent { get; set; } = 25",
+            "PetResumeAtPercent { get; set; } = 80",
             "ManaRestAtPercent { get; set; } = 20",
         ):
             self.assertIn(setting, self.settings)
@@ -81,10 +87,10 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
             "GameActions.CastSpell(spell.ID)",
             "GameActions.UseSkill(discordance)",
             "GameActions.DoubleClick(_world, bandage.Serial)",
-            "GameActions.Say(\"All Kill\")",
             "GameActions.GrabItem(_world, gold.Serial, gold.Amount)",
         ):
             self.assertIn(method, self.manager)
+        self.assertIn("SendAutomaticPetOrder(pet, AutoHuntPetOrder.Attack, target.Serial)", self.manager)
         self.assertIn("Socket.Send_AttackRequest(serial)", self.actions)
         self.assertIn("Socket.Send_CastSpell(index)", self.actions)
         self.assertIn("Socket.Send_UseSkill(index)", self.actions)
@@ -104,7 +110,10 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
     def test_healing_and_mana_paths_use_existing_inventory_and_skill_checks(self):
         self.assertIn("FindBandage()", self.manager)
         self.assertIn("Settings.UseBandages && health <= Settings.HealAtPercent", self.manager)
-        self.assertIn("Settings.UseBandages && petHealth <= Settings.PetHealAtPercent", self.manager)
+        self.assertIn("Settings.UsePetBandages", self.manager)
+        self.assertIn("Settings.UsePetHealingSpells", self.manager)
+        self.assertIn("Settings.UsePetCureSpells", self.manager)
+        self.assertIn("HasMagerySpell(spellId)", self.manager)
         self.assertIn("FindSkill(\"Meditation\", \"명상\")", self.manager)
         self.assertIn("Settings.StopAtPercent", self.manager)
 
@@ -112,7 +121,8 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
         for guard in (
             "if (!NetClient.Socket.IsConnected)",
             "if (_world.Player.IsDead)",
-            "activePet.IsDead",
+            "pet.IsDead",
+            "StopOnPetDeath",
             "Settings.CenterMap != _world.MapIndex",
             "_world.Player.Weight >= _world.Player.WeightMax",
         ):
@@ -163,6 +173,123 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
     def test_auto_training_and_gathering_are_not_implemented_in_this_phase(self):
         self.assertFalse((CLIENT / "Game/Managers/AutoTrainingManager.cs").exists())
         self.assertFalse((CLIENT / "Game/Managers/AutoGatheringManager.cs").exists())
+
+    def test_pet_roster_uses_a_versioned_private_extended_command(self):
+        self.assertIn("SUBCOMMAND = 0x7F01", self.outgoing)
+        self.assertIn("case 0x7F02", self.packet_handlers)
+        self.assertIn("p.ReadUTF8(nameLength, true)", self.packet_handlers)
+
+    def test_pet_orders_use_serial_target_requests_and_server_results(self):
+        self.assertIn("SUBCOMMAND = 0x7F03", self.outgoing)
+        self.assertIn("WriteUInt32BE(petSerial)", self.outgoing)
+        self.assertIn("WriteUInt32BE(targetSerial)", self.outgoing)
+        self.assertIn("case 0x7F04", self.packet_handlers)
+        self.assertIn("ReceivePetOrderResult(petSerial, order, targetSerial, accepted)", self.packet_handlers)
+        self.assertIn("Send_AutoHuntPetOrderRequest(orderCode, serial, targetSerial)", self.manager)
+
+    def test_manual_pet_order_pauses_automation_and_requires_one_attack_target(self):
+        self.assertIn("NotifyManualInput();\n            _petAttackTargets.Remove(serial);", self.manager)
+        self.assertIn("if (order == AutoHuntPetOrder.Attack && selected.Length != 1)", self.manager)
+
+    def test_pet_order_server_result_clears_rejected_attack_target_for_retry(self):
+        result = self.manager.split("public void ReceivePetOrderResult", 1)[1].split("private bool SendPetOrderRequest", 1)[0]
+        self.assertIn("if (!accepted)", result)
+        self.assertIn("_petAttackTargets.Remove(serial)", result)
+        self.assertIn("_petAttackTargets[serial] = targetSerial", result)
+        self.assertIn("p.Remaining < 18", self.packet_handlers)
+        self.assertIn("count > 32", self.packet_handlers)
+
+    def test_pet_owner_is_never_guessed_from_renamable_or_notoriety(self):
+        self.assertNotIn("FindOwnedPet", self.manager)
+        ownership = self.manager.split("public bool IsOwnedPetSerial", 1)[1].split("public bool IsPetSelected", 1)[0]
+        self.assertIn("_petRoster.Any", ownership)
+        self.assertIn("pet.IsCommandable", ownership)
+        self.assertNotIn("IsRenamable", ownership)
+
+    def test_server_roster_selection_is_saved_per_character(self):
+        self.assertIn("SelectedPetSerials", self.settings)
+        self.assertIn("PetSelectionConfigured", self.settings)
+        self.assertIn("settings.SelectedPetSerials.AddRange(_petRoster.Select(pet => pet.Serial))", self.manager)
+        self.assertIn("Settings.SelectedPetSerials.Remove(serial)", self.manager)
+        self.assertNotIn("AutoHuntState State", self.settings)
+
+    def test_pet_commands_use_serial_scoped_validated_orders(self):
+        self.assertIn("SendPetOrderRequest(serial, order, targetSerial)", self.manager)
+        for order in ("Attack", "Follow", "Stay", "Guard", "Stop"):
+            self.assertIn("AutoHuntPetOrder." + order, self.manager)
+        self.assertIn('GameActions.Say("All Follow Me")', self.manager)
+        self.assertIn("selected.Length != 1", self.manager)
+
+    def test_multiple_selected_pets_receive_attack_orders_sequentially(self):
+        combat = self.manager.split("private bool TryUseCombatAction", 1)[1].split("private void BeginTargetedAction", 1)[0]
+        self.assertIn("foreach (KeyValuePair<AutoHuntPetSnapshot, Mobile> entry in GetSelectedPetMobiles())", combat)
+        self.assertIn("SendAutomaticPetOrder(pet, AutoHuntPetOrder.Attack, target.Serial)", combat)
+        self.assertNotIn('GameActions.Say("All Kill")', combat)
+        self.assertIn("_petAttackTargets[serial] = targetSerial", self.manager)
+
+    def test_server_ownership_loss_and_pet_death_stop_are_safe(self):
+        self.assertIn('Stop("선택한 펫이 서버 소유 목록에서 사라졌습니다")', self.manager)
+        self.assertIn("settings.SelectedPetSerials.Any(serial => previouslyKnown.Contains(serial) && !IsOwnedPetSerial(serial))", self.manager)
+        self.assertIn("deadPet != null && Settings.StopOnPetDeath", self.manager)
+
+    def test_pet_recovery_orders_danger_retreat_cure_then_lowest_health(self):
+        healing = self.manager.split("private bool UpdateHealing()", 1)[1].split("private bool TryUsePetSpell", 1)[0]
+        self.assertLess(healing.index("SendAutomaticPetOrder(snapshot, AutoHuntPetOrder.Stop"), healing.index("SendAutomaticPetOrder(snapshot, AutoHuntPetOrder.Follow"))
+        self.assertLess(healing.index("KeyValuePair<AutoHuntPetSnapshot, Mobile> poisoned"), healing.index("KeyValuePair<AutoHuntPetSnapshot, Mobile> injured"))
+        self.assertIn("OrderBy(pair => Percent(pair.Value.Hits, pair.Value.HitsMax))", healing)
+        self.assertIn("Settings.PetResumeAtPercent", healing)
+
+    def test_pet_heal_cure_and_arch_cure_use_only_known_magery_spells(self):
+        for spell_id in ("11", "25", "29", "4"):
+            self.assertIn(spell_id, self.manager)
+        self.assertIn("spell.TargetType != TargetType.Beneficial", self.manager)
+        self.assertIn("_world.Player.Mana < spell.ManaCost", self.manager)
+        self.assertIn("HasMagerySpell(spellId)", self.manager)
+        self.assertIn("book.HasSpell(spellId)", self.manager)
+        self.assertIn("spell.Amount == spellId", self.manager)
+
+    def test_pet_recovery_bandage_fallback_keeps_normal_target_cursor(self):
+        self.assertIn("Settings.UsePetBandages && UseBandage(injured.Value", self.manager)
+        self.assertIn("poisoned.Key.Name + \" 독 치료 붕대\"", self.manager)
+        self.assertIn("_petBandageCureCooldown[poisoned.Key.Serial] = Now + 15000", self.manager)
+        self.assertIn("_expectedTargetType = TargetType.Beneficial", self.manager)
+        self.assertIn("serial == _world.Player.Serial || (Settings.UsePets && IsPetSelected(serial))", self.manager)
+
+    def test_pet_gump_exposes_selection_health_orders_and_all_thresholds(self):
+        for phrase in ("펫 관리", "공격 재개", "본체 회복", "위험 중단", "선택 펫 명령", "선택 펫 복귀", "전체 펫 귀환"):
+            self.assertIn(phrase, self.pet_gump)
+        for setting in ("PetHealAtPercent", "PetStopAtPercent", "PetResumeAtPercent", "HealAtPercent", "StopAtPercent"):
+            self.assertIn(setting, self.pet_gump)
+        self.assertIn("manager.TogglePetSelection", self.pet_gump)
+
+    def test_pet_gump_reuses_classic_gump_and_does_not_duplicate_rows_on_refresh(self):
+        self.assertIn("new ResizePic(0x0BB8)", self.pet_gump)
+        self.assertIn("_petSelectButtons[row].TextLabel.Text", self.pet_gump)
+        self.assertNotIn("AddButton(manager.IsPetSelected", self.pet_gump)
+        self.assertIn("World.AutoHuntManager.RefreshPetRoster()", self.pet_gump)
+
+    def test_pet_recovery_spellbook_check_preserves_magery_book_identity(self):
+        self.assertIn("SpellBookType.Magery && spellID > 0", self.spellbook)
+        self.assertIn("_spells[spellID - 1]", self.spellbook)
+        self.assertIn("item.Graphic != 0x0EFA", self.manager)
+
+    def test_pet_roster_caches_owner_snapshots_and_throttles_refreshes(self):
+        self.assertIn("List<AutoHuntPetSnapshot> _petRoster", self.manager)
+        self.assertIn("_nextPetRosterRequest = Now + 2500", self.manager)
+        self.assertIn("pet.IsCommandable", self.manager)
+        self.assertIn("_petRoster.Any(known => known.Serial == pet.Serial)", self.manager)
+        self.assertIn("string displayName", self.manager)
+        self.assertNotIn("CommandName", self.pet_snapshot)
+
+    def test_pending_cursor_and_disconnect_clear_pet_actions(self):
+        self.assertIn("_petAttackTargets.Clear()", self.manager)
+        self.assertIn("_retreatingPets.Clear()", self.manager)
+        self.assertIn("Pause(\"다른 대상 지정 요청이 있어 자동사냥을 일시정지했습니다\")", self.manager)
+
+    def test_pet_spell_casts_keep_normal_spell_action_and_original_spell_resources(self):
+        self.assertIn("BeginTargetedAction(TargetType.Beneficial, pet.Serial, () => GameActions.CastSpell(spell.ID))", self.manager)
+        self.assertIn("GameActions.DoubleClick(_world, bandage.Serial)", self.manager)
+        self.assertIn("spell.ManaCost", self.manager)
 
 
 if __name__ == "__main__":
