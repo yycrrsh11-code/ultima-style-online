@@ -33,7 +33,7 @@
 # 3단계 모바일 안정화 체크포인트
 
 기준 브랜치 `unity-client`, 작업 기준 로컬 HEAD `f9cae07`.
-모바일 안정화 소스 변경은 GitHub 커밋 `87e33e51cea4645ce5e5e9fd26de16acd36ff995`에 반영했다.
+모바일 안정화 소스 변경은 GitHub 커밋 `87e33e51cea4645ce5e5e9fd26de16acd36ff995`에 반영했고, 전송 검수에서 발견한 `PacketHandlers.cs` 누락은 `4bfc3bf9a7f6061386344ce69e60af3a4679226f`에서 전체 파일로 복구했다.
 
 ## 이번 변경
 
