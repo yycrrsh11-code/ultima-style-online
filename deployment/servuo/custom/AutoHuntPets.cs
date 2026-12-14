@@ -27,6 +27,7 @@ namespace Server.Mobiles
         private const int SlayerInstrumentRequestSubcommand = 0x7F0D;
         private const int SessionRequestSubcommand = 0x7F0F;
         private const int SessionPetOrderRequestSubcommand = 0x7F11;
+        private const int SessionActionRequestSubcommand = 0x7F13;
         private const short ResponseSubcommand = 0x7F02;
         private const short PetOrderResponseSubcommand = 0x7F04;
         private const short BardStatusResponseSubcommand = 0x7F06;
@@ -49,6 +50,7 @@ namespace Server.Mobiles
         private static readonly Dictionary<Serial, DateTime> LastSlayerInstrumentRequests = new Dictionary<Serial, DateTime>();
         private static readonly Dictionary<Serial, AutoHuntSession> Sessions = new Dictionary<Serial, AutoHuntSession>();
         private static readonly Dictionary<Serial, DateTime> LastSessionRequests = new Dictionary<Serial, DateTime>();
+        private static readonly Dictionary<Serial, DateTime> LastSessionActions = new Dictionary<Serial, DateTime>();
 
         public static void Initialize()
         {
@@ -61,6 +63,7 @@ namespace Server.Mobiles
             PacketHandlers.RegisterExtended(SlayerInstrumentRequestSubcommand, true, HandleSlayerInstrumentRequest);
             PacketHandlers.RegisterExtended(SessionRequestSubcommand, true, HandleSessionRequest);
             PacketHandlers.RegisterExtended(SessionPetOrderRequestSubcommand, true, HandleSessionPetOrderRequest);
+            PacketHandlers.RegisterExtended(SessionActionRequestSubcommand, true, HandleSessionActionRequest);
             EventSink.Disconnected += OnDisconnected;
         }
 
@@ -83,6 +86,7 @@ namespace Server.Mobiles
                 LastSlayerInstrumentRequests.Remove(owner.Serial);
                 Sessions.Remove(owner.Serial);
                 LastSessionRequests.Remove(owner.Serial);
+                LastSessionActions.Remove(owner.Serial);
                 List<Serial> expired = new List<Serial>();
                 foreach (KeyValuePair<Serial, OrderStamp> pair in LastPetOrders)
                 {
@@ -190,7 +194,7 @@ namespace Server.Mobiles
         private static void HandleSessionRequest(NetState state, PacketReader reader)
         {
             Mobile owner = state == null ? null : state.Mobile;
-            if (owner == null || reader == null || reader.Size - reader.Seek(0, System.IO.SeekOrigin.Current) < 7 || reader.ReadByte() != 1) return;
+            if (owner == null || reader == null || reader.Size - reader.Seek(0, System.IO.SeekOrigin.Current) < 7 || reader.ReadByte() != 2) return;
             byte operation = reader.ReadByte();
             byte radius = reader.ReadByte();
             uint suppliedToken = reader.ReadUInt32();
@@ -254,7 +258,8 @@ namespace Server.Mobiles
             lock (RateLimitLock)
             {
                 if (!Sessions.TryGetValue(owner.Serial, out AutoHuntSession session)) return false;
-                if (session.ExpiresAt <= DateTime.UtcNow || session.Token != token || session.Map != owner.Map || !owner.InRange(session.Center, session.Radius))
+                if (session.Token != token) return false;
+                if (session.ExpiresAt <= DateTime.UtcNow || session.Map != owner.Map || !owner.InRange(session.Center, session.Radius))
                 {
                     Sessions.Remove(owner.Serial);
                     return false;
@@ -270,6 +275,178 @@ namespace Server.Mobiles
                 }
                 return true;
             }
+        }
+
+
+        // Version 2 action envelope. Only automatic actions use this path; normal
+        // player packets retain the original ServUO handlers. Do not forward arbitrary opcodes.
+        private static void HandleSessionActionRequest(NetState state, PacketReader reader)
+        {
+            Mobile owner = state == null ? null : state.Mobile;
+            if (owner == null || reader == null || reader.Size - reader.Seek(0, System.IO.SeekOrigin.Current) < 6 || reader.ReadByte() != 2)
+                return;
+            uint token = reader.ReadUInt32();
+            int count = reader.ReadByte();
+            bool accepted = false;
+            try
+            {
+                if (count < 1 || count > 2 || !TryGetActionSession(owner, token, out AutoHuntSession session))
+                    return;
+                var packets = new List<byte[]>(count);
+                for (int i = 0; i < count; i++)
+                {
+                    if (reader.Size - reader.Seek(0, System.IO.SeekOrigin.Current) < 1) return;
+                    int length = reader.ReadByte();
+                    if (length < 5 || length > 64 || reader.Size - reader.Seek(0, System.IO.SeekOrigin.Current) < length) return;
+                    var data = new byte[length];
+                    for (int j = 0; j < length; j++) data[j] = reader.ReadByte();
+                    packets.Add(data);
+                }
+                if (reader.Seek(0, System.IO.SeekOrigin.Current) != reader.Size ||
+                    !TryPassTimedRequest(LastSessionActions, owner.Serial, TimeSpan.FromMilliseconds(100))) return;
+                if (count == 2)
+                    accepted = TrySessionLoot(state, owner, session, packets[0], packets[1]);
+                else
+                    accepted = TrySessionNativeAction(state, owner, session, packets[0]);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("AutoHunt action rejected: {0}", ex.GetType().Name);
+            }
+            finally
+            {
+                // Acknowledgment describes admission, not damage, spell success or loot received.
+                state.Send(new AutoHuntSessionResultPacket(4, accepted, token));
+            }
+        }
+
+        private static bool TryGetActionSession(Mobile owner, uint token, out AutoHuntSession session)
+        {
+            session = null;
+            if (owner.Deleted || !owner.Alive || owner.Map == null || owner.Map == Map.Internal || token == 0) return false;
+            lock (RateLimitLock)
+            {
+                if (!Sessions.TryGetValue(owner.Serial, out session) || session.Token != token) return false;
+                if (session.ExpiresAt <= DateTime.UtcNow || session.Map != owner.Map || !owner.InRange(session.Center, session.Radius))
+                {
+                    Sessions.Remove(owner.Serial);
+                    return false;
+                }
+                return true;
+            }
+        }
+
+        private static uint UInt32At(byte[] b, int i)
+        {
+            return ((uint)b[i] << 24) | ((uint)b[i + 1] << 16) | ((uint)b[i + 2] << 8) | b[i + 3];
+        }
+
+        private static int UInt16At(byte[] b, int i)
+        {
+            return (b[i] << 8) | b[i + 1];
+        }
+
+        private static bool IsSessionMobile(Mobile owner, AutoHuntSession session, Mobile target, bool harmful)
+        {
+            if (target == null || target.Deleted || target.Map != session.Map || !target.InRange(session.Center, session.Radius) ||
+                !owner.InRange(target, QueryRange) || !owner.CanSee(target) || !owner.InLOS(target)) return false;
+            if (harmful) return IsSafeAttackTarget(owner, target, null);
+            BaseCreature pet = target as BaseCreature;
+            return target == owner || (pet != null && pet.Controlled && pet.ControlMaster == owner)
+                || IsSafeAttackTarget(owner, target, null);
+        }
+
+        private static bool IsSessionCorpse(Mobile owner, AutoHuntSession session, Corpse corpse)
+        {
+            return corpse != null && !corpse.Deleted && corpse.Map == session.Map
+                && Utility.InRange(corpse.GetWorldLocation(), session.Center, session.Radius)
+                && owner.InRange(corpse.GetWorldLocation(), 2) && owner.CanSee(corpse) && owner.InLOS(corpse);
+        }
+
+        private static bool IsSessionItem(Mobile owner, AutoHuntSession session, Item item)
+        {
+            return item != null && !item.Deleted && ((owner.Backpack != null && item.IsChildOf(owner.Backpack))
+                || IsSessionCorpse(owner, session, item as Corpse));
+        }
+
+        private static bool TrySessionNativeAction(NetState state, Mobile owner, AutoHuntSession session, byte[] b)
+        {
+            switch (b[0])
+            {
+                case 0x05: // Attack: never attack other players or pets through automation.
+                    if (b.Length != 5 || !IsSessionMobile(owner, session, World.FindMobile(unchecked((int)UInt32At(b, 1))), true)) return false;
+                    break;
+                case 0x06: // Double click: owned tool/bandage or nearby corpse.
+                    if (b.Length != 5 || !IsSessionItem(owner, session, World.FindItem(unchecked((int)UInt32At(b, 1))))) return false;
+                    break;
+                case 0x6C: // Object targeting only; native cursor remains authoritative.
+                    if (b.Length != 19 || b[1] != 0 || owner.Target == null ||
+                        (uint)owner.Target.TargetID != UInt32At(b, 2)) return false;
+                    uint serial = UInt32At(b, 7);
+                    if (serial == 0 || serial > Int32.MaxValue) return false;
+                    Mobile target = World.FindMobile(unchecked((int)serial));
+                    if (target != null)
+                    {
+                        if (!IsSessionMobile(owner, session, target, b[6] == 1)) return false;
+                    }
+                    else if (!IsSessionItem(owner, session, World.FindItem(unchecked((int)serial)))) return false;
+                    break;
+                case 0x12: // Legacy cast / use skill only, no arbitrary text commands.
+                    if (b.Length < 5 || UInt16At(b, 1) != b.Length || (b[3] != 0x24 && b[3] != 0x56)) return false;
+                    for (int i = 4; i < b.Length; i++)
+                        if (b[i] != 0 && b[i] != 32 && (b[i] < 48 || b[i] > 57)) return false;
+                    break;
+                case 0xBF:
+                    if (UInt16At(b, 1) != b.Length) return false;
+                    int sub = UInt16At(b, 3);
+                    if (!((sub == 0x1C && b.Length == 9 && UInt16At(b, 5) == 2) ||
+                        ((sub == 0x09 || sub == 0x0A) && b.Length == 5))) return false;
+                    break;
+                case 0xD7: // AOS weapon special move only.
+                    if (b.Length != 15 || UInt16At(b, 1) != b.Length || UInt32At(b, 3) != (uint)(int)owner.Serial ||
+                        UInt16At(b, 7) != 0x19 || UInt32At(b, 9) != 0 || b[14] != 0x0A) return false;
+                    break;
+                default: return false;
+            }
+            return DispatchSessionNative(state, b);
+        }
+
+        private static bool TrySessionLoot(NetState state, Mobile owner, AutoHuntSession session, byte[] lift, byte[] drop)
+        {
+            // Lift+drop are admitted as one batch; the existing Lift/Drop handlers
+            // still enforce loot rights, amount, weight, ownership and container checks.
+            if (lift.Length != 7 || lift[0] != 0x07 || drop.Length != 15 || drop[0] != 0x08 ||
+                owner.Holding != null || owner.Backpack == null || UInt32At(lift, 1) != UInt32At(drop, 1) ||
+                UInt32At(drop, 11) != (uint)(int)owner.Backpack.Serial ||
+                UInt16At(drop, 5) != 0xFFFF || UInt16At(drop, 7) != 0xFFFF) return false;
+            Item item = World.FindItem(unchecked((int)UInt32At(lift, 1)));
+            if (item == null || item.Deleted || UInt16At(lift, 5) == 0 || UInt16At(lift, 5) > item.Amount ||
+                !IsSessionCorpse(owner, session, item.Parent as Corpse)) return false;
+            if (!DispatchSessionNative(state, lift) || owner.Holding == null) return false;
+            Item held = owner.Holding;
+            try
+            {
+                return DispatchSessionNative(state, drop);
+            }
+            finally
+            {
+                // Never leave an automation-owned item on the drag cursor on an exception.
+                if (owner.Holding == held)
+                {
+                    owner.Holding = null;
+                    if (!held.Deleted) { held.Bounce(owner); held.ClearBounce(); }
+                }
+            }
+        }
+
+        private static bool DispatchSessionNative(NetState state, byte[] data)
+        {
+            PacketHandler handler = PacketHandlers.GetHandler(data[0]);
+            if (handler == null || handler.OnReceive == null ||
+                (handler.Length > 0 && handler.Length != data.Length)) return false;
+            if (handler.ThrottleCallback != null && !handler.ThrottleCallback(data[0], state, out bool drop)) return false;
+            handler.OnReceive(state, new PacketReader(data, data.Length, handler.Length > 0));
+            return true;
         }
 
         private static void HandleBardStatusRequest(NetState state, PacketReader reader)
