@@ -597,6 +597,7 @@ namespace Server.Custom
             new Type[] { typeof(ArcticDeathDealer), typeof(BlazeOfDeath), typeof(EnchantedTitanLegBone), typeof(VioletCourage), typeof(NoxRangersHeavyCrossbow) },
             new Type[] { typeof(BowOfTheJukaKing), typeof(HeartOfTheLion), typeof(LunaLance), typeof(StaffOfPower), typeof(ShieldOfInvulnerability) },
         };
+        internal static bool TryTier(Type type, out int tier) { return Tiers.TryGetValue(type, out tier); }
         internal static string Chance(Type type)
         {
             return Tiers.TryGetValue(type, out int tier) ? Labels[tier] : "대상 제외";
@@ -604,6 +605,7 @@ namespace Server.Custom
         internal static void Register()
         {
             EventSink.CreatureDeath += OnDeath;
+            EventSink.CreatureDeath += HuntingGrowth.OnDeath;
         }
         private static void OnDeath(CreatureDeathEventArgs e)
         {
@@ -645,6 +647,126 @@ namespace Server.Custom
             {
                 if (reward != null && !reward.Deleted && reward.Parent == null) reward.Delete();
                 Console.WriteLine("OrdinaryArtifact error: {0}", ex);
+            }
+        }
+    }
+
+
+    // Server-only hunting progression. Existing native boss, pet and treasure systems remain intact.
+    public static class HuntingGrowth
+    {
+        private const string ElitePrefix = "정예 ";
+        private static readonly int[] PowerOdds = { 40000, 15000, 6000, 3000 };
+        private static readonly int[] AlacrityOdds = { 2000, 1000, 500, 250 };
+        private static readonly string[] DungeonNames = { "Wrong", "Despise", "Deceit", "Covetous", "Shame", "Destard" };
+
+        private static bool IsWild(BaseCreature c)
+        {
+            return c != null && !c.Controlled && !c.Summoned && !c.Allured && !c.IsBonded &&
+                c.LastOwner == null && !c.NoKillAwards && !c.NoLootOnDeath;
+        }
+        private static bool IsElite(BaseCreature c)
+        {
+            return c.Name != null && c.Name.StartsWith(ElitePrefix, StringComparison.Ordinal);
+        }
+        private static bool InDungeon(Point3D location, Map map)
+        {
+            if (map != Map.Felucca && map != Map.Trammel) return false;
+            Region region = Region.Find(location, map);
+            if (region == null || region.IsPartOf(typeof(Server.Engines.CannedEvil.ChampionSpawnRegion))) return false;
+            foreach (string name in DungeonNames)
+                if (region.IsPartOf(name)) return true;
+            return false;
+        }
+
+        // Called by native BaseCreature.OnBeforeSpawn only after its original Paragon roll.
+        public static void OnSpawn(BaseCreature creature, Point3D location, Map map)
+        {
+            if (!Core.AOS || !IsWild(creature) || creature.IsParagon || creature.IsChampionSpawn ||
+                creature.GivesMLMinorArtifact || IsElite(creature) ||
+                !OrdinaryArtifactDrops.TryTier(creature.GetType(), out int tier) || !InDungeon(location, map)) return;
+
+            // Mutually exclusive variants. Existing Ilshenar Paragons are untouched.
+            int roll = Utility.Random(1000);
+            if (roll < 10 && creature.CanBeParagon && !creature.Tamable)
+            {
+                creature.IsParagon = true;
+                return;
+            }
+            if (roll < 10 || roll >= 40 || creature.Tamable || creature.HitsMaxSeed <= 0) return;
+            creature.Name = ElitePrefix + creature.Name;
+            creature.Hue = 0x489;
+            creature.HitsMaxSeed = (int)Math.Ceiling(creature.HitsMaxSeed * 1.5);
+            creature.Hits = creature.HitsMax;
+            creature.DamageMin += 2;
+            creature.DamageMax += 3;
+            // Native Mobile/BaseCreature serialization preserves name, hue and stats.
+        }
+
+        public static double TreasureChance(BaseCreature creature, double original)
+        {
+            if (IsWild(creature) && !creature.IsParagon && !creature.IsChampionSpawn &&
+                OrdinaryArtifactDrops.TryTier(creature.GetType(), out int tier))
+                return Math.Min(1.0, original * 2.0);
+            return original;
+        }
+
+        internal static void OnDeath(CreatureDeathEventArgs e)
+        {
+            BaseCreature creature = e.Creature as BaseCreature;
+            Corpse corpse = e.Corpse as Corpse;
+            if (!IsWild(creature) || corpse == null || corpse.Deleted || e.ClearCorpse || e.PreventDefault) return;
+            bool champion = creature is BaseChampion;
+            if (!champion && (creature.IsParagon || creature.IsChampionSpawn || creature.GivesMLMinorArtifact)) return;
+            int tier = 0;
+            if (!champion && !OrdinaryArtifactDrops.TryTier(creature.GetType(), out tier)) return;
+            PlayerMobile winner = null;
+            int best = -1;
+            foreach (var right in creature.GetLootingRights())
+            {
+                PlayerMobile player = right.m_Mobile as PlayerMobile;
+                if (!right.m_HasRight || player == null || player.Deleted || player.AccessLevel != AccessLevel.Player ||
+                    player.Map != corpse.Map || !player.InRange(corpse.GetWorldLocation(), 18)) continue;
+                if (right.m_Damage > best) { best = right.m_Damage; winner = player; }
+            }
+            if (winner == null) return;
+            try
+            {
+                if (champion)
+                {
+                    Give(winner, corpse, ScrollOfAlacrity.CreateRandom(), "챔피언 추가 보상: 수련 가속 스크롤");
+                    return;
+                }
+                if (IsElite(creature))
+                {
+                    // Flat extra gold, no multiplication of native item drops.
+                    int[] bonuses = { 15, 40, 100, 200 };
+                    corpse.AddCarvedItem(new Gold(bonuses[tier]), winner);
+                }
+                if (Utility.Random(PowerOdds[tier]) == 0)
+                    Give(winner, corpse, PowerScroll.CreateRandomNoCraft(5, tier == 3 ? 10 : 5), "파워스크롤 획득");
+                if (Utility.Random(AlacrityOdds[tier]) == 0)
+                    Give(winner, corpse, ScrollOfAlacrity.CreateRandom(), "수련 가속 스크롤 획득 (15분)");
+            }
+            catch (Exception ex) { Console.WriteLine("HuntingGrowth reward error: {0}", ex); }
+        }
+        private static void Give(PlayerMobile winner, Corpse corpse, Item item, string message)
+        {
+            if (item == null) return;
+            try
+            {
+                if (winner.Backpack != null && winner.Backpack.TryDropItem(winner, item, false))
+                    winner.SendMessage(0x35, message + " - 가방에 지급되었습니다.");
+                else
+                {
+                    corpse.AddCarvedItem(item, winner);
+                    winner.SendMessage(0x35, message + " - 시체에 남았습니다.");
+                }
+            }
+            catch
+            {
+                if (!item.Deleted && item.Parent == null) item.Delete();
+                throw;
             }
         }
     }
