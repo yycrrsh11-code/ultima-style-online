@@ -61,6 +61,7 @@ namespace Server.Custom
             EnsureDefaults();
             OrdinaryArtifactDrops.Register();
             PetCare.Register();
+            Convenience.Register();
             CommandSystem.Register("DungeonTravel", AccessLevel.Player, OpenPlayerMenu);
             CommandSystem.Register("DungeonTravelAdmin", AccessLevel.Administrator, OpenAdminMenu);
         }
@@ -395,6 +396,8 @@ namespace Server.Custom
             AddBackground(0, 0, 360, 396, 5054);
             AddButton(20, 363, 4005, 4007, 1006, GumpButtonType.Reply, 0);
             AddLabel(55, 363, 1153, "펫 관리");
+            AddButton(180, 363, 4005, 4007, 1007, GumpButtonType.Reply, 0);
+            AddLabel(215, 363, 1153, "편의 기능");
             AddLabel(20, 12, 1153, "순간이동");
             AddButton(180, 12, 4005, 4007, 1004, GumpButtonType.Reply, 0);
             AddLabel(215, 12, 1153, "전체 지역 정보");
@@ -457,7 +460,9 @@ namespace Server.Custom
             PlayerMobile player = sender.Mobile as PlayerMobile;
             if (player == null || player.Deleted)
                 return;
-            if (info.ButtonID == 1006)
+            if (info.ButtonID == 1007)
+                player.SendGump(new ConvenienceGump(player));
+            else if (info.ButtonID == 1006)
                 player.SendGump(new PetCareGump(player, 0));
             else if (info.ButtonID == 1004)
                 player.SendGump(new SourceRegionCatalogGump(player, 0, 0));
@@ -646,6 +651,7 @@ namespace Server.Custom
                     corpse.AddCarvedItem(reward, winner);
                     winner.SendMessage(0x35, "아티팩트가 드랍되었습니다! 가방에 공간이 없어 시체에 남았습니다.");
                 }
+                Convenience.RecordArtifact(winner);
                 Console.WriteLine("OrdinaryArtifact: {0} / {1} / {2}", winner.Serial, creature.GetType().Name, reward.GetType().Name);
             }
             catch (Exception ex)
@@ -1002,6 +1008,316 @@ namespace Server.Custom
             if (id == 11) opts.Resurrect = !opts.Resurrect;
             _owner.SendGump(new PetCareGump(_owner, _index + (id == 1 ? -1 : id == 2 ? 1 : 0),
                 id == 1 || id == 2 ? 0 : _skillPage + (id == 3 ? -1 : id == 4 ? 1 : 0)));
+        }
+    }
+
+
+    // Convenience services, deliberately scoped to existing native transactions.
+    internal static class Convenience
+    {
+        internal sealed class Session
+        {
+            internal NetState Connection;
+            internal Container SellBag, UnravelBag;
+            internal bool Sell, Unravel, Repair;
+            internal long Gold, Gear, Artifacts, Sold, Unraveled, Repairs;
+        }
+        private static readonly Dictionary<Serial, Session> Sessions = new Dictionary<Serial, Session>();
+        internal static Session Get(PlayerMobile owner)
+        {
+            if (!Sessions.TryGetValue(owner.Serial, out Session result) || result.Connection != owner.NetState)
+            {
+                result = new Session { Connection = owner.NetState };
+                Sessions[owner.Serial] = result;
+            }
+            return result;
+        }
+        internal static void RecordLoot(PlayerMobile owner, long gold, bool gear)
+        {
+            if (owner == null || owner.NetState == null) return;
+            Session session = Get(owner);
+            session.Gold += Math.Max(0, gold);
+            if (gear) session.Gear++;
+        }
+        internal static void RecordArtifact(PlayerMobile owner)
+        {
+            if (owner != null && owner.NetState != null) Get(owner).Artifacts++;
+        }
+        internal static void Register()
+        {
+            Timer.DelayCall(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5), Tick);
+        }
+        // The native vendor-search safe-zone rules are also used for remote services.
+        internal static bool Safe(PlayerMobile owner)
+        {
+            return owner != null && !owner.Deleted && owner.Alive && !owner.Hidden &&
+                owner.NetState != null && owner.Map == Map.Trammel && owner.Region != null &&
+                owner.Combatant == null && !owner.Warmode && !owner.HasTrade && owner.Holding == null &&
+                owner.Target == null && owner.Spell == null && owner.Backpack != null &&
+                Server.Engines.VendorSearching.VendorSearch.CanSearch(owner);
+        }
+        internal static bool ValidBag(PlayerMobile owner, Container bag)
+        {
+            return bag != null && !bag.Deleted && bag.Movable && bag.Parent == owner.Backpack &&
+                bag.LootType == LootType.Regular && !bag.Insured && !bag.QuestItem && bag.BlessedFor == null;
+        }
+        internal static bool Gear(Item item)
+        {
+            return item is BaseWeapon || item is BaseArmor || item is BaseJewel || item is BaseHat;
+        }
+        private static bool Disposable(Item item)
+        {
+            if (item == null || item.Deleted || !Gear(item) || item.Amount != 1 || !item.Movable ||
+                item.Nontransferable || item.QuestItem || item.Insured || item.BlessedFor != null ||
+                item.LootType != LootType.Regular || item.IsArtifact || !item.IsStandardLoot() ||
+                item.IsLockedDown || item.IsSecure || !String.IsNullOrEmpty(item.Name) ||
+                Server.SkillHandlers.Imbuing.IsSpecialItem(item)) return false;
+            if (item is BaseWeapon w && (w.PlayerConstructed || w.Crafter != null)) return false;
+            if (item is BaseArmor a && (a.PlayerConstructed || a.Crafter != null)) return false;
+            // Jewelry and hats are kept out of automatic disposal unless manually handled.
+            return item is BaseWeapon || item is BaseArmor;
+        }
+        private static void Tick()
+        {
+            var stale = new List<Serial>();
+            foreach (var pair in Sessions)
+            {
+                NetState state = pair.Value.Connection;
+                if (state == null || state.Mobile == null || state.Mobile.NetState != state)
+                    stale.Add(pair.Key);
+            }
+            foreach (Serial serial in stale) Sessions.Remove(serial);
+            foreach (Session session in Sessions.Values)
+            {
+                PlayerMobile owner = session.Connection.Mobile as PlayerMobile;
+                if ((!session.Sell && !session.Unravel && !session.Repair) || !Safe(owner)) continue;
+                try
+                {
+                    if (!ValidBag(owner, session.SellBag)) session.Sell = false;
+                    if (!ValidBag(owner, session.UnravelBag)) session.Unravel = false;
+                    if (session.Sell && SellOne(owner, session)) continue;
+                    if (session.Unravel && UnravelOne(owner, session)) continue;
+                    if (session.Repair) RepairOne(owner, session);
+                }
+                catch (Exception ex)
+                {
+                    session.Sell = session.Unravel = session.Repair = false;
+                    Console.WriteLine("Convenience stopped for {0}: {1}", owner.Serial, ex);
+                    owner.SendMessage("편의 자동 기능이 오류로 중지되었습니다.");
+                }
+            }
+        }
+        private static bool SellOne(PlayerMobile owner, Session session)
+        {
+            // Only ordinary unmodified weapons/armor placed in a dedicated bag.
+            foreach (Item item in new List<Item>(session.SellBag.Items))
+            {
+                if (!Disposable(item) || Server.SkillHandlers.Imbuing.GetTotalWeight(item, -1, false, true) > 0) continue;
+                IPooledEnumerable nearby = owner.Map.GetMobilesInRange(owner.Location, 2);
+                try
+                {
+                    foreach (Mobile m in nearby)
+                    {
+                        BaseVendor vendor = m as BaseVendor;
+                        if (vendor == null || vendor.Deleted || !vendor.Alive || !vendor.IsActiveBuyer ||
+                            !owner.CanSee(vendor) || !owner.InLOS(vendor) || !vendor.CheckVendorAccess(owner)) continue;
+                        foreach (IShopSellInfo info in vendor.GetSellInfo())
+                        {
+                            if (!info.IsSellable(item)) continue;
+                            int price = info.GetSellPriceFor(item, vendor);
+                            if (price <= 0 || price > 1000) continue;
+                            if (vendor.OnSellItems(owner, new List<SellItemResponse> { new SellItemResponse(item, 1) }) &&
+                                (item.Deleted || !item.IsChildOf(owner.Backpack)))
+                                session.Sold++;
+                            return true;
+                        }
+                    }
+                }
+                finally { nearby.Free(); }
+            }
+            return false;
+        }
+        private static bool UnravelOne(PlayerMobile owner, Session session)
+        {
+            if (!Server.SkillHandlers.Imbuing.CheckSoulForge(owner, 2, false, false)) return false;
+            foreach (Item item in new List<Item>(session.UnravelBag.Items))
+            {
+                if (!Disposable(item)) continue;
+                int weight = Server.SkillHandlers.Imbuing.GetTotalWeight(item, -1, false, true);
+                // Keep high-value items out of automatic processing.
+                if (weight <= 0 || weight >= 200 ||
+                    !Server.SkillHandlers.Imbuing.CanUnravelItem(owner, item, false)) continue;
+                if (Server.SkillHandlers.Imbuing.UnravelItem(owner, item, false)) session.Unraveled++;
+                return true;
+            }
+            return false;
+        }
+        private static void RepairOne(PlayerMobile owner, Session session)
+        {
+            foreach (Item item in new List<Item>(owner.Items))
+            {
+                if (item == null || item.Deleted || item.Parent != owner || item.IsArtifact ||
+                    item.QuestItem || item.Nontransferable) continue;
+                int hp, max;
+                Action<int> setHp, setMax;
+                if (item is BaseWeapon weapon)
+                {
+                    hp = weapon.HitPoints; max = weapon.MaxHitPoints;
+                    setHp = v => weapon.HitPoints = v; setMax = v => weapon.MaxHitPoints = v;
+                }
+                else if (item is BaseArmor armor)
+                {
+                    hp = armor.HitPoints; max = armor.MaxHitPoints;
+                    setHp = v => armor.HitPoints = v; setMax = v => armor.MaxHitPoints = v;
+                }
+                else continue;
+                if (max <= 10 || hp <= 0 || hp * 100L > max * 30L) continue;
+                // Paid NPC-style service, not a free bypass of durability loss.
+                int price = Math.Max(50, (max - hp) * 5);
+                if (!Banker.Withdraw(owner, price, false)) { session.Repair = false; owner.SendMessage("자동 수리: 은행 골드 부족으로 중지."); return; }
+                setMax(max - 1);
+                setHp(max - 1);
+                session.Repairs++;
+                owner.SendMessage("장비 자동 수리: {0} 골드, 최대 내구도 1 감소.", price);
+                return;
+            }
+        }
+        internal static AnimalTrainer FindTrainer(PlayerMobile owner)
+        {
+            // Reuse an existing trainer; never instantiate a vendor or mutate NPC position.
+            foreach (Mobile m in World.Mobiles.Values)
+                if (m is AnimalTrainer trainer && !trainer.Deleted && trainer.Alive &&
+                    trainer.Map == owner.Map && trainer.CheckVendorAccess(owner)) return trainer;
+            return null;
+        }
+        internal static void SelectBag(PlayerMobile owner, bool sale)
+        {
+            owner.SendMessage(sale ? "가방 안의 판매 전용 가방을 선택하세요." : "가방 안의 분해 전용 가방을 선택하세요.");
+            owner.Target = new BagTarget(owner, sale);
+        }
+        private sealed class BagTarget : Server.Targeting.Target
+        {
+            private readonly PlayerMobile _owner;
+            private readonly bool _sale;
+            internal BagTarget(PlayerMobile owner, bool sale) : base(2, false, Server.Targeting.TargetFlags.None)
+            { _owner = owner; _sale = sale; }
+            protected override void OnTarget(Mobile from, object targeted)
+            {
+                if (from != _owner || !(targeted is Container bag) || !ValidBag(_owner, bag)) return;
+                var options = Get(_owner);
+                if (_sale ? bag == options.UnravelBag : bag == options.SellBag)
+                { from.SendMessage("판매와 분해는 서로 다른 가방을 선택하세요."); return; }
+                if (_sale) { options.SellBag = bag; options.Sell = false; }
+                else { options.UnravelBag = bag; options.Unravel = false; }
+                from.SendMessage("전용 가방이 지정되었습니다. 메뉴에서 자동 기능을 켜세요.");
+                from.SendGump(new ConvenienceGump(_owner));
+            }
+        }
+    }
+
+    internal sealed class ConvenienceGump : Gump
+    {
+        private readonly PlayerMobile _owner;
+        public ConvenienceGump(PlayerMobile owner) : base(30, 30)
+        {
+            _owner = owner;
+            var c = Convenience.Get(owner);
+            AddPage(0); AddBackground(0, 0, 380, 474, 5054);
+            AddLabel(18, 12, 1153, "편의 기능 / 접속 중 설정");
+            AddLabel(18, 36, 63, "자동 기능과 원격 서비스: 트라멜 안전 지역");
+            AddButton(18, 64, 4005, 4007, 1, GumpButtonType.Reply, 0);
+            AddLabel(53, 64, 1153, "원격 은행");
+            AddButton(195, 64, 4005, 4007, 2, GumpButtonType.Reply, 0);
+            AddLabel(230, 64, 1153, "원격 마구간");
+            AddButton(18, 94, 4005, 4007, 3, GumpButtonType.Reply, 0);
+            AddLabel(53, 94, 1153, "개인상점 검색");
+            AddButton(18, 130, 4005, 4007, 4, GumpButtonType.Reply, 0);
+            AddLabel(53, 130, 1153, "판매 가방 지정");
+            AddButton(195, 130, 4005, 4007, 5, GumpButtonType.Reply, 0);
+            AddLabel(230, 130, c.Sell ? 63 : 1153, "자동 판매 " + (c.Sell ? "ON" : "OFF"));
+            AddLabel(18, 154, 1153, "상점 2타일 / 일반 무기·방어구만");
+            AddButton(18, 182, 4005, 4007, 6, GumpButtonType.Reply, 0);
+            AddLabel(53, 182, 1153, "분해 가방 지정");
+            AddButton(195, 182, 4005, 4007, 7, GumpButtonType.Reply, 0);
+            AddLabel(230, 182, c.Unravel ? 63 : 1153, "자동 분해 " + (c.Unravel ? "ON" : "OFF"));
+            AddLabel(18, 206, 1153, "소울포지 2타일 / 낮은 마법 옵션만");
+            AddButton(18, 234, 4005, 4007, 8, GumpButtonType.Reply, 0);
+            AddLabel(53, 234, c.Repair ? 63 : 1153, "자동 수리 " + (c.Repair ? "ON" : "OFF"));
+            AddLabel(18, 258, 1153, "내구 30% 이하 / 손상당 5G (최소 50G)");
+            AddLabel(18, 280, 1153, "착용 무기·방어구 / 최대 내구도 1 감소");
+            AddLabel(18, 315, 63, "접속 중 전리품 / 자동 처리 통계");
+            AddLabel(18, 338, 1153, String.Format("자동 획득 골드 {0:N0} / 장비 {1:N0}", c.Gold, c.Gear));
+            AddLabel(18, 360, 1153, String.Format("일반 아티팩트 {0:N0} / 판매 {1:N0}", c.Artifacts, c.Sold));
+            AddLabel(18, 382, 1153, String.Format("분해 {0:N0} / 수리 {1:N0}", c.Unraveled, c.Repairs));
+            AddButton(18, 426, 4017, 4019, 9, GumpButtonType.Reply, 0);
+            AddLabel(53, 426, 1153, "이동 메뉴");
+            AddButton(210, 426, 4005, 4007, 10, GumpButtonType.Reply, 0);
+            AddLabel(245, 426, 1153, "새로고침");
+        }
+        public override void OnResponse(NetState sender, RelayInfo info)
+        {
+            if (sender.Mobile != _owner || _owner.Deleted || info.ButtonID == 0) return;
+            int id = info.ButtonID;
+            var c = Convenience.Get(_owner);
+            if (id == 9) { _owner.SendGump(new DungeonTravelGump(_owner)); return; }
+            if (id == 1 || id == 2 || id == 3)
+            {
+                if (!Convenience.Safe(_owner)) _owner.SendMessage("트라멜 안전 지역에서 전투를 종료한 후 이용하세요.");
+                else if (id == 1) { _owner.BankBox.Open(); return; }
+                else if (id == 2) { _owner.SendGump(new RemoteStableGump(_owner)); return; }
+                else { new Server.Engines.VendorSearching.SearchVendors(_owner).OnClick(); return; }
+            }
+            if (id == 4 || id == 6) { Convenience.SelectBag(_owner, id == 4); return; }
+            if (id == 5) c.Sell = !c.Sell && Convenience.ValidBag(_owner, c.SellBag);
+            if (id == 7) c.Unravel = !c.Unravel && Convenience.ValidBag(_owner, c.UnravelBag);
+            if (id == 8) c.Repair = !c.Repair;
+            _owner.SendGump(new ConvenienceGump(_owner));
+        }
+    }
+
+    internal sealed class RemoteStableGump : Gump
+    {
+        private readonly PlayerMobile _owner;
+        private readonly List<BaseCreature> _pets;
+        public RemoteStableGump(PlayerMobile owner) : base(30, 30)
+        {
+            _owner = owner; _pets = PetCare.Roster(owner);
+            AddPage(0); AddBackground(0, 0, 380, 400, 5054);
+            AddLabel(18, 12, 1153, "원격 마구간");
+            AddLabel(18, 36, 1153, String.Format("보관 {0}/{1} / 비용 30G", owner.Stabled.Count, AnimalTrainer.GetMaxStabled(owner)));
+            AddLabel(18, 60, 1153, "근처의 살아있는 소유 펫만 보관 가능");
+            for (int i = 0; i < Math.Min(8, _pets.Count); i++)
+            {
+                AddButton(18, 90 + i * 28, 4005, 4007, 100 + i, GumpButtonType.Reply, 0);
+                AddLabel(53, 90 + i * 28, 1153, _pets[i].Name + " 보관");
+            }
+            AddButton(18, 330, 4005, 4007, 1, GumpButtonType.Reply, 0);
+            AddLabel(53, 330, 1153, "보관 펫 모두 꺼내기 (슬롯 한도)");
+            AddButton(18, 365, 4017, 4019, 2, GumpButtonType.Reply, 0);
+            AddLabel(53, 365, 1153, "편의 메뉴");
+        }
+        public override void OnResponse(NetState sender, RelayInfo info)
+        {
+            if (sender.Mobile != _owner || _owner.Deleted || info.ButtonID == 0) return;
+            if (info.ButtonID == 2) { _owner.SendGump(new ConvenienceGump(_owner)); return; }
+            if (!Convenience.Safe(_owner)) return;
+            AnimalTrainer trainer = Convenience.FindTrainer(_owner);
+            if (trainer == null) { _owner.SendMessage("이용 가능한 마구간 NPC가 없습니다."); return; }
+            if (info.ButtonID == 1)
+            {
+                if (_owner.Map.CanFit(_owner.Location, 16, false, false)) trainer.Claim(_owner);
+            }
+            else
+            {
+                int index = info.ButtonID - 100;
+                if (index < 0 || index >= Math.Min(8, _pets.Count)) return;
+                BaseCreature pet = _pets[index];
+                if (!PetCare.Owned(_owner, pet) || pet.IsDeadPet || !pet.Alive || pet.Map != _owner.Map ||
+                    !_owner.InRange(pet, 2) || !_owner.InLOS(pet) || pet.Combatant != null ||
+                    (pet.Backpack != null && pet.Backpack.Items.Count > 0)) return;
+                trainer.EndStable(_owner, pet);
+            }
+            _owner.SendGump(new RemoteStableGump(_owner));
         }
     }
 
