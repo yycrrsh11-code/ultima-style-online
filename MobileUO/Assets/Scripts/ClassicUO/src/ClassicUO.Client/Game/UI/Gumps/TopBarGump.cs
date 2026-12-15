@@ -68,7 +68,7 @@ namespace ClassicUO.Game.UI.Gumps
                 new[] { 0, (int)Buttons.Debug },
                 new[] { 1, (int)Buttons.NetStats },
                 new[] { 1, (int)Buttons.UOStore },
-                new[] { 1, (int)Buttons.GlobalChat }
+                new[] { 1, (int)Buttons.Travel }
             };
 
             var cliloc = Client.Game.UO.FileManager.Clilocs;
@@ -87,7 +87,7 @@ namespace ClassicUO.Game.UI.Gumps
                 cliloc.GetString(1042237, ResGumps.Debug),
                 cliloc.GetString(3000169, ResGumps.NetStats),
                 cliloc.GetString(1158008, ResGumps.UOStore),
-                cliloc.GetString(1158390, ResGumps.GlobalChat)
+                "이동"
             };
 
             bool hasUOStore = Client.Game.UO.Version >= ClientVersion.CV_706400;
@@ -235,14 +235,8 @@ namespace ClassicUO.Game.UI.Gumps
 
                     break;
 
-                case Buttons.GlobalChat:
-                    Log.Warn(ResGumps.ChatButtonPushedNotImplementedYet);
-                    GameActions.Print(
-                        World,
-                        ResGumps.GlobalChatNotImplementedYet,
-                        0x23,
-                        MessageType.System
-                    );
+                case Buttons.Travel:
+                    GameActions.Say("[DungeonTravel");
 
                     break;
 
@@ -326,7 +320,7 @@ namespace ClassicUO.Game.UI.Gumps
             Debug,
             NetStats,
             UOStore,
-            GlobalChat
+            Travel
         }
 
         private class RighClickableButton : Button
