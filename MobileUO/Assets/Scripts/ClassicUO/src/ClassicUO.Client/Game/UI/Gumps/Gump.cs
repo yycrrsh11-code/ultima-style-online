@@ -41,7 +41,8 @@ namespace ClassicUO.Game.UI.Gumps
         }
 
         // MobileUO: added function
-        private bool ShowMobileCloseButton => (CloseButtonsEnabled || UnityEngine.Application.isMobilePlatform) && CanCloseWithRightClick;
+        private bool ShowMobileCloseButton => CanCloseWithRightClick && (CloseButtonsEnabled ||
+            (UnityEngine.Application.isMobilePlatform && Client.Game.Scene is ClassicUO.Game.Scenes.GameScene));
 
         private void InitCloseButton()
         {
