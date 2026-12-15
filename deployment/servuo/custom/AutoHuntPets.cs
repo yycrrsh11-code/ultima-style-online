@@ -66,7 +66,8 @@ namespace Server.Mobiles
             PacketHandlers.RegisterExtended(SessionActionRequestSubcommand, true, HandleSessionActionRequest);
             EventSink.Disconnected += OnDisconnected;
             Server.Commands.CommandSystem.Register("RecoverCorpse", AccessLevel.Player, RecoverOwnCorpse);
-            Timer.DelayCall(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2), TickGoldLoot);
+            Server.Commands.CommandSystem.Register("AutoLootItems", AccessLevel.Player, ToggleAutoLootItems);
+            Timer.DelayCall(TimeSpan.FromMilliseconds(750), TimeSpan.FromMilliseconds(750), TickGoldLoot);
         }
 
         private static void OnDisconnected(DisconnectedEventArgs args)
@@ -78,6 +79,7 @@ namespace Server.Mobiles
             }
 
             AutoLootFaulted.Remove(owner.Serial);
+            AutoLootItemsDisabled.Remove(owner.Serial);
             LastAutoRecoveredCorpse.Remove(owner.Serial);
             lock (RateLimitLock)
             {
@@ -447,7 +449,27 @@ namespace Server.Mobiles
         }
 
 
-        // Always-on gold pickup; native loot rights and backpack restrictions still apply.
+        // Server-side pickup; native loot rights and backpack restrictions still apply.
+        private const int AutoGoldRange = 4;
+        private const int AutoItemRange = 2;
+        private static readonly HashSet<Serial> AutoLootItemsDisabled = new HashSet<Serial>();
+
+        private static void ToggleAutoLootItems(Server.Commands.CommandEventArgs e)
+        {
+            if (e.Mobile == null || !e.Mobile.Player) return;
+            bool enabled = AutoLootItemsDisabled.Remove(e.Mobile.Serial);
+            if (!enabled) AutoLootItemsDisabled.Add(e.Mobile.Serial);
+            e.Mobile.SendMessage(enabled ? "서버 장비·재료 자동 습득 켜짐" : "서버 장비·재료 자동 습득 꺼짐 (이번 접속)");
+        }
+
+        private static bool AutoLootMaterial(Item item)
+        {
+            return item is BaseReagent || item is BaseIngot || item is BaseOre ||
+                item is BaseLeather || item is BaseHides || item is BaseScales ||
+                item is MagicalResidue || item is EnchantedEssence || item is RelicFragment ||
+                Array.IndexOf(TreasureMapChest.ImbuingIngreds, item.GetType()) >= 0 ||
+                Array.IndexOf(Loot.GemTypes, item.GetType()) >= 0;
+        }
         private static readonly HashSet<Serial> AutoLootFaulted = new HashSet<Serial>();
         private static readonly Dictionary<Serial, Serial> LastAutoRecoveredCorpse = new Dictionary<Serial, Serial>();
 
@@ -465,11 +487,11 @@ namespace Server.Mobiles
             return false;
         }
 
-        private static bool CanReachLoot(Mobile owner, Corpse corpse)
+        private static bool CanReachLoot(Mobile owner, Corpse corpse, int range = 2)
         {
             return owner.Alive && owner.Map != null && owner.Map != Map.Internal &&
                 corpse != null && !corpse.Deleted && corpse.Map == owner.Map &&
-                owner.InRange(corpse.GetWorldLocation(), 2) &&
+                owner.InRange(corpse.GetWorldLocation(), range) &&
                 owner.CanSee(corpse) && owner.InLOS(corpse);
         }
 
@@ -520,8 +542,8 @@ namespace Server.Mobiles
                     continue;
                 }
                 if (owner.Hidden || owner.Map == null || owner.Map == Map.Internal ||
-                    owner.Backpack == null || owner.Holding != null ||
-                    AutoLootFaulted.Contains(owner.Serial)) continue;
+                    owner.Backpack == null || owner.Holding != null || owner.HasTrade ||
+                    owner.Spell != null || owner.Target != null || AutoLootFaulted.Contains(owner.Serial)) continue;
                 try
                 {
                     if (TryAutoRecoverCorpse(owner)) continue;
@@ -574,38 +596,62 @@ namespace Server.Mobiles
 
         private static void TryCollectGold(Mobile owner)
         {
-            Gold candidate = null;
-            IPooledEnumerable nearby = owner.Map.GetItemsInRange(owner.Location, 2);
+            Item candidate = null;
+            bool goldOnly = AutoLootItemsDisabled.Contains(owner.Serial);
+            IPooledEnumerable nearby = owner.Map.GetItemsInRange(owner.Location, AutoGoldRange);
             try
             {
                 foreach (Item item in nearby)
                 {
                     Corpse corpse = item as Corpse;
-                    if (!CanReachLoot(owner, corpse) || !HasMonsterLootRights(owner, corpse)) continue;
+                    if (!CanReachLoot(owner, corpse, AutoGoldRange) || !HasMonsterLootRights(owner, corpse)) continue;
+                    bool near = owner.InRange(corpse.GetWorldLocation(), AutoItemRange);
                     foreach (Item content in corpse.Items)
                     {
-                        Gold gold = content as Gold;
-                        if (gold == null || gold.Deleted || !gold.Movable || !owner.CanSee(gold) ||
-                            !corpse.IsChildVisibleTo(owner, gold) || !corpse.CanLoot(owner, gold) ||
-                            !owner.Backpack.CheckHold(owner, gold, false, true)) continue;
-                        candidate = gold;
-                        break;
+                        if (content == null || content.Deleted || !content.Movable || content.Nontransferable ||
+                            content.QuestItem || content.Insured || content.BlessedFor != null ||
+                            content.IsLockedDown || content.IsSecure || !owner.CanSee(content) ||
+                            !owner.InLOS(content) || !corpse.IsChildVisibleTo(owner, content) ||
+                            !corpse.CanLoot(owner, content) ||
+                            !owner.Backpack.CheckHold(owner, content, false, true)) continue;
+                        bool gold = content is Gold;
+                        if (!gold && (goldOnly || !near ||
+                            !(Server.Custom.Convenience.Gear(content) || content is BaseClothing ||
+                              AutoLootMaterial(content)))) continue;
+                        if (gold)
+                        {
+                            candidate = content;
+                            break;
+                        }
+                        if (candidate == null) candidate = content;
                     }
-                    if (candidate != null) break;
+                    if (candidate is Gold) break;
                 }
             }
             finally { nearby.Free(); }
-            if (candidate == null) return;
-            // One stack per tick; use actual Drop result and always release holding.
+            if (candidate == null || candidate.Deleted || owner.Holding != null) return;
+            Corpse source = candidate.Parent as Corpse;
+            bool isGold = candidate is Gold;
+            if (!CanReachLoot(owner, source, isGold ? AutoGoldRange : AutoItemRange) ||
+                !HasMonsterLootRights(owner, source) || !source.CanLoot(owner, candidate)) return;
+            // Only gold receives the scoped range extension. All other native
+            // lift, loot, visibility, transfer and backpack checks remain intact.
             try
             {
-                owner.Lift(candidate, candidate.Amount, out bool rejected, out LRReason reason);
+                bool rejected;
+                LRReason reason;
+                if (isGold)
+                    owner.LiftNearbyAutoLootGold(candidate, candidate.Amount, out rejected, out reason);
+                else
+                    owner.Lift(candidate, candidate.Amount, out rejected, out reason);
                 if (!rejected && owner.Holding == candidate)
                 {
                     int before = owner.Backpack.GetAmount(typeof(Gold));
+                    bool gear = Server.Custom.Convenience.Gear(candidate) || candidate is BaseClothing;
                     owner.Drop(owner.Backpack, new Point3D(-1, -1, 0));
                     if (owner is PlayerMobile player)
-                        Server.Custom.Convenience.RecordLoot(player, (long)owner.Backpack.GetAmount(typeof(Gold)) - before, false);
+                        Server.Custom.Convenience.RecordLoot(player, (long)owner.Backpack.GetAmount(typeof(Gold)) - before,
+                            gear && !candidate.Deleted && candidate.IsChildOf(owner.Backpack));
                 }
             }
             finally { ReleaseBatchHolding(owner); }
