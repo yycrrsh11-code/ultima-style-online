@@ -105,6 +105,18 @@ set_public_account_policy()
 
 # Native hooks for hunting progression; no changes to character saves.
 replace(
+    "Scripts/Services/TreasureMaps/TreasureMapInfo.cs",
+    "var goldAmount = GetGoldCount(level);",
+    "var goldAmount = GetGoldCount(level);\n                if (level >= TreasureLevel.Cache) goldAmount += goldAmount / 10;",
+)
+
+replace(
+    "Scripts/Services/TreasureMaps/TreasureMapInfo.cs",
+    "            #region Special Scrolls",
+    "            if (level >= TreasureLevel.Cache && Utility.RandomDouble() < 0.30)\n            {\n                Item bonus = Loot.Construct(TreasureMapChest.ImbuingIngreds);\n                if (bonus != null)\n                {\n                    bonus.Amount = (int)level + 1;\n                    chest.DropItem(bonus);\n                }\n            }\n\n            #region Special Scrolls",
+)
+
+replace(
     "Scripts/Mobiles/Normal/BaseCreature.cs",
     "            base.OnBeforeSpawn(location, m);",
     "            Server.Custom.HuntingGrowth.OnSpawn(this, location, m);\n            base.OnBeforeSpawn(location, m);",
