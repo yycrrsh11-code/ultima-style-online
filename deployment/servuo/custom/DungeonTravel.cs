@@ -222,6 +222,12 @@ namespace Server.Custom
             TryTravelTo(player, returning ? "브리튼 여관" : "헤이븐 광산 입구", 0, target.X, target.Y, target.Z, Map.Trammel);
         }
 
+        public static void TryTravelBeginnerHunt(PlayerMobile player)
+        {
+            Point3D target = BeginnerServices.MineEntry;
+            TryTravelTo(player, "초보자 사냥터 - 헤이븐 광산", 1000, target.X, target.Y, target.Z, Map.Trammel);
+        }
+
         private static void TryTravelTo(PlayerMobile player, string name, int cost, int x, int y, int z, Map map)
         {
             if (player == null || player.Deleted || player.NetState == null)
@@ -380,8 +386,8 @@ namespace Server.Custom
 
         public DungeonTravelGump(PlayerMobile player, int page = 0, int offset = 0) : base(30, 30)
         {
-            _page = page == 1 ? 1 : 0;
-            int count = _page == 0 ? DungeonTravel.TownCount : DungeonTravel.Destinations.Count;
+            _page = page >= 0 && page <= 2 ? page : 0;
+            int count = _page == 0 ? DungeonTravel.TownCount : _page == 1 ? DungeonTravel.Destinations.Count : 1;
             _offset = Math.Max(0, Math.Min(offset, Math.Max(0, (count - 1) / PageSize) * PageSize));
             AddPage(0);
             AddBackground(0, 0, 360, 366, 5054);
@@ -390,10 +396,14 @@ namespace Server.Custom
             AddLabel(215, 12, 1153, "전체 지역 정보");
             AddButton(20, 42, 4005, 4007, 1000, GumpButtonType.Reply, 0);
             AddLabel(55, 42, _page == 0 ? 63 : 1153, "마을");
-            AddButton(180, 42, 4005, 4007, 1001, GumpButtonType.Reply, 0);
-            AddLabel(215, 42, _page == 1 ? 63 : 1153, "던전");
+            AddButton(128, 42, 4005, 4007, 1001, GumpButtonType.Reply, 0);
+            AddLabel(163, 42, _page == 1 ? 63 : 1153, "던전");
+            AddButton(240, 42, 4005, 4007, 1005, GumpButtonType.Reply, 0);
+            AddLabel(275, 42, _page == 2 ? 63 : 1153, "초보자");
             Map townMap = player.Map == Map.Felucca ? Map.Felucca : Map.Trammel;
-            AddLabel(20, 67, 1153, _page == 0 ? "마을: 2,000 골드 / " + FacetName(townMap) : "던전 입구 이동 / 지역 및 비용 확인");
+            AddLabel(20, 67, 1153, _page == 0
+                ? "마을: 2,000 골드 / " + FacetName(townMap)
+                : _page == 1 ? "던전 입구 이동 / 지역 및 비용 확인" : "헤이븐 광산 입구 / 1,000 골드");
             int y = 94;
             for (int i = _offset; i < Math.Min(count, _offset + PageSize); i++)
             {
@@ -402,11 +412,16 @@ namespace Server.Custom
                 {
                     AddLabel(55, y, 1153, DungeonTravel.GetTownName(i));
                 }
-                else
+                else if (_page == 1)
                 {
                     DungeonDestination d = DungeonTravel.Destinations[i];
                     AddLabel(55, y, 1153, String.Format("{0} / {1}", KoreanDungeonName(d.Name), d.Difficulty));
                     AddLabel(55, y + 19, 1153, String.Format("{0:N0} 골드 / {1}", d.Cost, FacetName(d.Map)));
+                }
+                else
+                {
+                    AddLabel(55, y, 1153, "초보자 사냥터 - 헤이븐 광산");
+                    AddLabel(55, y + 19, 1153, "1,000 골드 / 트라멜");
                 }
                 y += 38;
             }
@@ -440,14 +455,14 @@ namespace Server.Custom
                 return;
             if (info.ButtonID == 1004)
                 player.SendGump(new SourceRegionCatalogGump(player, 0, 0));
-            else if (info.ButtonID == 1000 || info.ButtonID == 1001)
-                player.SendGump(new DungeonTravelGump(player, info.ButtonID == 1001 ? 1 : 0));
+            else if (info.ButtonID == 1000 || info.ButtonID == 1001 || info.ButtonID == 1005)
+                player.SendGump(new DungeonTravelGump(player, info.ButtonID == 1001 ? 1 : info.ButtonID == 1005 ? 2 : 0));
             else if (info.ButtonID == 1002 || info.ButtonID == 1003)
                 player.SendGump(new DungeonTravelGump(player, _page, _offset + (info.ButtonID == 1002 ? -PageSize : PageSize)));
             else if (info.ButtonID > 0)
             {
                 int index = info.ButtonID - 1;
-                int count = _page == 0 ? DungeonTravel.TownCount : DungeonTravel.Destinations.Count;
+                int count = _page == 0 ? DungeonTravel.TownCount : _page == 1 ? DungeonTravel.Destinations.Count : 1;
                 if (index >= _offset && index < Math.Min(count, _offset + PageSize))
                 {
                     player.CloseGump(typeof(DungeonTravelConfirmGump));
@@ -1196,6 +1211,13 @@ namespace Server.Custom
                 _cost = 2000;
                 _map = player.Map == Map.Felucca ? Map.Felucca : Map.Trammel;
             }
+            else if (page == 2)
+            {
+                Point3D target = BeginnerServices.MineEntry;
+                _name = "초보자 사냥터 - 헤이븐 광산";
+                _cost = 1000;
+                _x = target.X; _y = target.Y; _z = target.Z; _map = Map.Trammel;
+            }
             else
             {
                 DungeonDestination d = DungeonTravel.Destinations[index];
@@ -1238,6 +1260,19 @@ namespace Server.Custom
             if (_page == 0)
             {
                 DungeonTravel.TryTravelTown(_player, _index);
+                return;
+            }
+            if (_page == 2)
+            {
+                Point3D target = BeginnerServices.MineEntry;
+                if (_index != 0 || _name != "초보자 사냥터 - 헤이븐 광산" || _cost != 1000
+                    || _x != target.X || _y != target.Y || _z != target.Z || _map != Map.Trammel)
+                {
+                    _player.SendMessage(38, "초보자 사냥터 정보가 변경되었습니다. 다시 선택해 주세요.");
+                    _player.SendGump(new DungeonTravelGump(_player, _page, _offset));
+                    return;
+                }
+                DungeonTravel.TryTravelBeginnerHunt(_player);
                 return;
             }
             if (_index < 0 || _index >= DungeonTravel.Destinations.Count)
