@@ -63,7 +63,7 @@ namespace ClassicUO.Game.UI.Gumps
                 new[] { 0, (int)Buttons.Chat },
                 new[] { 0, (int)Buttons.Help },
                 new[] { 1, (int)Buttons.AutoHunt },
-                new[] { 1, (int)Buttons.WorldMap }
+                new[] { 1, (int)Buttons.WorldMap },
                 new[] { 0, (int)Buttons.Info },
                 new[] { 0, (int)Buttons.Debug },
                 new[] { 1, (int)Buttons.NetStats },
