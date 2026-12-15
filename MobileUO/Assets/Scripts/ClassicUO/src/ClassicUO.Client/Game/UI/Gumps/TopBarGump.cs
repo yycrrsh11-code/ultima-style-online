@@ -67,8 +67,8 @@ namespace ClassicUO.Game.UI.Gumps
                 new[] { 0, (int)Buttons.Info },
                 new[] { 0, (int)Buttons.Debug },
                 new[] { 1, (int)Buttons.NetStats },
-                new[] { 1, (int)Buttons.UOStore },
-                new[] { 1, (int)Buttons.Travel }
+                new[] { 1, (int)Buttons.Travel },
+                new[] { 1, (int)Buttons.UOStore }
             };
 
             var cliloc = Client.Game.UO.FileManager.Clilocs;
@@ -86,8 +86,8 @@ namespace ClassicUO.Game.UI.Gumps
                 cliloc.GetString(1079449, ResGumps.Info),
                 cliloc.GetString(1042237, ResGumps.Debug),
                 cliloc.GetString(3000169, ResGumps.NetStats),
-                cliloc.GetString(1158008, ResGumps.UOStore),
-                "이동"
+                "이동",
+                cliloc.GetString(1158008, ResGumps.UOStore)
             };
 
             bool hasUOStore = Client.Game.UO.Version >= ClientVersion.CV_706400;
@@ -319,8 +319,8 @@ namespace ClassicUO.Game.UI.Gumps
             Info,
             Debug,
             NetStats,
-            UOStore,
-            Travel
+            Travel,
+            UOStore
         }
 
         private class RighClickableButton : Button
