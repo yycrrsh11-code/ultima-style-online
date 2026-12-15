@@ -20,7 +20,6 @@ public class MenuPresenter : MonoBehaviour
     [SerializeField] private ClientRunner clientRunner;
 
     private readonly List<OptionEnumView> optionEnumViews = new List<OptionEnumView>();
-    private Text travelMenuEntry;
     
     private bool menuOpened;
 
@@ -61,7 +60,6 @@ public class MenuPresenter : MonoBehaviour
         GetOptionEnumViewInstance().Initialize(typeof(UseLegacyJoystick), UserPreferences.UseLegacyJoystick, "기존 조이스틱 사용", false, false);
         GetOptionEnumViewInstance().Initialize(typeof(JoystickCancelsFollow), UserPreferences.JoystickCancelsFollow, "조이스틱으로 따라가기 취소", false, false);
 
-        AddTravelMenuEntry();
         
         //Only show customize joystick button when UO client is running and we're in the game scene
         customizeJoystickButtonGameObject.transform.SetAsLastSibling();
@@ -88,26 +86,6 @@ public class MenuPresenter : MonoBehaviour
         customizeJoystickButtonGameObject.SetActive(isGameScene);
         loginButtonGameObject.SetActive(isGameScene == false);
         quitButtonGameObject.SetActive(isGameScene == false);
-        travelMenuEntry.gameObject.SetActive(isGameScene);
-    }
-
-    private void AddTravelMenuEntry()
-    {
-        travelMenuEntry = Instantiate(headerTemplate, headerTemplate.transform.parent);
-        travelMenuEntry.text = "순간이동";
-        travelMenuEntry.color = new Color(0.82f, 0.67f, 0.32f, 1f);
-        travelMenuEntry.gameObject.name = "DungeonTravelMenuEntry";
-        KoreanUiFont.ApplyToHierarchy(travelMenuEntry.gameObject);
-
-        var travelButton = travelMenuEntry.GetComponent<Button>();
-        if (travelButton == null)
-        {
-            travelButton = travelMenuEntry.gameObject.AddComponent<Button>();
-        }
-
-        travelButton.targetGraphic = travelMenuEntry;
-        travelButton.onClick.AddListener(clientRunner.OpenDungeonTravel);
-        travelMenuEntry.gameObject.SetActive(false);
     }
 
     private OptionEnumView GetOptionEnumViewInstance()
