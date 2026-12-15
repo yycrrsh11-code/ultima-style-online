@@ -56,8 +56,8 @@ namespace ClassicUO.Game.UI.Gumps
             }
 
             _status = new Label(skills.Count == 0
-                ? "숙련도가 있고 직접 사용할 수 있는 기술이 없습니다"
-                : "아이템·지면 대상은 안전상 자동 지정하지 않습니다", true, 0x0481, 330, 1)
+                ? "등록 가능한 숙련 기술이 없습니다"
+                : "아이템·지면 대상은 안전상 자동 지정하지 않습니다. 추가 커서는 취소됩니다.", true, 0x0481, 330, 1)
             {
                 X = 14,
                 Y = 300
@@ -113,7 +113,8 @@ namespace ClassicUO.Game.UI.Gumps
             return World.Player == null
                 ? new List<Skill>()
                 : World.Player.Skills
-                    .Where(skill => skill != null && skill.IsClickable && skill.BaseFixed > 0)
+                    .Where(skill => skill != null && skill.IsClickable && skill.BaseFixed > 0
+                        && World.AutoHuntManager.CanRegisterSkill(skill.Index))
                     .OrderBy(skill => skill.Index)
                     .ToList();
         }
