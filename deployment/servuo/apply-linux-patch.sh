@@ -105,6 +105,18 @@ set_public_account_policy()
 
 # Native hooks for hunting progression; no changes to character saves.
 replace(
+    "Scripts/Services/Pet Training/TrainingProfile.cs",
+    "TrainingProgress = Math.Min(TrainingProgressMax, TrainingProgress + toGain);",
+    "TrainingProgress = Math.Min(TrainingProgressMax, TrainingProgress + toGain * 1.25);",
+)
+
+replace(
+    "Scripts/Mobiles/AI/BaseAI.cs",
+    "if (iCurrDist > m_Mobile.RangePerception * 5)",
+    "if (iCurrDist > (m_Mobile.Controlled && m_Mobile.ControlMaster != null && m_Mobile.ControlTarget == m_Mobile.ControlMaster && m_Mobile.Map == m_Mobile.ControlMaster.Map ? Math.Max(80, m_Mobile.RangePerception * 5) : m_Mobile.RangePerception * 5))",
+)
+
+replace(
     "Scripts/Services/TreasureMaps/TreasureMapInfo.cs",
     "var goldAmount = GetGoldCount(level);",
     "var goldAmount = GetGoldCount(level);\n                if (level >= TreasureLevel.Cache) goldAmount += goldAmount / 10;",
