@@ -529,6 +529,18 @@ namespace Server.Mobiles
             chosen.Open(owner, true);
         }
 
+        // Client loot rules are stored locally and are not included in the
+        // session protocol. Yield all monster loot to the client while it owns
+        // an auto-hunt session, including gold, so its exclusion/weight rules win.
+        private static bool ClientOwnsLoot(Mobile owner)
+        {
+            lock (RateLimitLock)
+            {
+                return Sessions.TryGetValue(owner.Serial, out AutoHuntSession session)
+                    && session.ExpiresAt > DateTime.UtcNow;
+            }
+        }
+
         private static void TickGoldLoot()
         {
             // Snapshot connected clients only; never scan every offline character.
@@ -547,7 +559,7 @@ namespace Server.Mobiles
                 try
                 {
                     if (TryAutoRecoverCorpse(owner)) continue;
-                    if (Core.TickCount - owner.NextActionTime >= 0)
+                    if (!ClientOwnsLoot(owner) && Core.TickCount - owner.NextActionTime >= 0)
                         TryCollectGold(owner);
                 }
                 catch (Exception ex)
@@ -614,6 +626,8 @@ namespace Server.Mobiles
                             !owner.InLOS(content) || !corpse.IsChildVisibleTo(owner, content) ||
                             !corpse.CanLoot(owner, content) ||
                             !owner.Backpack.CheckHold(owner, content, false, true)) continue;
+                        if (owner.TotalWeight + content.TotalWeight + content.PileWeight >= owner.MaxWeight * 0.90 ||
+                            owner.Backpack.TotalItems + content.TotalItems + 1 > 120) continue;
                         bool gold = content is Gold;
                         if (!gold && (goldOnly || !near ||
                             !(Server.Custom.Convenience.Gear(content) || content is BaseClothing ||
@@ -629,7 +643,7 @@ namespace Server.Mobiles
                 }
             }
             finally { nearby.Free(); }
-            if (candidate == null || candidate.Deleted || owner.Holding != null) return;
+            if (candidate == null || candidate.Deleted || owner.Holding != null || ClientOwnsLoot(owner)) return;
             Corpse source = candidate.Parent as Corpse;
             bool isGold = candidate is Gold;
             if (!CanReachLoot(owner, source, isGold ? AutoGoldRange : AutoItemRange) ||
