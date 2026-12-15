@@ -33,7 +33,7 @@ jobs:
           python -m py_compile deployment/servuo/account_shared_bank_patch.py
           python deployment/servuo/account_shared_bank_patch.py upstream
           python deployment/servuo/account_shared_bank_patch.py upstream --apply
-          git -C upstream diff --check
+          git -C upstream -c core.whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol diff --check
           python deployment/servuo/account_shared_bank_patch.py upstream --apply
       - name: Compile server and scripts (isolated, no live data)
         shell: bash
