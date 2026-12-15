@@ -28,6 +28,11 @@ public class DirectoryDownloader : DownloaderBase
 
         pathToSaveFiles = serverConfiguration.GetPathToSaveFiles();
         port = int.Parse(serverConfiguration.FileDownloadServerPort);
+        if (DownloadState.IsUltimaStyleOnlineFileServer(serverConfiguration.FileDownloadServerUrl, port))
+        {
+            downloadCoroutine = downloadPresenter.StartCoroutine(DownloadResumableResources());
+            return;
+        }
         filesToDownload = downloadState.FilesToDownload;
         resourcePathForFilesToDownload = downloadState.ResourcePathForFilesToDownload ?? "";
         numberOfFilesToDownload = filesToDownload.Count;
@@ -35,6 +40,251 @@ public class DirectoryDownloader : DownloaderBase
         downloadCoroutine = downloadPresenter.StartCoroutine(DownloadFiles());
     }
     
+
+    // The production resource server advertises content identities and byte ranges.
+    // Each completed chunk is committed to a persistent partial file. No unfinished
+    // resource is ever exposed to the game engine as a completed file.
+    private const int ResumeChunkBytes = 4 * 1024 * 1024;
+    private const int ResumeAttempts = 10;
+    private UnityWebRequest resumeRequest;
+    private bool resumeCanceled;
+    private sealed class ResourceEntry
+    {
+        public string name;
+        public long size;
+        public string sha256;
+    }
+
+    private static string HashFile(string path)
+    {
+        using (var stream = File.OpenRead(path))
+        using (var sha = System.Security.Cryptography.SHA256.Create())
+            return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+    }
+
+    private static bool SafeResourceEntry(ResourceEntry entry)
+    {
+        return entry != null && !string.IsNullOrEmpty(entry.name) && entry.name == Path.GetFileName(entry.name)
+            && entry.name.IndexOfAny(new[] {'/', '\\', ':'}) < 0 && entry.size >= 0
+            && DownloadState.NeededUoFileExtensions.Exists(ext => string.Equals(ext, Path.GetExtension(entry.name), StringComparison.OrdinalIgnoreCase))
+            && entry.sha256 != null && System.Text.RegularExpressions.Regex.IsMatch(entry.sha256, "^[0-9a-f]{64}$");
+    }
+
+    private static string VerificationStamp(string path, ResourceEntry entry)
+    {
+        var file = new FileInfo(path);
+        return entry.sha256 + "|" + file.Length.ToString(CultureInfo.InvariantCulture) + "|" +
+            file.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static bool VerifyExistingResource(string path, ResourceEntry entry)
+    {
+        if (!File.Exists(path) || new FileInfo(path).Length != entry.size) return false;
+        var marker = path + ".resource-verified";
+        string stamp = VerificationStamp(path, entry);
+        if (File.Exists(marker) && File.ReadAllText(marker) == stamp) return true;
+        if (HashFile(path) != entry.sha256) return false;
+        File.WriteAllText(marker, stamp);
+        return true;
+    }
+
+    private static void InstallResource(string part, string final, ResourceEntry entry)
+    {
+        string backup = final + ".resource-backup";
+        if (File.Exists(backup) && !File.Exists(final)) File.Move(backup, final);
+        if (File.Exists(backup)) File.Delete(backup);
+        if (File.Exists(final)) File.Move(final, backup);
+        try
+        {
+            File.Move(part, final);
+            File.WriteAllText(final + ".resource-verified", VerificationStamp(final, entry));
+        }
+        catch
+        {
+            if (File.Exists(final)) File.Delete(final);
+            if (File.Exists(backup)) File.Move(backup, final);
+            throw;
+        }
+        if (File.Exists(backup)) File.Delete(backup);
+        // A previous localization checksum may describe the old version.
+        if (File.Exists(final + ".sha256")) File.Delete(final + ".sha256");
+    }
+
+    private IEnumerator DownloadResumableResources()
+    {
+        Directory.CreateDirectory(pathToSaveFiles);
+        List<ResourceEntry> manifest = null;
+        string error = "리소스 목록을 가져오지 못했습니다.";
+        for (int attempt = 1; attempt <= ResumeAttempts && !resumeCanceled; attempt++)
+        {
+            var request = UnityWebRequest.Get(DownloadState.GetUri(serverConfiguration.FileDownloadServerUrl, port, "manifest.json"));
+            resumeRequest = request;
+            request.timeout = 180;
+            yield return request.SendWebRequest();
+            if (resumeCanceled) yield break;
+            try
+            {
+                if (request.result == UnityWebRequest.Result.Success)
+                {
+                    var entries = Newtonsoft.Json.JsonConvert.DeserializeObject<List<ResourceEntry>>(request.downloadHandler.text);
+                    if (entries == null || entries.Count == 0 || entries.Exists(entry => !SafeResourceEntry(entry)))
+                        throw new IOException("잘못된 리소스 목록");
+                    var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var entry in entries)
+                        if (!names.Add(entry.name)) throw new IOException("중복 리소스 이름");
+                    if (!UtilityMethods.EssentialUoFilesExist(entries.ConvertAll(entry => entry.name)))
+                        throw new IOException("필수 게임 파일 누락");
+                    manifest = entries;
+                }
+                else error = request.error;
+            }
+            catch (Exception ex) { error = ex.Message; }
+            finally { resumeRequest = null; request.Dispose(); }
+            if (manifest != null) break;
+            if (attempt < ResumeAttempts) yield return new WaitForSecondsRealtime(Math.Min(10, attempt));
+        }
+        if (manifest == null)
+        {
+            downloadState.StopAndShowError("리소스 서버 연결 실패: " + error + "\n다시 접속하면 저장된 파일부터 이어받습니다.");
+            yield break;
+        }
+
+        numberOfFilesToDownload = manifest.Count;
+        downloadPresenter.SetFileList(manifest.ConvertAll(entry => entry.name));
+        downloadPresenter.UpdateView(0, numberOfFilesToDownload);
+        foreach (var entry in manifest)
+        {
+            if (resumeCanceled) yield break;
+            string final = Path.Combine(pathToSaveFiles, entry.name);
+            string part = final + "." + entry.sha256 + ".part";
+            bool complete = false;
+            error = null;
+            try
+            {
+                if (!File.Exists(final) && File.Exists(final + ".resource-backup"))
+                    File.Move(final + ".resource-backup", final);
+                complete = VerifyExistingResource(final, entry);
+                // Recover an old complete localization install before validating its version.
+                if (!complete && DownloadState.IsKoreanLocalizationFile(entry.name))
+                {
+                    RestoreInterruptedLocalizationInstall(final);
+                    complete = VerifyExistingResource(final, entry);
+                }
+                if (!complete && File.Exists(part) && new FileInfo(part).Length > entry.size)
+                    File.Delete(part);
+                // Only the current content identity may resume; old versions are not appended.
+                foreach (string old in Directory.GetFiles(pathToSaveFiles, entry.name + ".*.part"))
+                    if (old != part && System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(old),
+                        "^" + System.Text.RegularExpressions.Regex.Escape(entry.name) + "\\.[0-9a-f]{64}\\.part$"))
+                        File.Delete(old);
+            }
+            catch (Exception ex) { error = ex.Message; }
+            if (error != null)
+            {
+                downloadState.StopAndShowError(entry.name + ": " + error);
+                yield break;
+            }
+
+            if (!complete)
+            {
+                long offset = File.Exists(part) ? new FileInfo(part).Length : 0;
+                if (entry.size == 0 && !File.Exists(part)) File.WriteAllBytes(part, new byte[0]);
+                int failures = 0;
+                int integrityRestarts = 0;
+                while (!complete && !resumeCanceled)
+                {
+                    if (offset == entry.size)
+                    {
+                        error = null;
+                        try
+                        {
+                            if (HashFile(part) == entry.sha256)
+                            {
+                                InstallResource(part, final, entry);
+                                complete = true;
+                            }
+                            else
+                            {
+                                File.Delete(part);
+                                offset = 0;
+                                if (++integrityRestarts > 1) error = "SHA-256 검증 실패";
+                            }
+                        }
+                        catch (Exception ex) { error = ex.Message; }
+                        if (error != null) { downloadState.StopAndShowError(entry.name + ": " + error); yield break; }
+                        if (complete) break;
+                    }
+
+                    long end = Math.Min(entry.size - 1, offset + ResumeChunkBytes - 1);
+                    string expectedRange = "bytes " + offset + "-" + end + "/" + entry.size;
+                    string expectedTag = "\"" + entry.sha256 + "\"";
+                    var request = UnityWebRequest.Get(DownloadState.GetUri(serverConfiguration.FileDownloadServerUrl, port, entry.name));
+                    request.SetRequestHeader("Range", "bytes=" + offset + "-" + end);
+                    request.SetRequestHeader("If-Match", expectedTag);
+                    request.timeout = 90;
+                    resumeRequest = request;
+                    var operation = request.SendWebRequest();
+                    while (!operation.isDone)
+                    {
+                        downloadPresenter.SetDownloadProgress(entry.name, (float)Math.Min(1.0, (offset + (double)request.downloadedBytes) / entry.size));
+                        yield return null;
+                    }
+                    if (resumeCanceled) yield break;
+                    bool success = false;
+                    bool versionChanged = request.responseCode == 412;
+                    error = request.error;
+                    try
+                    {
+                        if (request.result == UnityWebRequest.Result.Success && request.responseCode == 206
+                            && request.GetResponseHeader("Content-Range") == expectedRange
+                            && request.GetResponseHeader("ETag") == expectedTag)
+                        {
+                            byte[] bytes = request.downloadHandler.data;
+                            if (bytes == null || bytes.LongLength != end - offset + 1)
+                                throw new IOException("다운로드 길이 불일치");
+                            using (var output = new FileStream(part, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None))
+                            {
+                                // Roll back an incomplete local write before retrying this chunk.
+                                output.SetLength(offset);
+                                output.Position = offset;
+                                try { output.Write(bytes, 0, bytes.Length); output.Flush(true); }
+                                catch { output.SetLength(offset); throw; }
+                            }
+                            offset += bytes.LongLength;
+                            success = true;
+                        }
+                        else if (request.result == UnityWebRequest.Result.Success)
+                            error = "서버가 올바른 HTTP Range 응답을 제공하지 않았습니다.";
+                    }
+                    catch (Exception ex) { error = ex.Message; }
+                    finally { resumeRequest = null; request.Dispose(); }
+                    if (success)
+                    {
+                        failures = 0;
+                        downloadPresenter.SetDownloadProgress(entry.name, (float)((double)offset / entry.size));
+                        continue;
+                    }
+                    if (versionChanged || ++failures >= ResumeAttempts)
+                    {
+                        downloadState.StopAndShowError(entry.name + ": " + (versionChanged ? "서버 파일이 변경되었습니다." : error)
+                            + "\n저장된 용량은 유지됩니다. 다시 접속하면 이어받습니다.");
+                        yield break;
+                    }
+                    downloadPresenter.SetDownloadProgress(entry.name, (float)((double)offset / entry.size));
+                    yield return new WaitForSecondsRealtime(Math.Min(10, failures));
+                }
+            }
+            if (resumeCanceled) yield break;
+            ++numberOfFilesDownloaded;
+            downloadPresenter.SetFileDownloaded(entry.name);
+            downloadPresenter.UpdateView(numberOfFilesDownloaded, numberOfFilesToDownload);
+            yield return null;
+        }
+        serverConfiguration.AllFilesDownloaded = true;
+        ServerConfigurationModel.SaveServerConfigurations();
+        StateManager.GoToState<GameState>();
+    }
+
     private IEnumerator DownloadFiles()
     {
         var directoryInfo = new DirectoryInfo(pathToSaveFiles);
@@ -288,6 +538,13 @@ public class DirectoryDownloader : DownloaderBase
 
     public override void Dispose()
     {
+        resumeCanceled = true;
+        if (resumeRequest != null)
+        {
+            resumeRequest.Abort();
+            resumeRequest.Dispose();
+            resumeRequest = null;
+        }
         if (downloadCoroutine != null)
         {
             downloadPresenter.StopCoroutine(downloadCoroutine);
