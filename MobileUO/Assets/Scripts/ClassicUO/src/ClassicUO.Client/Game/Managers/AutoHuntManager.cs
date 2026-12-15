@@ -58,6 +58,10 @@ namespace ClassicUO.Game.Managers
         private readonly AutomationCoordinator _coordinator;
         private readonly Dictionary<uint, long> _blockedTargets = new Dictionary<uint, long>();
         private readonly Dictionary<uint, long> _killedTargets = new Dictionary<uint, long>();
+        private readonly Dictionary<uint, uint> _deathCorpseSerials = new Dictionary<uint, uint>();
+        private uint _approachTarget;
+        private int _approachDistance;
+        private long _approachProgressAt;
         private readonly Dictionary<uint, int> _corpseMoveFailures = new Dictionary<uint, int>();
         private readonly Dictionary<uint, int> _corpseLastDistance = new Dictionary<uint, int>();
         private readonly Dictionary<uint, long> _nextRetreatAttempt = new Dictionary<uint, long>();
@@ -334,6 +338,9 @@ namespace ClassicUO.Game.Managers
             _goldCollected = 0;
             _blockedTargets.Clear();
             _killedTargets.Clear();
+            _deathCorpseSerials.Clear();
+            _approachTarget = 0;
+            _approachProgressAt = 0;
             _corpseMoveFailures.Clear();
             _corpseLastDistance.Clear();
             _nextRetreatAttempt.Clear();
@@ -637,6 +644,7 @@ namespace ClassicUO.Game.Managers
 
         private void UsePendingBardSkill()
         {
+            _world.Player.Pathfinder.StopAutoWalk();
             _action = "서버가 악기를 확인했습니다";
             _awaitingTargetCursor = true;
             _expectedTargetType = TargetType.Neutral;
@@ -1107,8 +1115,43 @@ namespace ClassicUO.Game.Managers
             }
         }
 
+        public void RecordMonsterDeath(uint serial, uint corpseSerial)
+        {
+            if (!IsRunning || serial == 0 || serial != _targetSerial || _killedTargets.ContainsKey(serial)) return;
+            _kills++;
+            if (SerialHelper.IsValid(corpseSerial))
+            {
+                _killedTargets[serial] = Now + 120000;
+                _deathCorpseSerials[serial] = corpseSerial;
+            }
+            _nextRetreatAttempt.Remove(serial);
+            _targetSerial = 0;
+            _attackRequestedTarget = 0;
+            _abilityTargetSerial = 0;
+            _discordanceTargetSerial = 0;
+            _world.Player.Pathfinder.StopAutoWalk();
+            if (_awaitingTargetCursor && _targetForCursor == serial)
+            {
+                CancelPendingAutomaticTarget();
+                ClearPendingTarget();
+                ClearPendingBardAction();
+            }
+            State = AutoHuntState.Looting;
+            _nextScan = 0;
+        }
+
+        private Item GetTrackedCorpse(uint serial)
+        {
+            return _deathCorpseSerials.TryGetValue(serial, out uint corpse) ? _world.Items.Get(corpse) : _world.CorpseManager.GetCorpseObject(serial | 0x80000000);
+        }
+
         public void SetCenterToPlayer()
         {
+            if (IsActive)
+            {
+                _lastReason = "사냥을 중지한 뒤 중심 위치를 변경하세요";
+                return;
+            }
             if (_world.Player == null)
             {
                 return;
@@ -1365,6 +1408,8 @@ namespace ClassicUO.Game.Managers
                 return;
             }
 
+            if (!string.IsNullOrEmpty(_pendingRegisteredSkillRuleId)) return;
+
             if (State == AutoHuntState.Returning)
             {
                 UpdateReturn();
@@ -1434,6 +1479,21 @@ namespace ClassicUO.Game.Managers
             int combatRange = Clamp(Settings.PreferredCombatRange, 1, 10);
             if (Settings.MoveToTarget && target.Distance > combatRange)
             {
+                if (_approachTarget != target.Serial || target.Distance < _approachDistance)
+                {
+                    _approachTarget = target.Serial;
+                    _approachDistance = target.Distance;
+                    _approachProgressAt = Now;
+                }
+                else if (Now - _approachProgressAt >= 10000)
+                {
+                    _world.Player.Pathfinder.StopAutoWalk();
+                    _blockedTargets[target.Serial] = Now + BlockedTargetTimeoutMs;
+                    _targetSerial = _attackRequestedTarget = _approachTarget = 0;
+                    State = AutoHuntState.Searching;
+                    _lastReason = "접근 이동이 막혀 다른 몬스터를 탐색합니다";
+                    return;
+                }
                 State = AutoHuntState.Moving;
                 _action = "대상에게 이동";
                 if (Now >= _nextPathAttempt)
@@ -1477,6 +1537,9 @@ namespace ClassicUO.Game.Managers
                 return;
             }
 
+            // Stop queued approach/retreat movement before starting any cast or skill.
+            _approachTarget = 0;
+            _world.Player.Pathfinder.StopAutoWalk();
             if (Now < _nextAction || _awaitingTargetCursor)
             {
                 return;
@@ -1578,6 +1641,7 @@ namespace ClassicUO.Game.Managers
             int health = Percent(_world.Player.Hits, _world.Player.HitsMax);
             if (Settings.UseBandages && health <= Settings.HealAtPercent)
             {
+                _world.Player.Pathfinder.StopAutoWalk();
                 return UseBandage(_world.Player, AutoHuntState.Healing, "본체 회복");
             }
 
@@ -1903,6 +1967,7 @@ namespace ClassicUO.Game.Managers
                 return false;
             }
 
+            _world.Player.Pathfinder.StopAutoWalk();
             _pendingRegisteredSkillRuleId = rule.RuleId;
             _pendingRegisteredSkillTargetSerial = _targetSerial;
             _registeredSkillCursorDeadline = Now + RegisteredSkillCursorWaitMs;
@@ -2139,12 +2204,12 @@ namespace ClassicUO.Game.Managers
                 return false;
             }
 
-            if (rule.SkipIfEffectActive && !RequireFreshBardStatus(target.Serial))
+            if (!area && rule.SkipIfEffectActive && !RequireFreshBardStatus(target.Serial))
             {
                 return true;
             }
 
-            if (rule.SkipIfEffectActive && _bardTargetStatuses.TryGetValue(target.Serial, out BardTargetStatus status) && status.Pacified)
+            if (!area && rule.SkipIfEffectActive && _bardTargetStatuses.TryGetValue(target.Serial, out BardTargetStatus status) && status.Pacified)
             {
                 return false;
             }
@@ -2294,8 +2359,19 @@ namespace ClassicUO.Game.Managers
 
             int spellId = rule.SpellID > 0 ? rule.SpellID : Settings.SpellID;
             SpellDefinition spell = SpellDefinition.FullIndexGetSpell(spellId);
-            if (spell == null || spell.ID != spellId || _world.Player.Mana < spell.ManaCost || !HasKnownSpell(spellId))
+            if (spell == null || spell.ID != spellId)
             {
+                _lastReason = "등록된 주문 번호가 올바르지 않습니다";
+                return false;
+            }
+            if (_world.Player.Mana < spell.ManaCost)
+            {
+                _lastReason = "마나 부족: " + KoreanGameNames.Spell(spell.Name);
+                return false;
+            }
+            if (!HasKnownSpell(spellId))
+            {
+                _lastReason = "주문책에서 등록 주문을 확인할 수 없습니다: " + KoreanGameNames.Spell(spell.Name);
                 return false;
             }
 
@@ -3011,6 +3087,7 @@ namespace ClassicUO.Game.Managers
 
         private void BeginTargetedAction(TargetType type, uint serial, Action action)
         {
+            _world.Player.Pathfinder.StopAutoWalk();
             _targetForCursor = serial;
             _expectedTargetType = type;
             _awaitingTargetCursor = true;
@@ -3029,10 +3106,13 @@ namespace ClassicUO.Game.Managers
             }
 
             foreach (uint serial in _killedTargets.Where(pair => pair.Value <= now
-                && _world.CorpseManager.GetCorpseObject(pair.Key) == null).Select(pair => pair.Key).ToArray())
+                ).Select(pair => pair.Key).ToArray())
             {
                 _killedTargets.Remove(serial);
+                _deathCorpseSerials.Remove(serial);
             }
+            foreach (uint serial in _deathCorpseSerials.Keys.Where(serial => !_killedTargets.ContainsKey(serial)).ToArray())
+                _deathCorpseSerials.Remove(serial);
 
             ProcessPendingLoot(now);
             if (_pendingLoot.Count != 0)
@@ -3093,7 +3173,7 @@ namespace ClassicUO.Game.Managers
 
             foreach (uint killedSerial in _killedTargets.Keys.ToArray())
             {
-                Item corpse = _world.CorpseManager.GetCorpseObject(killedSerial);
+                Item corpse = GetTrackedCorpse(killedSerial);
                 if (corpse == null || !corpse.IsCorpse)
                 {
                     continue;
@@ -3880,7 +3960,9 @@ namespace ClassicUO.Game.Managers
 
         private bool IsAttackable(Mobile mobile)
         {
-            if (mobile == null || mobile == _world.Player || mobile.IsDead || mobile.IsHuman || mobile.IsRenamable || Settings.ExcludedGraphics.Contains(mobile.Graphic))
+            if (mobile == null || mobile == _world.Player || mobile.IsDead || mobile.IsHuman || mobile.IsRenamable || IsOwnedPetSerial(mobile.Serial) || Settings.ExcludedGraphics.Contains(mobile.Graphic)
+                || (Settings.HasCenter && Distance(mobile.X, mobile.Y, Settings.CenterX, Settings.CenterY) > Settings.Radius)
+                || mobile.Distance > _world.ClientViewRange)
             {
                 return false;
             }
