@@ -1108,6 +1108,21 @@ namespace ClassicUO.Game.Managers
                 ClearPendingBardAction();
                 return;
             }
+            if (_world.Player == null)
+            {
+                Stop("캐릭터 정보가 없어 자동사냥을 중단했습니다");
+                return;
+            }
+            if (_world.Player.IsDead)
+            {
+                Stop("캐릭터 사망");
+                return;
+            }
+            if (Settings.HasCenter && Settings.CenterMap != _world.MapIndex)
+            {
+                Stop("사냥 중 월드 맵이 변경되었습니다");
+                return;
+            }
             if (_awaitingServerSession)
             {
                 if (tick >= _serverSessionDeadline) Stop("서버 자동사냥 세션 응답 시간 초과");
@@ -1140,23 +1155,11 @@ namespace ClassicUO.Game.Managers
                     _nextRetreatAttempt.Remove(serial);
             }
 
-            if (_world.Player.IsDead)
-            {
-                Stop("캐릭터 사망");
-                return;
-            }
-
             if (Settings.ActionPriority.Any(rule => rule != null && rule.Enabled && rule.TargetSelection == AutoHuntTargetSelection.IncomingAttacker)
                 && tick >= _nextIncomingAttackersRequest)
             {
                 _nextIncomingAttackersRequest = tick + 1200;
                 NetClient.Socket.Send_AutoHuntAggressorRequest();
-            }
-
-            if (Settings.HasCenter && Settings.CenterMap != _world.MapIndex)
-            {
-                Stop("사냥 중 월드 맵이 변경되었습니다");
-                return;
             }
 
             if (Settings.UsePets)
