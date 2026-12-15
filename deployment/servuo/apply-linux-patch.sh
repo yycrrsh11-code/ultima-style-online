@@ -336,4 +336,8 @@ python3 "$PATCH_TMP/account_shared_bank_patch.py" "$SERVUO_DIR" --apply
 curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/autoloot_range_patch.py" -o "$PATCH_TMP/autoloot_range_patch.py"
 python3 "$PATCH_TMP/autoloot_range_patch.py" "$SERVUO_DIR" --apply
 
+# Simplify only native Heal and Greater Heal reagent consumption.
+curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/heal_reagent_patch.py" -o "$PATCH_TMP/heal_reagent_patch.py"
+python3 "$PATCH_TMP/heal_reagent_patch.py" "$SERVUO_DIR" --apply
+
 echo "ServUO Linux compatibility patch applied to $SERVUO_DIR"

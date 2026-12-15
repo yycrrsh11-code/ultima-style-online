@@ -30,11 +30,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -m py_compile deployment/servuo/account_shared_bank_patch.py deployment/servuo/autoloot_range_patch.py
+          python -m py_compile deployment/servuo/account_shared_bank_patch.py deployment/servuo/autoloot_range_patch.py deployment/servuo/heal_reagent_patch.py
           python deployment/servuo/account_shared_bank_patch.py upstream --apply
           python deployment/servuo/autoloot_range_patch.py upstream --apply
           python deployment/servuo/account_shared_bank_patch.py upstream --apply
           python deployment/servuo/autoloot_range_patch.py upstream --apply
+          python deployment/servuo/heal_reagent_patch.py upstream --apply
+          python deployment/servuo/heal_reagent_patch.py upstream --apply
           mkdir -p upstream/Scripts/Custom
           cp deployment/servuo/custom/*.cs upstream/Scripts/Custom/
           git -C upstream -c core.whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol diff --check
