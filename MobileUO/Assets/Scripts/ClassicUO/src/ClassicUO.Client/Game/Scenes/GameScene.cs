@@ -76,6 +76,7 @@ namespace ClassicUO.Game.Scenes
         private readonly World _world;
 
         // MobileUO: joystick variables
+        private Point _lastMobileViewportSize;
         public Vector2 JoystickInput;
         public float JoystickRunThreshold;
 
@@ -718,6 +719,27 @@ namespace ClassicUO.Game.Scenes
         public override void Update()
         {
             Profile currentProfile = ProfileManager.CurrentProfile;
+
+            if (UnityEngine.Application.isMobilePlatform && _world.InGame)
+            {
+                Rectangle bounds = Client.Game.Window.ClientBounds;
+                Point size = new Point(Math.Max(MinimumViewportWidth, bounds.Width - WorldViewportGump.BORDER_WIDTH * 2),
+                    Math.Max(MinimumViewportHeight, bounds.Height - WorldViewportGump.BORDER_WIDTH * 2));
+                if (size != _lastMobileViewportSize)
+                {
+                    WorldViewportGump viewport = UIManager.GetGump<WorldViewportGump>();
+                    if (viewport != null)
+                    {
+                        viewport.SetGameWindowPosition(Point.Zero);
+                        viewport.ResizeGameWindow(size);
+                        currentProfile.GameWindowPosition = Point.Zero;
+                        currentProfile.GameWindowSize = size;
+                        _lastMobileViewportSize = size;
+                        if (NetClient.Socket.IsConnected && Client.Game.UO.Version >= ClientVersion.CV_200)
+                            NetClient.Socket.Send_GameWindowSize((uint)size.X, (uint)size.Y);
+                    }
+                }
+            }
 
             SelectedObject.TranslatedMousePositionByViewport = Camera.MouseToWorldPosition();
 
