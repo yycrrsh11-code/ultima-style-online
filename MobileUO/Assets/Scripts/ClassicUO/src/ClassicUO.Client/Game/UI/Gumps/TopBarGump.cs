@@ -20,6 +20,10 @@ namespace ClassicUO.Game.UI.Gumps
     internal class TopBarGump : Gump
     {
         private readonly Dictionary<Buttons, long> _nextServerMenuRequest = new Dictionary<Buttons, long>();
+        private readonly List<RighClickableButton> _expandedButtons = new List<RighClickableButton>();
+        private ResizePic _expandedBackground;
+        private int _lastLayoutWidth = -1;
+        private static readonly System.Diagnostics.Stopwatch MenuClock = System.Diagnostics.Stopwatch.StartNew();
 
         private void ToggleServerMenu(Buttons menu, string command, params string[] titles)
         {
@@ -28,7 +32,7 @@ namespace ClassicUO.Game.UI.Gumps
                 _nextServerMenuRequest.Remove(menu);
                 return;
             }
-            long now = System.DateTime.UtcNow.Ticks / System.TimeSpan.TicksPerMillisecond;
+            long now = MenuClock.ElapsedMilliseconds;
             if (_nextServerMenuRequest.TryGetValue(menu, out long next) && now < next) return;
             _nextServerMenuRequest[menu] = now + 1200;
             GameActions.Say(command);
@@ -105,6 +109,7 @@ namespace ClassicUO.Game.UI.Gumps
             ResizePic background;
 
             Add(background = new ResizePic(0x13BE) { Height = 27 }, 1);
+            _expandedBackground = background;
 
             Add(
                 new Button(0, 0x15A4, 0x15A4, 0x15A4)
@@ -122,8 +127,7 @@ namespace ClassicUO.Game.UI.Gumps
             {
                 ushort graphic = (ushort)(textTable[i][0] != 0 ? 0x098D : 0x098B);
 
-                Add(
-                    new RighClickableButton(
+                var menuButton = new RighClickableButton(
                         textTable[i][1],
                         graphic,
                         graphic,
@@ -139,9 +143,9 @@ namespace ClassicUO.Game.UI.Gumps
                         X = startX,
                         Y = 1,
                         FontCenter = true
-                    },
-                    1
-                );
+                    };
+                Add(menuButton, 1);
+                _expandedButtons.Add(menuButton);
 
                 startX += (textTable[i][0] != 0 ? largeWidth : smallWidth) + 1;
                 background.Width = startX;
@@ -151,6 +155,39 @@ namespace ClassicUO.Game.UI.Gumps
 
             //layer
             LayerOrder = UILayer.Over;
+            LayoutMobileMenu();
+        }
+
+        private void LayoutMobileMenu()
+        {
+            if (!UnityEngine.Application.isMobilePlatform || _expandedBackground == null) return;
+            int available = System.Math.Max(30, Client.Game.Window.ClientBounds.Width);
+            if (_lastLayoutWidth == available) return;
+            _lastLayoutWidth = available;
+            int x = 30, y = 1, widest = 30;
+            foreach (RighClickableButton button in _expandedButtons)
+            {
+                if (x + button.Width + 1 > available && x > 0)
+                {
+                    x = 0;
+                    y += 27;
+                }
+                button.X = x;
+                button.Y = y;
+                x += button.Width + 1;
+                widest = System.Math.Max(widest, x);
+            }
+            _expandedBackground.Width = widest + 1;
+            _expandedBackground.Height = y + 26;
+            WantUpdateSize = true;
+        }
+
+        public override void Update()
+        {
+            if (IsDisposed) return;
+            LayoutMobileMenu();
+            base.Update();
+            if (UnityEngine.Application.isMobilePlatform && !IsDisposed) SetInScreen();
         }
 
         public bool IsMinimized { get; private set; }
@@ -195,20 +232,25 @@ namespace ClassicUO.Game.UI.Gumps
                 X = 0;
                 Y = 0;
 
-                ProfileManager.CurrentProfile.TopbarGumpPosition = Location;
+                if (ProfileManager.CurrentProfile != null)
+                    ProfileManager.CurrentProfile.TopbarGumpPosition = Location;
             }
         }
 
         public override void OnPageChanged()
         {
-            ProfileManager.CurrentProfile.TopbarGumpIsMinimized = IsMinimized = ActivePage == 2;
+            IsMinimized = ActivePage == 2;
+            if (ProfileManager.CurrentProfile != null)
+                ProfileManager.CurrentProfile.TopbarGumpIsMinimized = IsMinimized;
             WantUpdateSize = true;
         }
 
         protected override void OnDragEnd(int x, int y)
         {
             base.OnDragEnd(x, y);
-            ProfileManager.CurrentProfile.TopbarGumpPosition = Location;
+            if (UnityEngine.Application.isMobilePlatform) SetInScreen();
+            if (ProfileManager.CurrentProfile != null)
+                ProfileManager.CurrentProfile.TopbarGumpPosition = Location;
         }
 
         private bool CloseLocalMenu<T>(uint? serial = null) where T : Gump
@@ -336,8 +378,11 @@ namespace ClassicUO.Game.UI.Gumps
 
             protected override void OnMouseUp(int x, int y, MouseButtonType button)
             {
+                if (IsDisposed || !IsEnabled || !IsVisible) return;
+                if (button == MouseButtonType.Left && (x < 0 || y < 0 || x >= Width || y >= Height)) return;
                 base.OnMouseUp(x, y, button);
-                Parent?.InvokeMouseUp(new Point(x, y), button);
+                if (button == MouseButtonType.Right)
+                    Parent?.InvokeMouseUp(new Point(ScreenCoordinateX + x, ScreenCoordinateY + y), button);
             }
         }
     }
