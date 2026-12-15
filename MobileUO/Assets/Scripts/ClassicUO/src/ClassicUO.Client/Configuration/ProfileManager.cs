@@ -155,8 +155,10 @@ namespace ClassicUO.Configuration
             string file = Path.Combine(folder, "profile.json");
             string temporary = Path.Combine(folder, "profile.automation.tmp");
             string backup = Path.Combine(folder, "profile.automation.bak");
-            if (TryReadProfile(file) != null) File.Copy(file, backup, true);
-            else if (TryReadProfile(temporary) != null) File.Copy(temporary, backup, true);
+            if (TryReadProfile(temporary) != null
+                && (!File.Exists(file) || File.GetLastWriteTimeUtc(temporary) > File.GetLastWriteTimeUtc(file) || TryReadProfile(file) == null))
+                File.Copy(temporary, backup, true);
+            else if (TryReadProfile(file) != null) File.Copy(file, backup, true);
             using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write))
             {
                 byte[] bytes = System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(profile, ProfileJsonContext.DefaultToUse.Profile));

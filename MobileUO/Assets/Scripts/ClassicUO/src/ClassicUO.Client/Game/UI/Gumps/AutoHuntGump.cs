@@ -52,6 +52,7 @@ namespace ClassicUO.Game.UI.Gumps
         private readonly Dictionary<int, ResizePic> _frames = new Dictionary<int, ResizePic>();
         private readonly Dictionary<int, string> _labels = new Dictionary<int, string>();
 
+        private readonly Profile _ownerProfile;
         private readonly Label _status;
         private readonly Label _reason;
         private bool _layoutDirty = true;
@@ -68,6 +69,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         public AutoHuntGump(World world) : base(world, 0, 0)
         {
+            _ownerProfile = ProfileManager.CurrentProfile;
             CanMove = true;
             CanCloseWithRightClick = true;
             CanCloseWithEsc = true;
@@ -140,6 +142,7 @@ namespace ClassicUO.Game.UI.Gumps
         {
             base.Update();
             if (IsDisposed) return;
+            if (_ownerProfile == null || _ownerProfile != ProfileManager.CurrentProfile) { Dispose(); return; }
             long now = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
             if (now > _nextRefresh)
             {
@@ -150,6 +153,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         public override void OnButtonClick(int buttonID)
         {
+            if (_ownerProfile == null || _ownerProfile != ProfileManager.CurrentProfile) { Dispose(); return; }
             if (IsDisposed || !_buttons.TryGetValue(buttonID, out NiceButton pressed)
                 || !pressed.IsVisible || !pressed.IsEnabled) return;
             AutoHuntSettings settings = World.AutoHuntManager.Settings;

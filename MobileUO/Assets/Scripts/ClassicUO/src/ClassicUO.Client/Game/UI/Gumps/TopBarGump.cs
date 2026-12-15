@@ -19,6 +19,21 @@ namespace ClassicUO.Game.UI.Gumps
 {
     internal class TopBarGump : Gump
     {
+        private readonly Dictionary<Buttons, long> _nextServerMenuRequest = new Dictionary<Buttons, long>();
+
+        private void ToggleServerMenu(Buttons menu, string command, params string[] titles)
+        {
+            if (CloseServerMenu(titles))
+            {
+                _nextServerMenuRequest.Remove(menu);
+                return;
+            }
+            long now = System.DateTime.UtcNow.Ticks / System.TimeSpan.TicksPerMillisecond;
+            if (_nextServerMenuRequest.TryGetValue(menu, out long next) && now < next) return;
+            _nextServerMenuRequest[menu] = now + 1200;
+            GameActions.Say(command);
+        }
+
         private TopBarGump(World world) : base(world, 0, 0)
         {
             CanMove = true;
@@ -249,7 +264,7 @@ namespace ClassicUO.Game.UI.Gumps
                     break;
 
                 case Buttons.Travel:
-                    if (!CloseServerMenu("순간이동", "순간이동 확인")) GameActions.Say("[DungeonTravel");
+                    ToggleServerMenu(Buttons.Travel, "[DungeonTravel", "순간이동", "순간이동 확인");
                     break;
 
                 case Buttons.AutoHunt:
@@ -268,7 +283,7 @@ namespace ClassicUO.Game.UI.Gumps
                 }
 
                 case Buttons.AutoTraining:
-                    if (!CloseServerMenu("마을 자동수련")) GameActions.Say("[AutoTraining");
+                    ToggleServerMenu(Buttons.AutoTraining, "[AutoTraining", "마을 자동수련");
                     break;
 
                 case Buttons.QuickSlots:

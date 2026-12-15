@@ -54,6 +54,8 @@ namespace ClassicUO.Game.UI.Gumps
         private readonly NiceButton[] _petFollowButtons = new NiceButton[PetRowsPerPage];
         private readonly NiceButton[] _petReturnButtons = new NiceButton[PetRowsPerPage];
         private readonly uint[] _visiblePetSerials = new uint[PetRowsPerPage];
+        private readonly Dictionary<int, uint> _pressedPetSerials = new Dictionary<int, uint>();
+        private readonly Profile _ownerProfile;
         private readonly NiceButton _usePetsButton;
         private readonly NiceButton _stopOnDeathButton;
         private readonly NiceButton _bandageButton;
@@ -68,6 +70,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         public AutoHuntPetGump(World world) : base(world, 0, 0)
         {
+            _ownerProfile = ProfileManager.CurrentProfile;
             CanMove = true;
             CanCloseWithRightClick = true;
             CanCloseWithEsc = true;
@@ -115,6 +118,10 @@ namespace ClassicUO.Game.UI.Gumps
                 _petAttackButtons[i] = AddButton("공격", 100, y + 32, 82, 22, ButtonAttackBase + i);
                 _petFollowButtons[i] = AddButton("따라오기", 186, y + 32, 82, 22, ButtonFollowBase + i);
                 _petReturnButtons[i] = AddButton("복귀", 272, y + 32, 84, 22, ButtonReturnBase + i);
+                BindPetPress(_petSelectButtons[i], i);
+                BindPetPress(_petAttackButtons[i], i);
+                BindPetPress(_petFollowButtons[i], i);
+                BindPetPress(_petReturnButtons[i], i);
             }
 
             _previousPageButton = AddButton("이전", 14, 392, 70, 23, ButtonPreviousPage);
@@ -135,6 +142,7 @@ namespace ClassicUO.Game.UI.Gumps
         {
             base.Update();
             if (IsDisposed) return;
+            if (_ownerProfile == null || _ownerProfile != ProfileManager.CurrentProfile) { Dispose(); return; }
             long now = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
             if (now >= _nextRefresh)
             {
@@ -147,6 +155,7 @@ namespace ClassicUO.Game.UI.Gumps
         public override void OnButtonClick(int buttonID)
         {
             if (IsDisposed) return;
+            if (_ownerProfile == null || _ownerProfile != ProfileManager.CurrentProfile) { Dispose(); return; }
             AutoHuntManager manager = World.AutoHuntManager;
             AutoHuntSettings settings = manager.Settings;
             if (buttonID == ButtonClose)
@@ -193,6 +202,19 @@ namespace ClassicUO.Game.UI.Gumps
             ProfileManager.SaveAutomationSettingsIfChanged(immediate: true);
         }
 
+        private void BindPetPress(NiceButton button, int row)
+        {
+            // Capture the identity at touch-down, not only at touch-up. A
+            // server roster update between these events must not redirect an order.
+            button.MouseDown += (sender, args) => _pressedPetSerials[button.ButtonParameter] = _visiblePetSerials[row];
+            button.MouseUp += (sender, args) => _pressedPetSerials.Remove(button.ButtonParameter);
+        }
+
+        private bool PetPressMatches(int buttonId, uint serial)
+        {
+            return serial != 0 && _pressedPetSerials.TryGetValue(buttonId, out uint pressed) && pressed == serial;
+        }
+
         private bool TryHandlePetRowButton(AutoHuntManager manager, int buttonID)
         {
             int row;
@@ -200,7 +222,7 @@ namespace ClassicUO.Game.UI.Gumps
             if (buttonID >= ButtonSelectBase && buttonID < ButtonSelectBase + PetRowsPerPage)
             {
                 uint serial = _visiblePetSerials[buttonID - ButtonSelectBase];
-                if (serial != 0) manager.TogglePetSelection(serial);
+                if (PetPressMatches(buttonID, serial)) manager.TogglePetSelection(serial);
                 return true;
             }
             if (buttonID >= ButtonAttackBase && buttonID < ButtonAttackBase + PetRowsPerPage)
@@ -221,6 +243,7 @@ namespace ClassicUO.Game.UI.Gumps
             else return false;
 
             uint petSerial = _visiblePetSerials[row];
+            if (!PetPressMatches(buttonID, petSerial)) return true;
             foreach (AutoHuntPetSnapshot pet in manager.PetRoster)
             {
                 if (pet.Serial == petSerial && pet.IsCommandable && !pet.IsDead)

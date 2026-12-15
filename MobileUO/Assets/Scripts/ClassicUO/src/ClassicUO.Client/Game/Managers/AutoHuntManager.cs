@@ -410,6 +410,11 @@ namespace ClassicUO.Game.Managers
             if (operation == 1)
             {
                 if (!_awaitingServerSession || State == AutoHuntState.Stopped) return;
+                if (_world.Player == null || _world.Player.IsDead || !_world.InGame || _world.TargetManager.IsTargeting)
+                {
+                    Stop("승인 도착 시 캐릭터 상태 또는 대상 지정이 바뀌어 취소했습니다");
+                    return;
+                }
                 _awaitingServerSession = false;
                 if (!accepted || token == 0)
                 {
@@ -719,6 +724,13 @@ namespace ClassicUO.Game.Managers
 
         public void SendPetOrder(uint serial, AutoHuntPetOrder order)
         {
+            // A newer individual command supersedes the pending batch.
+            _manualPetOrders.Clear();
+            SendPetOrderNow(serial, order);
+        }
+
+        private void SendPetOrderNow(uint serial, AutoHuntPetOrder order)
+        {
             if (!_petRoster.Any(pet => pet.Serial == serial && pet.IsCommandable && !pet.IsDead)
                 || !NetClient.Socket.IsConnected)
             {
@@ -860,7 +872,7 @@ namespace ClassicUO.Game.Managers
             if (_manualPetOrders.Count == 0 || Now < _nextManualPetOrderAt) return;
             _nextManualPetOrderAt = Now + 350;
             var order = _manualPetOrders.Dequeue();
-            SendPetOrder(order.Key, order.Value);
+            SendPetOrderNow(order.Key, order.Value);
         }
 
         public void ReturnAllPets()
@@ -927,6 +939,7 @@ namespace ClassicUO.Game.Managers
 
         public void Stop(string reason, bool returnToStart = false)
         {
+            _manualPetOrders.Clear();
             ClearAutomaticAttack();
             if (!IsActive && State != AutoHuntState.Paused)
             {
@@ -1783,7 +1796,7 @@ namespace ClassicUO.Game.Managers
             if (Settings.UseBandages && health <= Settings.HealAtPercent)
             {
                 _world.Player.Pathfinder.StopAutoWalk();
-                return UseBandage(_world.Player, AutoHuntState.Healing, "본체 회복");
+                if (UseBandage(_world.Player, AutoHuntState.Healing, "본체 회복")) return true;
             }
 
             if (Settings.UsePets)
@@ -1831,7 +1844,7 @@ namespace ClassicUO.Game.Managers
                     && (!_petBandageCureCooldown.TryGetValue(poisoned.Key.Serial, out long nextCureAttempt) || Now >= nextCureAttempt))
                 {
                     _petBandageCureCooldown[poisoned.Key.Serial] = Now + 15000;
-                    return UseBandage(poisoned.Value, AutoHuntState.Healing, poisoned.Key.Name + " 독 치료 붕대");
+                    if (UseBandage(poisoned.Value, AutoHuntState.Healing, poisoned.Key.Name + " 독 치료 붕대")) return true;
                 }
 
                 KeyValuePair<AutoHuntPetSnapshot, Mobile> injured = pets
