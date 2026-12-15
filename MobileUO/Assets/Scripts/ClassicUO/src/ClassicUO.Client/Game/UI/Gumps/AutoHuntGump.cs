@@ -68,6 +68,7 @@ namespace ClassicUO.Game.UI.Gumps
             CanMove = true;
             CanCloseWithRightClick = true;
             CanCloseWithEsc = true;
+            WantUpdateSize = false;
             Width = 360;
             Height = 340;
             X = 24;
@@ -100,15 +101,15 @@ namespace ClassicUO.Game.UI.Gumps
             AddButton("붕대 회복", 12, 207, 158, 26, ButtonBandage);
             AddButton("골드 자동 획득", 178, 207, 160, 26, ButtonLootGold);
             AddButton("무기 특수 기술", 12, 240, 158, 26, ButtonPrimaryAbility);
-            AddButton("선택 몬스터 제외", 178, 240, 160, 26, ButtonExclude);
-            AddButton("선택 몬스터 종류 추가", 12, 273, 158, 26, ButtonAllowTargetType);
+            AddButton("대상 제외", 178, 240, 158, 26, ButtonExclude);
+            AddButton("대상 종류 추가", 12, 273, 158, 26, ButtonAllowTargetType);
             AddButton("대상 목록 필터", 178, 273, 160, 26, ButtonTargetFilter);
             AddButton("바드·마스터리·우선순위", 12, 306, 326, 28, ButtonBardSettings);
-            AddButton("일반 공격", 12, 340, 88, 27, ButtonBasicAttack);
+            AddButton("일반 공격", 12, 340, 158, 27, ButtonBasicAttack);
             AddButton("거리 −", 106, 340, 50, 27, ButtonRangeDown);
             AddButton("거리 +", 162, 340, 50, 27, ButtonRangeUp);
-            AddButton("거리 유지", 218, 340, 70, 27, ButtonMaintainRange);
-            AddButton("전리품", 294, 340, 44, 27, ButtonLootSettings);
+            AddButton("거리 유지", 218, 340, 160, 27, ButtonMaintainRange);
+            AddButton("전리품", 294, 340, 160, 27, ButtonLootSettings);
             AddButton("근접 공격", 12, 376, 158, 27, ButtonMeleeAttack);
             AddButton("원거리 공격", 178, 376, 160, 27, ButtonRangedAttack);
             _startPauseButton = AddButton("시작 / 일시정지", 12, 412, 158, 30, ButtonStartPause);
@@ -120,7 +121,7 @@ namespace ClassicUO.Game.UI.Gumps
                 Y = 448
             };
             Add(_settings);
-            _status = new Label(string.Empty, true, 0x03B2, 330, 1)
+            _status = new Label(string.Empty, true, 0x0481, 330, 1)
             {
                 X = 15,
                 Y = 548
@@ -319,7 +320,7 @@ namespace ClassicUO.Game.UI.Gumps
         {
             NiceButton button = _buttons[id];
             button.IsSelected = enabled;
-            if (showText) button.TextLabel.Text = (enabled ? "[ON] " : "[OFF] ") + _labels[id];
+            if (showText) button.TextLabel.Text = (enabled ? "ON " : "OFF ") + _labels[id];
         }
 
         private void Place(int id, int x, int y, int w, int h, bool visible = true)
@@ -331,6 +332,8 @@ namespace ClassicUO.Game.UI.Gumps
             button.Width = frame.Width = w;
             button.Height = frame.Height = h;
             button.IsVisible = frame.IsVisible = visible;
+            button.WantUpdateSize = false;
+            button.TextLabel.Y = Math.Max(0, (h - button.TextLabel.Height) / 2);
         }
 
         private void ApplyCompactMode()
@@ -344,7 +347,7 @@ namespace ClassicUO.Game.UI.Gumps
             }
 
             _settings.IsVisible = false;
-            _background.Height = Height = _compactMode ? 166 : 340;
+            _background.Height = Height = _compactMode ? 200 : 340;
             _title.Text = _compactMode ? "자동사냥" : "자동사냥 설정";
             _toggleSettingsButton.TextLabel.Text = _compactMode ? "설정" : "접기";
             Place(ButtonToggleSettings, 188, 8, 64, 26);
