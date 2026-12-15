@@ -148,4 +148,277 @@ namespace ClassicUO.Game.UI.Gumps
             Add(new NiceButton(x, y, width, height, ButtonAction.Activate, text, hue: 0x0481, font: 1) { ButtonParameter = id });
         }
     }
+
+    // Manual shortcuts are deliberately independent of the auto-hunt action list.
+    internal sealed class MobileQuickSlotsGump : Gump
+    {
+        private const int SlotCount = 8;
+        private readonly Label _notice;
+        private bool _editing;
+        private readonly NiceButton _edit;
+        private readonly List<NiceButton> _slotButtons = new List<NiceButton>();
+
+        internal static int[] Slots
+        {
+            get
+            {
+                var profile = ProfileManager.CurrentProfile;
+                if (profile.MobileQuickSlots == null || profile.MobileQuickSlots.Length != SlotCount)
+                {
+                    var slots = new int[SlotCount];
+                    if (profile.MobileQuickSlots != null)
+                        Array.Copy(profile.MobileQuickSlots, slots, Math.Min(SlotCount, profile.MobileQuickSlots.Length));
+                    profile.MobileQuickSlots = slots;
+                }
+                return profile.MobileQuickSlots;
+            }
+        }
+
+        public MobileQuickSlotsGump(World world) : base(world, 0, 0)
+        {
+            CanMove = true;
+            AcceptMouseInput = true;
+            CanCloseWithRightClick = true;
+            CanCloseWithEsc = true;
+            WantUpdateSize = false;
+            Width = 328;
+            Height = 210;
+            var profile = ProfileManager.CurrentProfile;
+            X = profile.MobileQuickSlotsX < 0 ? Math.Max(0, Client.Game.Window.ClientBounds.Width - Width - 12) : profile.MobileQuickSlotsX;
+            Y = profile.MobileQuickSlotsY < 0 ? Math.Max(30, Client.Game.Window.ClientBounds.Height - Height - 12) : profile.MobileQuickSlotsY;
+            Add(new ResizePic(0x0BB8) { Width = Width, Height = Height });
+            Add(new Label("마법·기술 단축키", true, 0x0481, 168, 1) { X = 12, Y = 10 });
+            _edit = AddQuickButton("등록·변경", 176, 5, 102, 28, 20);
+            AddQuickButton("닫기", 278, 5, 40, 28, 21);
+            for (int i = 0; i < SlotCount; i++)
+            {
+                int x = 8 + (i % 4) * 78;
+                int y = 38 + (i / 4) * 69;
+                int code = Slots[i];
+                Add(new ResizePic(0x13BE) { X = x, Y = y, Width = 76, Height = 66, AcceptMouseInput = false });
+                SpellDefinition spell = code > 0 ? SpellDefinition.FullIndexGetSpell(code) : null;
+                if (spell != null && spell.ID == code)
+                    Add(new GumpPic(x + 15, y + 1, (ushort)spell.GumpIconID, 0) { AcceptMouseInput = false });
+                string name = NameOf(world, code);
+                Add(new Label(name, true, 0x0481, 70, 1, FontStyle.Cropped, TEXT_ALIGN_TYPE.TS_CENTER)
+                    { X = x + 3, Y = y + 44, AcceptMouseInput = false });
+                Add(new Label((i + 1).ToString(), true, 0x0481, 18, 1) { X = x + 4, Y = y + 2 });
+                _slotButtons.Add(new NiceButton(x, y, 76, 66, ButtonAction.Activate, "", groupnumber: 100 + i, font: 1)
+                    { ButtonParameter = 100 + i, IsSelectable = false });
+                Add(_slotButtons[i]);
+            }
+            _notice = new Label("빈 칸을 눌러 등록 / 등록·변경으로 편집", true, 0x0481, 302, 1)
+                { X = 12, Y = 179 };
+            Add(_notice);
+            SetInScreen();
+        }
+
+        internal static string NameOf(World world, int code)
+        {
+            if (code == 0) return "등록";
+            if (code > 0)
+            {
+                SpellDefinition spell = SpellDefinition.FullIndexGetSpell(code);
+                return spell != null && spell.ID == code ? KoreanGameNames.Spell(spell.Name) : "없는 주문";
+            }
+            long index = -(long)code - 1;
+            var skills = world.Player?.Skills;
+            return skills != null && index >= 0 && index < skills.Length && skills[(int)index] != null
+                ? KoreanGameNames.Skill(skills[(int)index].Name) : "없는 기술";
+        }
+
+        private NiceButton AddQuickButton(string text, int x, int y, int w, int h, int id)
+        {
+            Add(new ResizePic(0x13BE) { X = x, Y = y, Width = w, Height = h, AcceptMouseInput = false });
+            var button = new NiceButton(x, y, w, h, ButtonAction.Activate, text, hue: 0x0481, font: 1)
+                { ButtonParameter = id, IsSelectable = false };
+            Add(button);
+            return button;
+        }
+
+        protected override void OnDragEnd(int x, int y)
+        {
+            base.OnDragEnd(x, y);
+            SetInScreen();
+            SavePosition();
+            SaveSettings();
+        }
+
+        private void SavePosition()
+        {
+            ProfileManager.CurrentProfile.MobileQuickSlotsX = X;
+            ProfileManager.CurrentProfile.MobileQuickSlotsY = Y;
+        }
+
+        internal static void SaveSettings()
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(ProfileManager.ProfilePath))
+                    ProfileManager.CurrentProfile.SaveAs(ProfileManager.ProfilePath, "profile.json");
+            }
+            catch (Exception ex)
+            {
+                ClassicUO.Utility.Logging.Log.Error("Quick slot save failed: " + ex.Message);
+            }
+        }
+
+        public override void OnButtonClick(int id)
+        {
+            if (id == 21) { Dispose(); return; }
+            if (id == 20)
+            {
+                _editing = !_editing;
+                _edit.TextLabel.Text = _editing ? "사용 모드" : "등록·변경";
+                _notice.Text = _editing ? "변경하거나 비울 슬롯을 선택하세요" : "등록한 마법·기술을 한 번 눌러 사용";
+                return;
+            }
+            int slot = id - 100;
+            if (slot < 0 || slot >= SlotCount || World.Player == null) return;
+            int code = Slots[slot];
+            if (_editing || code == 0)
+            {
+                SavePosition();
+                UIManager.GetGump<MobileQuickPickerGump>()?.Dispose();
+                UIManager.Add(new MobileQuickPickerGump(World, slot, true, 0));
+                return;
+            }
+            if (World.Player.IsDead || !ClassicUO.Network.NetClient.Socket.IsConnected)
+            {
+                _notice.Text = "캐릭터 상태·서버 연결을 확인하세요";
+                return;
+            }
+            if (World.TargetManager.IsTargeting)
+            {
+                _notice.Text = "현재 대상 지정을 먼저 완료하세요";
+                return;
+            }
+            if (code > 0)
+            {
+                SpellDefinition spell = SpellDefinition.FullIndexGetSpell(code);
+                if (spell == null || spell.ID != code || !World.AutoHuntManager.CanSelectSpell(code))
+                {
+                    _notice.Text = "주문책을 확인하거나 슬롯을 다시 등록하세요";
+                    return;
+                }
+                if (World.Player.Mana < spell.ManaCost)
+                {
+                    _notice.Text = "마나 부족: " + NameOf(World, code);
+                    return;
+                }
+                GameActions.CastSpell(code);
+            }
+            else
+            {
+                long index = -(long)code - 1;
+                var skills = World.Player.Skills;
+                if (index < 0 || index >= skills.Length || skills[(int)index] == null || !skills[(int)index].IsClickable)
+                {
+                    _notice.Text = "사용할 수 없는 기술입니다";
+                    return;
+                }
+                GameActions.UseSkill((int)index);
+            }
+            _notice.Text = "사용 요청: " + NameOf(World, code);
+        }
+
+        public override void Dispose()
+        {
+            if (!IsDisposed)
+                UIManager.GetGump<MobileQuickPickerGump>()?.Dispose();
+            base.Dispose();
+        }
+    }
+
+    internal sealed class MobileQuickPickerGump : Gump
+    {
+        private const int PageSize = 5;
+        private readonly int _slot;
+        private readonly bool _spells;
+        private readonly int _page;
+        private readonly List<int> _entries = new List<int>();
+        private readonly int _pages;
+
+        public MobileQuickPickerGump(World world, int slot, bool spells, int page) : base(world, 0, 0)
+        {
+            _slot = slot;
+            _spells = spells;
+            CanMove = true;
+            AcceptMouseInput = true;
+            CanCloseWithRightClick = true;
+            CanCloseWithEsc = true;
+            WantUpdateSize = false;
+            Width = 328;
+            Height = 320;
+            X = 24;
+            Y = 36;
+            if (spells)
+            {
+                for (int id = 1; id < 800; id++)
+                    if (world.AutoHuntManager.CanSelectSpell(id)) _entries.Add(id);
+            }
+            else if (world.Player != null)
+            {
+                foreach (Skill skill in world.Player.Skills)
+                    if (skill != null && skill.IsClickable) _entries.Add(-(skill.Index + 1));
+            }
+            _pages = Math.Max(1, (_entries.Count + PageSize - 1) / PageSize);
+            _page = Math.Max(0, Math.Min(page, _pages - 1));
+            Add(new ResizePic(0x0BB8) { Width = Width, Height = Height });
+            Add(new Label("단축키 " + (slot + 1) + "번 등록", true, 0x0481, 270, 1) { X = 12, Y = 10 });
+            AddChoice(spells ? "[마법]" : "마법", 10, 37, 148, 28, 1);
+            AddChoice(spells ? "기술" : "[기술]", 168, 37, 148, 28, 2);
+            for (int row = 0; row < PageSize && _page * PageSize + row < _entries.Count; row++)
+            {
+                int code = _entries[_page * PageSize + row];
+                int y = 70 + row * 41;
+                int textX = 14;
+                if (code > 0)
+                {
+                    SpellDefinition spell = SpellDefinition.FullIndexGetSpell(code);
+                    Add(new GumpPic(12, y, (ushort)spell.GumpIconID, 0) { AcceptMouseInput = false });
+                    textX = 60;
+                }
+                Add(new Label(MobileQuickSlotsGump.NameOf(world, code), true, 0x0481, 178, 1)
+                    { X = textX, Y = y + 10 });
+                AddChoice("등록", 242, y + 4, 72, 32, 100 + row);
+            }
+            if (_entries.Count == 0)
+                Add(new Label(spells ? "주문책을 열고 다시 확인하세요." : "사용 가능한 기술이 없습니다.", true, 0x0481, 296, 1) { X = 12, Y = 100 });
+            AddChoice("이전", 10, 280, 60, 28, 3);
+            Add(new Label((_page + 1) + "/" + _pages, true, 0x0481, 58, 1) { X = 78, Y = 286 });
+            AddChoice("다음", 126, 280, 60, 28, 4);
+            AddChoice("비우기", 194, 280, 62, 28, 5);
+            AddChoice("닫기", 260, 280, 56, 28, 6);
+            SetInScreen();
+        }
+
+        private void AddChoice(string text, int x, int y, int w, int h, int id)
+        {
+            Add(new ResizePic(0x13BE) { X = x, Y = y, Width = w, Height = h, AcceptMouseInput = false });
+            Add(new NiceButton(x, y, w, h, ButtonAction.Activate, text, hue: 0x0481, font: 1)
+                { ButtonParameter = id, IsSelectable = false });
+        }
+
+        public override void OnButtonClick(int id)
+        {
+            if (id == 6) { Dispose(); return; }
+            if (id >= 1 && id <= 4)
+            {
+                bool spells = id == 1 || id > 2 && _spells;
+                int page = id == 3 ? Math.Max(0, _page - 1) : id == 4 ? Math.Min(_pages - 1, _page + 1) : 0;
+                Dispose();
+                UIManager.Add(new MobileQuickPickerGump(World, _slot, spells, page));
+                return;
+            }
+            int index = _page * PageSize + id - 100;
+            if (id != 5 && (id < 100 || id >= 100 + PageSize || index >= _entries.Count)) return;
+            MobileQuickSlotsGump.Slots[_slot] = id == 5 ? 0 : _entries[index];
+            MobileQuickSlotsGump.SaveSettings();
+            var previous = UIManager.GetGump<MobileQuickSlotsGump>();
+            Dispose();
+            previous?.Dispose();
+            UIManager.Add(new MobileQuickSlotsGump(World));
+        }
+    }
 }
