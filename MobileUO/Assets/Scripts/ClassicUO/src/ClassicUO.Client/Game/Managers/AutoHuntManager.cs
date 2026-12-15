@@ -144,7 +144,6 @@ namespace ClassicUO.Game.Managers
         private uint _targetSerial;
         private uint _attackRequestedTarget;
         private bool _autoAttackInProgress;
-        private bool _warModeBeforeStart;
         private uint _discordanceTargetSerial;
         private uint _abilityTargetSerial;
         private uint _openedCorpseSerial;
@@ -310,9 +309,10 @@ namespace ClassicUO.Game.Managers
                 return false;
             }
 
-            if (_world.Player.IsDead || _world.TargetManager.IsTargeting)
+            if (_world.Player.IsDead || _world.TargetManager.IsTargeting
+                || (_world.Player.HitsMax > 0 && Percent(_world.Player.Hits, _world.Player.HitsMax) <= Settings.StopAtPercent))
             {
-                _lastReason = "생존 상태와 현재 대상 지정을 확인한 뒤 시작하세요";
+                _lastReason = "생존 상태, 위험 체력 및 현재 대상 지정을 확인한 뒤 시작하세요";
                 return false;
             }
 
@@ -358,9 +358,14 @@ namespace ClassicUO.Game.Managers
             _targetSerial = 0;
             _attackRequestedTarget = 0;
             _autoAttackInProgress = false;
-            _warModeBeforeStart = _world.Player.InWarMode;
             _nextBardAction = 0;
             _nextBardStatusRequest = 0;
+            _nextIncomingAttackersRequest = 0;
+            _incomingAttackerSerials.Clear();
+            _masteryStatuses.Clear();
+            _pendingMasteryStatusSpellID = 0;
+            _masteryStatusDeadline = 0;
+            ClearPendingBardStatus();
             _discordanceTargetSerial = 0;
             _petAttackTargets.Clear();
             _petAttackRetryAt.Clear();
@@ -405,6 +410,7 @@ namespace ClassicUO.Game.Managers
             _awaitingServerSession = true;
             _serverSessionDeadline = Now + 5000;
             _nextServerSessionHeartbeat = 0;
+            _serverHeartbeatDeadline = 0;
             _lastReason = "서버 자동사냥 세션 승인 대기";
             _action = "서버 세션 확인";
             State = AutoHuntState.Paused;
@@ -417,8 +423,18 @@ namespace ClassicUO.Game.Managers
         {
             if (operation == 1)
             {
-                if (!_awaitingServerSession || State == AutoHuntState.Stopped) return;
-                if (_world.Player == null || _world.Player.IsDead || !_world.InGame || _world.TargetManager.IsTargeting)
+                if (!_awaitingServerSession || State == AutoHuntState.Stopped)
+                {
+                    // A delayed approval after cancellation must not leave an
+                    // orphaned server session. Never stop a different live token.
+                    if (accepted && token != 0 && _serverSessionToken == 0 && NetClient.Socket.IsConnected)
+                        NetClient.Socket.Send_AutoHuntSessionRequest(3, (byte)Settings.Radius, token);
+                    return;
+                }
+                if (_world.Player == null || _world.Player.IsDead || !_world.InGame || _world.TargetManager.IsTargeting
+                    || Settings.CenterMap != _world.MapIndex
+                    || _world.Player.X != _startX || _world.Player.Y != _startY
+                    || (_world.Player.HitsMax > 0 && Percent(_world.Player.Hits, _world.Player.HitsMax) <= Settings.StopAtPercent))
                 {
                     Stop("승인 도착 시 캐릭터 상태 또는 대상 지정이 바뀌어 취소했습니다");
                     return;
@@ -443,6 +459,7 @@ namespace ClassicUO.Game.Managers
                 if (_serverSessionToken == 0 || (token != _serverSessionToken && token != 0)) return;
                 if (!accepted)
                 {
+                    if (_serverHeartbeatDeadline == 0) return; // Late duplicate denial, no heartbeat outstanding.
                     Stop("서버 자동사냥 세션이 만료되었거나 사냥 반경을 벗어났습니다");
                     return;
                 }
@@ -456,7 +473,7 @@ namespace ClassicUO.Game.Managers
                     Stop("서버 자동사냥 행동 검증 실패로 중단했습니다");
                 return;
             }
-            if (operation == 3 && accepted && token == 0)
+            if (operation == 3 && accepted && token == 0 && _awaitingServerStop)
             {
                 _awaitingServerStop = false;
                 _stoppingSessionToken = 0;
@@ -1400,7 +1417,7 @@ namespace ClassicUO.Game.Managers
                 _petRosterReceived = false;
                 _petAttackTargets.Clear();
                 _petAttackRetryAt.Clear();
-            _pendingAutomaticPetAttacks.Clear();
+                _pendingAutomaticPetAttacks.Clear();
                 _petBandageCureCooldown.Clear();
                 _retreatingPets.Clear();
                 _bardTargetStatuses.Clear();
@@ -1429,6 +1446,11 @@ namespace ClassicUO.Game.Managers
             if (_awaitingServerSession)
             {
                 if (tick >= _serverSessionDeadline) Stop("서버 자동사냥 세션 응답 시간 초과");
+                return;
+            }
+            if (Distance(_world.Player.X, _world.Player.Y, Settings.CenterX, Settings.CenterY) > Settings.Radius)
+            {
+                Stop("서버 승인 사냥 반경을 벗어났습니다");
                 return;
             }
             if (_serverSessionToken == 0)
@@ -1797,7 +1819,9 @@ namespace ClassicUO.Game.Managers
             if (!_autoAttackInProgress) return;
             _autoAttackInProgress = false;
             _attackRequestedTarget = 0;
-            if (!_warModeBeforeStart && _world.Player != null && !_world.Player.IsDead && NetClient.Socket.IsConnected)
+            // Native attack persists on the server even after the local target
+            // is cleared. Leave war mode to actually stop our automatic attack.
+            if (_world.Player != null && !_world.Player.IsDead && NetClient.Socket.IsConnected)
             {
                 PerformAutomaticAction(() => GameActions.RequestWarMode(_world.Player, false));
             }
