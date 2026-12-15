@@ -126,6 +126,10 @@ namespace ClassicUO.Game.UI.Gumps
                 { ButtonParameter = MobileVirtueToggle, IsSelectable = false };
             Add(_mobileVirtueToggle);
             _mobileVirtueCollapsed = true;
+            // ServUO sends this window at (0, 0), which overlaps the mobile top bar.
+            var topBar = UIManager.GetGump<TopBarGump>();
+            if (topBar != null && Y < topBar.Y + topBar.Height + 4 && X < topBar.X + topBar.Width)
+                Y = topBar.Y + topBar.Height + 4;
             ApplyMobileVirtueLayout();
         }
 
