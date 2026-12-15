@@ -79,6 +79,7 @@ namespace ClassicUO.Game.Managers
         private readonly List<string> _lootHistory = new List<string>();
         private readonly List<AutoHuntPetSnapshot> _petRoster = new List<AutoHuntPetSnapshot>();
         private readonly Dictionary<uint, uint> _petAttackTargets = new Dictionary<uint, uint>();
+        private readonly Dictionary<uint, long> _petAttackRetryAt = new Dictionary<uint, long>();
         private readonly Dictionary<uint, long> _petBandageCureCooldown = new Dictionary<uint, long>();
         private readonly Dictionary<uint, RetreatProgress> _retreatingPets = new Dictionary<uint, RetreatProgress>();
         private readonly Dictionary<uint, BardTargetStatus> _bardTargetStatuses = new Dictionary<uint, BardTargetStatus>();
@@ -341,6 +342,7 @@ namespace ClassicUO.Game.Managers
             _nextBardStatusRequest = 0;
             _discordanceTargetSerial = 0;
             _petAttackTargets.Clear();
+            _petAttackRetryAt.Clear();
             _petBandageCureCooldown.Clear();
             _retreatingPets.Clear();
             _bardTargetStatuses.Clear();
@@ -499,6 +501,8 @@ namespace ClassicUO.Game.Managers
             {
                 _petAttackTargets.Remove(serial);
             }
+            foreach (uint serial in _petAttackRetryAt.Keys.Where(serial => !IsOwnedPetSerial(serial)).ToArray())
+                _petAttackRetryAt.Remove(serial);
         }
 
         public void ReceiveBardStatus(uint serial, bool discordanceActive, bool pacified)
@@ -761,6 +765,7 @@ namespace ClassicUO.Game.Managers
             if (order == (byte)AutoHuntPetOrder.Attack + 1 && targetSerial != 0)
             {
                 _petAttackTargets[serial] = targetSerial;
+                _petAttackRetryAt.Remove(serial);
             }
             else
             {
@@ -1278,6 +1283,7 @@ namespace ClassicUO.Game.Managers
                 _petRoster.Clear();
                 _petRosterReceived = false;
                 _petAttackTargets.Clear();
+                _petAttackRetryAt.Clear();
                 _petBandageCureCooldown.Clear();
                 _retreatingPets.Clear();
                 _bardTargetStatuses.Clear();
@@ -2403,6 +2409,11 @@ namespace ClassicUO.Game.Managers
 
                 if (!_petAttackTargets.TryGetValue(pet.Serial, out uint commandedTarget) || commandedTarget != target.Serial)
                 {
+                    // Give the server time to acknowledge the previous order.
+                    // Missing or rejected replies must not starve other actions.
+                    if (_petAttackRetryAt.TryGetValue(pet.Serial, out long retryAt) && Now < retryAt)
+                        continue;
+                    _petAttackRetryAt[pet.Serial] = Now + 3000;
                     State = AutoHuntState.PetCommand;
                     _action = pet.Name + " 공격 명령";
                     if (!SendAutomaticPetOrder(pet, AutoHuntPetOrder.Attack, target.Serial))
