@@ -328,4 +328,8 @@ curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/localization/patch_s
 python3 "$PATCH_TMP/economy_guard_patch.py" "$SERVUO_DIR" --apply
 python3 "$PATCH_TMP/patch_server_ko.py" "$SERVUO_DIR" --apply
 
+# Account-wide bank storage; keep original client protocol and existing save data.
+curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/account_shared_bank_patch.py" -o "$PATCH_TMP/account_shared_bank_patch.py"
+python3 "$PATCH_TMP/account_shared_bank_patch.py" "$SERVUO_DIR" --apply
+
 echo "ServUO Linux compatibility patch applied to $SERVUO_DIR"
