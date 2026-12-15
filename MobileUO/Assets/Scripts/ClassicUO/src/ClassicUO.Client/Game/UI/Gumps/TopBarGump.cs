@@ -61,6 +61,7 @@ namespace ClassicUO.Game.UI.Gumps
                 new[] { 0, (int)Buttons.Chat },
                 new[] { 0, (int)Buttons.Help },
                 new[] { 1, (int)Buttons.WorldMap },
+                new[] { 1, (int)Buttons.Travel },
                 new[] { 1, (int)Buttons.AutoHunt },
                 new[] { 1, (int)Buttons.AutoTraining }
             };
@@ -76,6 +77,7 @@ namespace ClassicUO.Game.UI.Gumps
                 cliloc.GetString(3000131, ResGumps.Chat),
                 cliloc.GetString(3000134, ResGumps.Help),
                 StringHelper.CapitalizeAllWords(cliloc.GetString(1015233, ResGumps.WorldMap)),
+                "마을·던전",
                 "자동사냥",
                 "자동수련"
             };
@@ -218,6 +220,10 @@ namespace ClassicUO.Game.UI.Gumps
 
                     break;
 
+                case Buttons.Travel:
+                    GameActions.Say("[DungeonTravel");
+                    break;
+
                 case Buttons.AutoHunt:
                 {
                     AutoHuntGump autoHuntGump = UIManager.GetGump<AutoHuntGump>();
@@ -258,6 +264,7 @@ namespace ClassicUO.Game.UI.Gumps
             Chat,
             Help,
             WorldMap,
+            Travel,
             AutoHunt,
             AutoTraining
         }
