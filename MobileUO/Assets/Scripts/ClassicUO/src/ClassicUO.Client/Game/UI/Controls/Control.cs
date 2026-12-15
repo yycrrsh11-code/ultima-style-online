@@ -804,6 +804,7 @@ namespace ClassicUO.Game.UI.Controls
             if (buttonID == MOBILE_CLOSE_BUTTON_ID)
             {
                 Parent?.CloseWithRightClick();
+                return;
             }
             Parent?.OnButtonClick(buttonID);
         }
