@@ -767,6 +767,328 @@ CHANGES = json.loads(r'''{
       "defender.SendMessage(\"저주 효과에 걸렸습니다.\");",
       1
     ]
+  ],
+  "Scripts/Items/Corpses/Corpse.cs": [
+    [
+      "from.SendLocalizedMessage(1005035);",
+      "from.SendMessage(\"이 생물의 전리품을 획득할 권한이 없습니다!\");",
+      2
+    ],
+    [
+      "from.SendLocalizedMessage(1010049);",
+      "from.SendMessage(\"이 시체에서 물건을 가져갈 수 없습니다.\");",
+      2
+    ],
+    [
+      "from.SendLocalizedMessage(1005036);",
+      "from.SendMessage(\"이 몬스터의 시체를 약탈하면 범죄 행위가 됩니다!\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1005038);",
+      "from.SendMessage(\"이 시체를 약탈하면 범죄 행위가 됩니다!\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1062471);",
+      "from.SendMessage(\"소지품을 모두 회수했습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1062472);",
+      "from.SendMessage(\"일부 소지품을 회수했습니다. 나머지는 시체에 남아 있습니다.\");",
+      1
+    ],
+    [
+      "player.SendLocalizedMessage(1050023);",
+      "player.SendMessage(\"황금 해골을 찾았지만 가방에 공간이 부족합니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(500446);",
+      "from.SendMessage(\"너무 멀리 있습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(500485);",
+      "from.SendMessage(\"시체에서 채취할 만한 것이 없습니다.\");",
+      1
+    ]
+  ],
+  "Scripts/Services/Craft/Core/CraftItem.cs": [
+    [
+      "from.SendLocalizedMessage(500119);",
+      "from.SendMessage(\"다른 행동을 하려면 잠시 기다려야 합니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1070800);",
+      "from.SendMessage(\"제작한 지도를 알아볼 수 없게 되었습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1044153);",
+      "from.SendMessage(\"이 아이템을 제작하기에는 기술이 부족합니다.\");",
+      1
+    ]
+  ],
+  "Scripts/Services/Craft/Core/Repair.cs": [
+    [
+      "from.SendLocalizedMessage(1044276);",
+      "from.SendMessage(\"수리할 아이템을 선택하세요.\");",
+      2
+    ],
+    [
+      "from.SendLocalizedMessage(500436);",
+      "from.SendMessage(\"수리할 대상을 선택하세요.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1019073);",
+      "from.SendMessage(\"이 아이템의 사용 횟수가 모두 소진되었습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(500426);",
+      "from.SendMessage(\"그 대상은 수리할 수 없습니다.\");",
+      2
+    ],
+    [
+      "from.SendLocalizedMessage(1157045);",
+      "from.SendMessage(\"수리하려면 펫의 주인이 근처에 있어야 합니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1001017);",
+      "from.SendMessage(\"그 대상에게 이로운 행동을 할 수 없습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1044037);",
+      "from.SendMessage(\"제작에 필요한 금속이 부족합니다.\");",
+      2
+    ]
+  ],
+  "Scripts/Services/LootGeneration/Imbuing/Core/Imbuing.cs": [
+    [
+      "from.SendLocalizedMessage(500949);",
+      "from.SendMessage(\"사망 상태에서는 할 수 없습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1079575);",
+      "from.SendMessage(\"임뷰잉할 아이템은 가방에 있어야 합니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1080438);",
+      "from.SendMessage(\"축복받은 아이템에는 임뷰잉할 수 없습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1080130);",
+      "from.SendMessage(\"현재 마법이 부여된 아이템에는 임뷰잉할 수 없습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1080444);",
+      "from.SendMessage(\"인술 집중 공격 효과가 적용된 아이템에는 임뷰잉할 수 없습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1079576);",
+      "from.SendMessage(\"이 아이템에는 임뷰잉할 수 없습니다.\");",
+      3
+    ],
+    [
+      "from.SendLocalizedMessage(1114312);",
+      "from.SendMessage(\"진영 아이템에는 임뷰잉할 수 없습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1079772);",
+      "from.SendMessage(\"이 아이템에는 더 이상 속성을 부여할 수 없습니다.\");",
+      2
+    ],
+    [
+      "from.SendLocalizedMessage(1080433);",
+      "from.SendMessage(\"마법 분해하려면 소울포지 근처에 있어야 합니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1080424);",
+      "from.SendMessage(\"마법 분해할 아이템은 가방에 있어야 합니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1080421);",
+      "from.SendMessage(\"축복받은 아이템은 마법 분해할 수 없습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1080425);",
+      "from.SendMessage(\"이 아이템은 마법 분해할 수 없습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1080427);",
+      "from.SendMessage(\"현재 마법이 부여된 아이템은 마법 분해할 수 없습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1080445);",
+      "from.SendMessage(\"인술 집중 공격 효과가 적용된 아이템은 마법 분해할 수 없습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1112408);",
+      "from.SendMessage(\"진영 보상 아이템은 마법 분해할 수 없습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1079773);",
+      "from.SendMessage(\"임뷰잉 재료가 부족합니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1079774);",
+      "from.SendMessage(\"임뷰잉에 실패했습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1079775);",
+      "from.SendMessage(\"임뷰잉에 성공했습니다!\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1079787);",
+      "from.SendMessage(\"임뷰잉하려면 소울포지 근처에 있어야 합니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1113736);",
+      "from.SendMessage(\"이 소울포지를 사용하려면 가고일 여왕에게 귀족으로 인정받아야 합니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1114291);",
+      "from.SendMessage(\"이 아이템의 마지막 속성에는 임뷰잉할 수 없습니다.\");",
+      1
+    ]
+  ],
+  "Scripts/Services/LootGeneration/Imbuing/Gumps/ImbuingGump.cs": [
+    [
+      "User.SendLocalizedMessage(1079589);",
+      "User.SendMessage(\"임뷰잉할 아이템을 선택하세요.\");",
+      1
+    ],
+    [
+      "User.SendLocalizedMessage(1113572);",
+      "User.SendMessage(\"아직 임뷰잉한 아이템이 없습니다!\");",
+      3
+    ],
+    [
+      "User.SendLocalizedMessage(1080422);",
+      "User.SendMessage(\"마법 분해할 아이템을 선택하세요.\");",
+      2
+    ],
+    [
+      "m.SendLocalizedMessage(1080425);",
+      "m.SendMessage(\"이 아이템은 마법 분해할 수 없습니다.\");",
+      1
+    ],
+    [
+      "User.SendLocalizedMessage(1080429);",
+      "User.SendMessage(\"아이템을 마법 분해했습니다!\");",
+      2
+    ],
+    [
+      "User.SendLocalizedMessage(1072223);",
+      "User.SendMessage(\"아이템을 가방에 넣었습니다.\");",
+      2
+    ],
+    [
+      "m.SendLocalizedMessage(1062334);",
+      "m.SendMessage(\"사용하려면 가방 안에 있어야 합니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(1079576);",
+      "m.SendMessage(\"이 아이템에는 임뷰잉할 수 없습니다.\");",
+      3
+    ]
+  ],
+  "Scripts/Items/Resource/Bandage.cs": [
+    [
+      "from.SendLocalizedMessage(500948);",
+      "from.SendMessage(\"붕대를 사용할 대상을 선택하세요.\");",
+      2
+    ],
+    [
+      "from.SendLocalizedMessage(500295);",
+      "from.SendMessage(\"대상이 너무 멀리 있습니다.\");",
+      3
+    ],
+    [
+      "from.SendLocalizedMessage(500970);",
+      "from.SendMessage(\"그 대상에게 붕대를 사용할 수 없습니다.\");",
+      1
+    ],
+    [
+      "healer.SendLocalizedMessage(500970);",
+      "healer.SendMessage(\"그 대상에게 붕대를 사용할 수 없습니다.\");",
+      1
+    ],
+    [
+      "m_Healer.SendLocalizedMessage(500961);",
+      "m_Healer.SendMessage(\"손이 미끄러졌습니다!\");",
+      1
+    ],
+    [
+      "m_Patient.SendLocalizedMessage(1010059);",
+      "m_Patient.SendMessage(\"모든 중독이 해제되었습니다.\");",
+      1
+    ],
+    [
+      "m_Patient.SendLocalizedMessage(1060088);",
+      "m_Patient.SendMessage(\"상처를 묶어 출혈을 멈췄습니다.\");",
+      1
+    ],
+    [
+      "m_Patient.SendLocalizedMessage(1060167);",
+      "m_Patient.SendMessage(\"상처가 아물어 출혈이 멈췄습니다!\");",
+      1
+    ],
+    [
+      "m_Healer.SendLocalizedMessage(500969);",
+      "m_Healer.SendMessage(\"붕대 감기를 마쳤습니다.\");",
+      1
+    ],
+    [
+      "m_Patient.SendLocalizedMessage(1151178);",
+      "m_Patient.SendMessage(\"지져진 상처 때문에 치유 효과가 일부 감소했습니다.\");",
+      1
+    ],
+    [
+      "healer.SendLocalizedMessage(500951);",
+      "healer.SendMessage(\"그 대상은 치료할 수 없습니다.\");",
+      1
+    ],
+    [
+      "healer.SendLocalizedMessage(500955);",
+      "healer.SendMessage(\"대상이 다치지 않았습니다!\");",
+      1
+    ],
+    [
+      "healer.SendLocalizedMessage(501042);",
+      "healer.SendMessage(\"그 위치에서는 대상을 부활시킬 수 없습니다.\");",
+      1
+    ],
+    [
+      "healer.SendLocalizedMessage(500956);",
+      "healer.SendMessage(\"붕대를 감기 시작합니다.\");",
+      1
+    ]
   ]
 }''')
 
