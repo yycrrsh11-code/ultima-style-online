@@ -601,7 +601,12 @@ namespace Server.Mobiles
             {
                 owner.Lift(candidate, candidate.Amount, out bool rejected, out LRReason reason);
                 if (!rejected && owner.Holding == candidate)
+                {
+                    int before = owner.Backpack.GetAmount(typeof(Gold));
                     owner.Drop(owner.Backpack, new Point3D(-1, -1, 0));
+                    if (owner is PlayerMobile player)
+                        Server.Custom.Convenience.RecordLoot(player, (long)owner.Backpack.GetAmount(typeof(Gold)) - before, false);
+                }
             }
             finally { ReleaseBatchHolding(owner); }
         }
@@ -637,7 +642,13 @@ namespace Server.Mobiles
             try
             {
                 if (!DispatchSessionNative(state, lift) || owner.Holding != item) return false;
-                return DispatchSessionNative(state, drop);
+                int before = owner.Backpack.GetAmount(typeof(Gold));
+                bool gear = Server.Custom.Convenience.Gear(item);
+                bool result = DispatchSessionNative(state, drop);
+                if (result && source.Owner != owner && owner is PlayerMobile player)
+                    Server.Custom.Convenience.RecordLoot(player, (long)owner.Backpack.GetAmount(typeof(Gold)) - before,
+                        gear && !item.Deleted && item.IsChildOf(owner.Backpack));
+                return result;
             }
             finally
             {
