@@ -740,7 +740,8 @@ namespace Server.Custom
                 if (!String.IsNullOrEmpty(row.Extra)) AddLabel(18, y + 40, 1153, row.Extra);
                 AddLabel(18, y + 60, 63, "일반 아티팩트: " + OrdinaryArtifactDrops.Chance(row.Type));
             }
-            AddLabel(18, 342, 1153, "챔피언·파라곤 및 기존 특수 보상은 별도");
+            AddButton(18, 342, 4005, 4007, 4, GumpButtonType.Reply, 0);
+            AddLabel(53, 342, 1153, "아티팩트 종류 확인");
             AddButton(18, 370, 4017, 4019, 1, GumpButtonType.Reply, 0);
             AddLabel(52, 370, 1153, "정보");
             if (_page > 0) { AddButton(105, 370, 4014, 4016, 2, GumpButtonType.Reply, 0); AddLabel(138, 370, 1153, "이전"); }
@@ -754,8 +755,48 @@ namespace Server.Custom
                 !Object.ReferenceEquals(_destination, DungeonTravel.Destinations[_index]))
             { _player.SendGump(new DungeonTravelGump(_player, 1, _offset)); return; }
             if (info.ButtonID == 1) _player.SendGump(new DungeonTravelInfoGump(_player, _offset, _index));
+            else if (info.ButtonID == 4) _player.SendGump(new DungeonArtifactPoolGump(_player, _offset, _index, _page));
             else if (info.ButtonID == 2 || info.ButtonID == 3)
                 _player.SendGump(new DungeonMonsterDropGump(_player, _offset, _index, _page + (info.ButtonID == 2 ? -1 : 1)));
+        }
+    }
+
+    internal sealed class DungeonArtifactPoolGump : Gump
+    {
+        private readonly PlayerMobile _player;
+        private readonly DungeonDestination _destination;
+        private readonly int _offset, _index, _page;
+        public DungeonArtifactPoolGump(PlayerMobile player, int offset, int index, int page) : base(30, 30)
+        {
+            _player = player; _offset = offset; _index = index; _page = page;
+            _destination = DungeonTravel.Destinations[index];
+            AddPage(0);
+            AddBackground(0, 0, 380, 414, 5054);
+            AddLabel(18, 12, 1153, "일반 사냥 아티팩트 목록");
+            AddLabel(18, 36, 63, "등급별 목록 중 1개 / 기존 보스 보상 별도");
+            AddLabel(18, 66, 1153, "초급 0.005% (4종)");
+            AddLabel(18, 86, 1153, "캐버팅 클럽 · 오크 가면");
+            AddLabel(18, 106, 1153, "격투가의 장갑 · 북극곰 가면");
+            AddLabel(18, 134, 1153, "중급 0.02% (5종)");
+            AddLabel(18, 154, 1153, "연금술사의 장신구 · 도둑의 반다나");
+            AddLabel(18, 174, 1153, "그웬노의 하프 · 이올로의 류트 · 밤의 입맞춤");
+            AddLabel(18, 202, 1153, "상급 0.05% (5종)");
+            AddLabel(18, 222, 1153, "북극의 죽음 · 죽음의 불꽃 · 타이탄 다리뼈");
+            AddLabel(18, 242, 1153, "보랏빛 용기 · 녹스 레인저의 중석궁");
+            AddLabel(18, 270, 1153, "최상급 0.1% (5종)");
+            AddLabel(18, 290, 1153, "주카 왕의 활 · 사자의 심장 · 루나 랜스");
+            AddLabel(18, 310, 1153, "힘의 지팡이 · 불굴의 방패");
+            AddLabel(18, 342, 63, "소환·길들인 생물·챔피언·파라곤 제외");
+            AddButton(18, 370, 4017, 4019, 1, GumpButtonType.Reply, 0);
+            AddLabel(53, 370, 1153, "몬스터 목록");
+        }
+        public override void OnResponse(NetState sender, RelayInfo info)
+        {
+            if (sender.Mobile != _player || _player.Deleted || info.ButtonID != 1) return;
+            if (_index < 0 || _index >= DungeonTravel.Destinations.Count ||
+                !Object.ReferenceEquals(_destination, DungeonTravel.Destinations[_index]))
+                _player.SendGump(new DungeonTravelGump(_player, 1, _offset));
+            else _player.SendGump(new DungeonMonsterDropGump(_player, _offset, _index, _page));
         }
     }
 
@@ -789,7 +830,7 @@ namespace Server.Custom
                 AddLabel(18, 245, 1153, reference.Loot1);
                 AddLabel(18, 268, 1153, reference.Loot2);
                 AddLabel(18, 291, 1153, reference.Champion);
-                AddLabel(18, 314, 1153, reference.Champion.StartsWith("챔피언:") ? "파워스크롤·아티팩트: 챔피언 조건부" : "파워스크롤·아티팩트: 미확인");
+                AddLabel(18, 314, 1153, "일반 아티팩트: 몬스터별 드랍 정보 참고");
             }
             else
             {
