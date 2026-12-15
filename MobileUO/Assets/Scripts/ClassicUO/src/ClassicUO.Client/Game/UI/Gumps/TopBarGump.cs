@@ -217,6 +217,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         public override void OnButtonClick(int buttonID)
         {
+            if (IsDisposed || World.Player == null || ProfileManager.CurrentProfile == null) return;
             switch ((Buttons)buttonID)
             {
                 case Buttons.Map:

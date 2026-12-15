@@ -22,6 +22,7 @@ namespace ClassicUO.Game.UI.Gumps
         protected override bool HasExplicitCloseButton => true;
         private readonly Label _status;
         private readonly List<int> _visibleSpellIds = new List<int>(PageSize);
+        private readonly Profile _ownerProfile;
 
         public AutoHuntSpellPickerGump(World world, string ruleId, int returnPage, bool returnToPriority)
             : this(world, ruleId, returnPage, returnToPriority, 0)
@@ -31,6 +32,7 @@ namespace ClassicUO.Game.UI.Gumps
         private AutoHuntSpellPickerGump(World world, string ruleId, int returnPage, bool returnToPriority, int page)
             : base(world, 0, 0)
         {
+            _ownerProfile = ProfileManager.CurrentProfile;
             _ruleId = ruleId;
             _returnPage = Math.Max(0, returnPage);
             _returnToPriority = returnToPriority;
@@ -76,6 +78,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         public override void OnButtonClick(int buttonID)
         {
+            if (IsDisposed || _ownerProfile == null || _ownerProfile != ProfileManager.CurrentProfile) { Dispose(); return; }
             if (buttonID == PreviousPage || buttonID == NextPage)
             {
                 List<SpellDefinition> spells = GetAvailableSpells();
@@ -114,6 +117,7 @@ namespace ClassicUO.Game.UI.Gumps
             }
 
             settings.UseMagery = true;
+            ProfileManager.SaveAutomationSettingsIfChanged(immediate: true);
             Dispose();
             if (_returnToPriority)
             {
@@ -149,7 +153,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         private void AddButton(string text, int x, int y, int width, int height, int id)
         {
-            Add(new NiceButton(x, y, width, height, ButtonAction.Activate, text, hue: 0x0481, font: 1) { ButtonParameter = id });
+            Add(new NiceButton(x, y, width, height, ButtonAction.Activate, text, hue: 0x0481, font: 1) { ButtonParameter = id, IsSelectable = false, RequireReleaseInside = true });
         }
     }
 
@@ -160,6 +164,8 @@ namespace ClassicUO.Game.UI.Gumps
         private const int SlotCount = 8;
         private readonly Label _notice;
         private bool _editing;
+        private readonly Profile _ownerProfile;
+        internal bool IsEditing => _editing;
         private readonly NiceButton _edit;
         private readonly List<NiceButton> _slotButtons = new List<NiceButton>();
 
@@ -168,6 +174,7 @@ namespace ClassicUO.Game.UI.Gumps
             get
             {
                 var profile = ProfileManager.CurrentProfile;
+                if (profile == null) return new int[SlotCount];
                 if (profile.MobileQuickSlots == null || profile.MobileQuickSlots.Length != SlotCount)
                 {
                     var slots = new int[SlotCount];
@@ -179,8 +186,10 @@ namespace ClassicUO.Game.UI.Gumps
             }
         }
 
-        public MobileQuickSlotsGump(World world) : base(world, 0, 0)
+        public MobileQuickSlotsGump(World world, bool editing = false) : base(world, 0, 0)
         {
+            _ownerProfile = ProfileManager.CurrentProfile;
+            _editing = editing;
             CanMove = true;
             AcceptMouseInput = true;
             CanCloseWithRightClick = true;
@@ -189,11 +198,11 @@ namespace ClassicUO.Game.UI.Gumps
             Width = 328;
             Height = 210;
             var profile = ProfileManager.CurrentProfile;
-            X = profile.MobileQuickSlotsX < 0 ? Math.Max(0, Client.Game.Window.ClientBounds.Width - Width - 12) : profile.MobileQuickSlotsX;
-            Y = profile.MobileQuickSlotsY < 0 ? Math.Max(30, Client.Game.Window.ClientBounds.Height - Height - 12) : profile.MobileQuickSlotsY;
+            X = profile == null || profile.MobileQuickSlotsX < 0 ? Math.Max(0, Client.Game.Window.ClientBounds.Width - Width - 12) : profile.MobileQuickSlotsX;
+            Y = profile == null || profile.MobileQuickSlotsY < 0 ? Math.Max(30, Client.Game.Window.ClientBounds.Height - Height - 12) : profile.MobileQuickSlotsY;
             Add(new ResizePic(0x0BB8) { Width = Width, Height = Height });
             Add(new Label("마법·기술 단축키", true, 0x0481, 168, 1) { X = 12, Y = 10 });
-            _edit = AddQuickButton("등록·변경", 176, 5, 102, 28, 20);
+            _edit = AddQuickButton(_editing ? "사용 모드" : "등록·변경", 176, 5, 102, 28, 20);
             AddQuickButton("닫기", 278, 5, 40, 28, 21);
             for (int i = 0; i < SlotCount; i++)
             {
@@ -209,10 +218,10 @@ namespace ClassicUO.Game.UI.Gumps
                     { X = x + 3, Y = y + 44, AcceptMouseInput = false });
                 Add(new Label((i + 1).ToString(), true, 0x0481, 18, 1) { X = x + 4, Y = y + 2 });
                 _slotButtons.Add(new NiceButton(x, y, 76, 66, ButtonAction.Activate, "", groupnumber: 100 + i, font: 1)
-                    { ButtonParameter = 100 + i, IsSelectable = false });
+                    { ButtonParameter = 100 + i, IsSelectable = false, RequireReleaseInside = true });
                 Add(_slotButtons[i]);
             }
-            _notice = new Label("빈 칸을 눌러 등록 / 등록·변경으로 편집", true, 0x0481, 302, 1)
+            _notice = new Label(_editing ? "변경하거나 비울 슬롯을 선택하세요" : "빈 칸을 눌러 등록 / 등록·변경으로 편집", true, 0x0481, 302, 1)
                 { X = 12, Y = 179 };
             Add(_notice);
             SetInScreen();
@@ -236,7 +245,7 @@ namespace ClassicUO.Game.UI.Gumps
         {
             Add(new ResizePic(0x13BE) { X = x, Y = y, Width = w, Height = h, AcceptMouseInput = false });
             var button = new NiceButton(x, y, w, h, ButtonAction.Activate, text, hue: 0x0481, font: 1)
-                { ButtonParameter = id, IsSelectable = false };
+                { ButtonParameter = id, IsSelectable = false, RequireReleaseInside = true };
             Add(button);
             return button;
         }
@@ -251,8 +260,9 @@ namespace ClassicUO.Game.UI.Gumps
 
         private void SavePosition()
         {
-            ProfileManager.CurrentProfile.MobileQuickSlotsX = X;
-            ProfileManager.CurrentProfile.MobileQuickSlotsY = Y;
+            if (_ownerProfile == null || _ownerProfile != ProfileManager.CurrentProfile) return;
+            _ownerProfile.MobileQuickSlotsX = X;
+            _ownerProfile.MobileQuickSlotsY = Y;
         }
 
         internal static void SaveSettings()
@@ -262,6 +272,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         public override void OnButtonClick(int id)
         {
+            if (IsDisposed || _ownerProfile == null || _ownerProfile != ProfileManager.CurrentProfile) { Dispose(); return; }
             if (id == 21) { Dispose(); return; }
             if (id == 20)
             {
@@ -336,9 +347,11 @@ namespace ClassicUO.Game.UI.Gumps
         private readonly int _page;
         private readonly List<int> _entries = new List<int>();
         private readonly int _pages;
+        private readonly Profile _ownerProfile;
 
         public MobileQuickPickerGump(World world, int slot, bool spells, int page) : base(world, 0, 0)
         {
+            _ownerProfile = ProfileManager.CurrentProfile;
             _slot = slot;
             _spells = spells;
             CanMove = true;
@@ -355,7 +368,7 @@ namespace ClassicUO.Game.UI.Gumps
                 for (int id = 1; id < 800; id++)
                     if (world.AutoHuntManager.CanSelectSpell(id)) _entries.Add(id);
             }
-            else if (world.Player != null)
+            else if (world.Player?.Skills != null)
             {
                 foreach (Skill skill in world.Player.Skills)
                     if (skill != null && skill.IsClickable) _entries.Add(-(skill.Index + 1));
@@ -395,11 +408,12 @@ namespace ClassicUO.Game.UI.Gumps
         {
             Add(new ResizePic(0x13BE) { X = x, Y = y, Width = w, Height = h, AcceptMouseInput = false });
             Add(new NiceButton(x, y, w, h, ButtonAction.Activate, text, hue: 0x0481, font: 1)
-                { ButtonParameter = id, IsSelectable = false });
+                { ButtonParameter = id, IsSelectable = false, RequireReleaseInside = true });
         }
 
         public override void OnButtonClick(int id)
         {
+            if (IsDisposed || _ownerProfile == null || _ownerProfile != ProfileManager.CurrentProfile) { Dispose(); return; }
             if (id == 6) { Dispose(); return; }
             if (id >= 1 && id <= 4)
             {
@@ -427,9 +441,10 @@ namespace ClassicUO.Game.UI.Gumps
             MobileQuickSlotsGump.Slots[_slot] = id == 5 ? 0 : _entries[index];
             MobileQuickSlotsGump.SaveSettings();
             var previous = UIManager.GetGump<MobileQuickSlotsGump>();
+            bool editing = previous?.IsEditing ?? false;
             Dispose();
             previous?.Dispose();
-            UIManager.Add(new MobileQuickSlotsGump(World));
+            UIManager.Add(new MobileQuickSlotsGump(World, editing));
         }
     }
 }

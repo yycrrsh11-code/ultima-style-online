@@ -56,6 +56,7 @@ namespace ClassicUO.Game.UI.Controls
         public int ButtonParameter { get; set; }
 
         public bool IsSelectable { get; set; } = true;
+        public bool RequireReleaseInside { get; set; }
 
         public bool IsSelected
         {
@@ -125,7 +126,8 @@ namespace ClassicUO.Game.UI.Controls
 
         protected override void OnMouseUp(int x, int y, MouseButtonType button)
         {
-            if (button == MouseButtonType.Left)
+            if (button == MouseButtonType.Left && !IsDisposed && IsEnabled && IsVisible
+                && (!RequireReleaseInside || (x >= 0 && y >= 0 && x < Width && y < Height)))
             {
                 IsSelected = true;
 

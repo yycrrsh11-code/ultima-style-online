@@ -138,7 +138,7 @@ namespace ClassicUO.Game.UI.Gumps
             Add(_mobileVirtueHeader);
             _mobileVirtueToggle = new NiceButton(5, 3, 88, 28, ButtonAction.Activate,
                 "미덕 펼치기", hue: 0x0481, font: 1)
-                { ButtonParameter = MobileVirtueToggle, IsSelectable = false };
+                { ButtonParameter = MobileVirtueToggle, IsSelectable = false, RequireReleaseInside = true };
             Add(_mobileVirtueToggle);
             _mobileVirtueCollapsed = true;
             // ServUO sends this window at (0, 0), which overlaps the mobile top bar.
@@ -337,6 +337,8 @@ namespace ClassicUO.Game.UI.Gumps
             }
 
             Location = position;
+            if (_mobileVirtueControls != null && UnityEngine.Application.isMobilePlatform)
+                SetInScreen();
         }
 
         public override bool Draw(UltimaBatcher2D batcher, int x, int y)

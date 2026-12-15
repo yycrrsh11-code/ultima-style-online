@@ -119,6 +119,11 @@ namespace ClassicUO.Game.Managers
         private uint _serverSessionToken;
         private bool _awaitingServerSession;
         private bool _awaitingServerStop;
+        private uint _stoppingSessionToken;
+        private long _stopRetryAt;
+        private long _stopExpiresAt;
+        private readonly Queue<KeyValuePair<uint, AutoHuntPetOrder>> _manualPetOrders = new Queue<KeyValuePair<uint, AutoHuntPetOrder>>();
+        private long _nextManualPetOrderAt;
         private uint _pendingMasteryStatusSpellID;
         private long _instrumentRequestDeadline;
         private long _bardResultDeadline;
@@ -224,6 +229,7 @@ namespace ClassicUO.Game.Managers
         public bool IsActive => State != AutoHuntState.Idle && State != AutoHuntState.Stopped;
         public bool IsRunning => IsActive && State != AutoHuntState.Paused;
         public bool IsAwaitingServerSession => _awaitingServerSession;
+        public bool IsAwaitingServerStop => _awaitingServerStop;
         public uint CurrentTargetSerial => _targetSerial;
         public int Kills => _kills;
         public uint GoldCollected => _goldCollected;
@@ -275,9 +281,14 @@ namespace ClassicUO.Game.Managers
 
         public bool Start()
         {
+            if (_manualPetOrders.Count != 0)
+            {
+                _lastReason = "선택 펫 명령 완료 후 사냥을 시작하세요";
+                return false;
+            }
             if (_awaitingServerStop)
             {
-                _lastReason = "이전 서버 세션의 중지 응답을 기다리고 있습니다. 응답이 없으면 재접속하세요";
+                _lastReason = "이전 서버 세션의 중지 확인 또는 만료를 기다리고 있습니다";
                 return false;
             }
             if (IsActive)
@@ -315,7 +326,7 @@ namespace ClassicUO.Game.Managers
                 return false;
             }
 
-            if (settings.UsePets && settings.Preset == AutoHuntPreset.Tamer && !settings.SelectedPetSerials.Any(IsOwnedPetSerial))
+            if (settings.UsePets && settings.Preset == AutoHuntPreset.Tamer && !_petRoster.Any(pet => !pet.IsDead && IsPetSelected(pet.Serial)))
             {
                 _lastReason = "사냥에 참여할 펫을 먼저 선택하세요";
                 State = AutoHuntState.Stopped;
@@ -435,6 +446,8 @@ namespace ClassicUO.Game.Managers
             if (operation == 3 && accepted && token == 0)
             {
                 _awaitingServerStop = false;
+                _stoppingSessionToken = 0;
+                _stopRetryAt = _stopExpiresAt = 0;
             }
         }
 
@@ -473,10 +486,10 @@ namespace ClassicUO.Game.Managers
             // ordering prevents rows from jumping between otherwise identical rosters.
             _petRoster.Sort((a, b) => a.Serial.CompareTo(b.Serial));
             _petRosterReceived = true;
-            if (!settings.PetSelectionConfigured)
+            if (!settings.PetSelectionConfigured && _petRoster.Count != 0)
             {
                 settings.SelectedPetSerials.Clear();
-                settings.SelectedPetSerials.AddRange(_petRoster.Select(pet => pet.Serial));
+                settings.SelectedPetSerials.AddRange(_petRoster.Where(pet => !pet.IsDead).Select(pet => pet.Serial));
                 settings.PetSelectionConfigured = true;
             }
 
@@ -497,10 +510,9 @@ namespace ClassicUO.Game.Managers
 
                 AutoHuntPetSnapshot pet = _petRoster.FirstOrDefault(item => item.Serial == serial);
                 Mobile localPet = _world.Mobiles.Get(serial);
-                if (pet != null && localPet != null && pet.MapIndex == _world.MapIndex)
-                {
-                    _retreatingPets[serial].Arrived = Distance(pet.X, pet.Y, _world.Player.X, _world.Player.Y) <= 3;
-                }
+                _retreatingPets[serial].Arrived = pet != null && localPet != null && _world.Player != null
+                    && !pet.IsDead && pet.MapIndex == _world.MapIndex
+                    && Distance(pet.X, pet.Y, _world.Player.X, _world.Player.Y) <= 3;
             }
 
             foreach (uint serial in _petAttackTargets.Keys.Where(serial => !IsOwnedPetSerial(serial)).ToArray())
@@ -707,7 +719,8 @@ namespace ClassicUO.Game.Managers
 
         public void SendPetOrder(uint serial, AutoHuntPetOrder order)
         {
-            if (!IsOwnedPetSerial(serial) || !NetClient.Socket.IsConnected)
+            if (!_petRoster.Any(pet => pet.Serial == serial && pet.IsCommandable && !pet.IsDead)
+                || !NetClient.Socket.IsConnected)
             {
                 _lastReason = "현재 조작할 수 있는 소유 펫이 아닙니다";
                 return;
@@ -823,17 +836,31 @@ namespace ClassicUO.Game.Managers
 
         public void SendSelectedPetOrder(AutoHuntPetOrder order)
         {
-            AutoHuntPetSnapshot[] selected = _petRoster.Where(item => IsPetSelected(item.Serial)).ToArray();
+            AutoHuntPetSnapshot[] selected = _petRoster.Where(item => !item.IsDead && IsPetSelected(item.Serial)).ToArray();
             if (order == AutoHuntPetOrder.Attack && selected.Length != 1)
             {
                 _lastReason = "수동 공격은 펫 한 마리만 선택한 뒤 실행하세요";
                 return;
             }
 
-            foreach (AutoHuntPetSnapshot pet in selected)
+            _manualPetOrders.Clear();
+            if (selected.Length == 0)
             {
-                SendPetOrder(pet.Serial, order);
+                _lastReason = "명령할 살아 있는 펫을 선택하세요";
+                return;
             }
+            NotifyManualInput();
+            foreach (AutoHuntPetSnapshot pet in selected)
+                _manualPetOrders.Enqueue(new KeyValuePair<uint, AutoHuntPetOrder>(pet.Serial, order));
+            _lastReason = "선택 펫 " + selected.Length + "마리 명령 대기";
+        }
+
+        private void UpdateManualPetOrders()
+        {
+            if (_manualPetOrders.Count == 0 || Now < _nextManualPetOrderAt) return;
+            _nextManualPetOrderAt = Now + 350;
+            var order = _manualPetOrders.Dequeue();
+            SendPetOrder(order.Key, order.Value);
         }
 
         public void ReturnAllPets()
@@ -843,6 +870,7 @@ namespace ClassicUO.Game.Managers
                 return;
             }
 
+            _manualPetOrders.Clear();
             NotifyManualInput();
             _petAttackTargets.Clear();
             PerformAutomaticAction(() => GameActions.Say("All Follow Me"));
@@ -872,6 +900,11 @@ namespace ClassicUO.Game.Managers
         {
             if (State != AutoHuntState.Paused || !_world.InGame || !NetClient.Socket.IsConnected)
             {
+                return false;
+            }
+            if (_manualPetOrders.Count != 0 || _world.TargetManager.IsTargeting || _world.Player == null || _world.Player.IsDead)
+            {
+                _lastReason = "펫 명령 또는 대상 지정 완료 후 재개하세요";
                 return false;
             }
             if (_serverSessionToken == 0 || _awaitingServerSession)
@@ -953,8 +986,11 @@ namespace ClassicUO.Game.Managers
         {
             if (NetClient.Socket.IsConnected && (_serverSessionToken != 0 || _awaitingServerSession))
             {
-                NetClient.Socket.Send_AutoHuntSessionRequest(3, (byte)Settings.Radius, _serverSessionToken);
+                _stoppingSessionToken = _serverSessionToken;
                 _awaitingServerStop = true;
+                _stopRetryAt = Now + 2000;
+                _stopExpiresAt = Now + 17000;
+                NetClient.Socket.Send_AutoHuntSessionRequest(3, (byte)Settings.Radius, _stoppingSessionToken);
             }
             else if (!NetClient.Socket.IsConnected)
             {
@@ -1279,6 +1315,31 @@ namespace ClassicUO.Game.Managers
 
         public void Update()
         {
+            if (!_world.InGame || !NetClient.Socket.IsConnected)
+            {
+                _manualPetOrders.Clear();
+                _awaitingServerStop = false;
+                _stoppingSessionToken = 0;
+            }
+            else
+            {
+                if (_awaitingServerStop)
+                {
+                    if (Now >= _stopExpiresAt)
+                    {
+                        _awaitingServerStop = false;
+                        _stoppingSessionToken = 0;
+                        _lastReason = "이전 서버 세션 만료: 다시 시작할 수 있습니다";
+                    }
+                    else if (Now >= _stopRetryAt)
+                    {
+                        _stopRetryAt = Now + 2000;
+                        NetClient.Socket.Send_AutoHuntSessionRequest(3, (byte)Settings.Radius, _stoppingSessionToken);
+                    }
+                }
+                if (_world.Player != null && !_world.Player.IsDead) UpdateManualPetOrders();
+                else _manualPetOrders.Clear();
+            }
             if (!IsActive) return;
             long tick = Now;
             if (!_world.InGame)

@@ -47,7 +47,19 @@ namespace ClassicUO.Configuration
             string fileToLoad = Path.Combine(path, "profile.json");
 
             ProfilePath = path;
-            CurrentProfile = LoadProfileWithRecovery(fileToLoad) ?? NewFromDefault();
+            CurrentProfile = LoadProfileWithRecovery(fileToLoad);
+            if (CurrentProfile == null)
+            {
+                CurrentProfile = NewFromDefault();
+                if (CurrentProfile.AutoHunt != null)
+                {
+                    CurrentProfile.AutoHunt.SelectedPetSerials?.Clear();
+                    CurrentProfile.AutoHunt.PetSelectionConfigured = false;
+                    CurrentProfile.AutoHunt.HasCenter = false;
+                }
+                CurrentProfile.MobileQuickSlots = new int[8];
+                CurrentProfile.MobileQuickSlotsX = CurrentProfile.MobileQuickSlotsY = -1;
+            }
 
             CurrentProfile.Username = username;
             CurrentProfile.ServerName = servername;
@@ -68,7 +80,7 @@ namespace ClassicUO.Configuration
 
         public static Profile NewFromDefault()
         {
-            return ConfigurationResolver.Load<Profile>(Path.Combine(RootPath, "default.json"), ProfileJsonContext.DefaultToUse.Profile) ?? new Profile();
+            return TryReadProfile(Path.Combine(RootPath, "default.json")) ?? new Profile();
         }
 
         private static void ValidateFields(Profile profile)
@@ -120,9 +132,18 @@ namespace ClassicUO.Configuration
         private static Profile LoadProfileWithRecovery(string file)
         {
             Profile profile = TryReadProfile(file);
-            if (profile != null) return profile;
             string folder = Path.GetDirectoryName(file);
-            profile = TryReadProfile(Path.Combine(folder, "profile.automation.tmp"))
+            string temporary = Path.Combine(folder, "profile.automation.tmp");
+            if (profile != null)
+            {
+                if (File.Exists(temporary) && File.GetLastWriteTimeUtc(temporary) > File.GetLastWriteTimeUtc(file))
+                {
+                    Profile newer = TryReadProfile(temporary);
+                    if (newer != null) return newer;
+                }
+                return profile;
+            }
+            profile = TryReadProfile(temporary)
                 ?? TryReadProfile(Path.Combine(folder, "profile.automation.bak"));
             if (profile != null) Log.Warn("Recovered character profile from checkpoint.");
             return profile;
@@ -193,6 +214,7 @@ namespace ClassicUO.Configuration
         public static void UnLoadProfile()
         {
             CurrentProfile = null;
+            ProfilePath = null;
             _lastSavedAutomation = null;
             _nextAutomationCheck = 0;
         }

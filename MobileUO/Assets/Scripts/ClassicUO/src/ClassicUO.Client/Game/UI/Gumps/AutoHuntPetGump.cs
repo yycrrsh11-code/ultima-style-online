@@ -146,6 +146,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         public override void OnButtonClick(int buttonID)
         {
+            if (IsDisposed) return;
             AutoHuntManager manager = World.AutoHuntManager;
             AutoHuntSettings settings = manager.Settings;
             if (buttonID == ButtonClose)
@@ -189,6 +190,7 @@ namespace ClassicUO.Game.UI.Gumps
             }
 
             UpdateText();
+            ProfileManager.SaveAutomationSettingsIfChanged(immediate: true);
         }
 
         private bool TryHandlePetRowButton(AutoHuntManager manager, int buttonID)
@@ -307,7 +309,8 @@ namespace ClassicUO.Game.UI.Gumps
             NiceButton button = new NiceButton(x, y, width, height, ButtonAction.Activate, text, hue: 0x0481, font: 1)
             {
                 ButtonParameter = id,
-                IsSelectable = false
+                IsSelectable = false,
+                RequireReleaseInside = true
             };
             Add(button);
             return button;

@@ -150,6 +150,8 @@ namespace ClassicUO.Game.UI.Gumps
 
         public override void OnButtonClick(int buttonID)
         {
+            if (IsDisposed || !_buttons.TryGetValue(buttonID, out NiceButton pressed)
+                || !pressed.IsVisible || !pressed.IsEnabled) return;
             AutoHuntSettings settings = World.AutoHuntManager.Settings;
             if (World.AutoHuntManager.IsActive && IsSessionLockedButton(buttonID)) return;
             _layoutDirty = true;
@@ -238,6 +240,7 @@ namespace ClassicUO.Game.UI.Gumps
             }
 
             UpdateText();
+            ProfileManager.SaveAutomationSettingsIfChanged(immediate: true);
         }
 
         private static bool IsSessionLockedButton(int id)
@@ -322,11 +325,11 @@ namespace ClassicUO.Game.UI.Gumps
             AutoHuntPreset[] values = { AutoHuntPreset.Warrior, AutoHuntPreset.Archer, AutoHuntPreset.Mage, AutoHuntPreset.Tamer, AutoHuntPreset.Bard, AutoHuntPreset.Hybrid };
             for (int i = 0; i < presets.Length; i++) SetToggle(presets[i], settings.Preset == values[i], false);
             bool awaitingApproval = hunt.IsAwaitingServerSession;
-            _startPauseButton.IsEnabled = !awaitingApproval;
+            _startPauseButton.IsEnabled = !awaitingApproval && !hunt.IsAwaitingServerStop;
             _stopButton.IsEnabled = active;
             foreach (NiceButton button in _configurationButtons)
                 if (IsSessionLockedButton(button.ButtonParameter)) button.IsEnabled = !active;
-            SetText(_startPauseButton.TextLabel, awaitingApproval ? "승인 대기" : hunt.State == AutoHuntState.Paused ? "재개" : hunt.IsRunning ? "일시정지" : "사냥 시작");
+            SetText(_startPauseButton.TextLabel, hunt.IsAwaitingServerStop ? "중지 확인 중" : awaitingApproval ? "승인 대기" : hunt.State == AutoHuntState.Paused ? "재개" : hunt.IsRunning ? "일시정지" : "사냥 시작");
         }
 
         private static void SetText(Label label, string value)
@@ -347,7 +350,8 @@ namespace ClassicUO.Game.UI.Gumps
             Add(frame);
             var button = new NiceButton(x, y, width, height, ButtonAction.Activate, text, groupnumber: id, hue: 0x0481, font: 1)
             {
-                ButtonParameter = id
+                ButtonParameter = id,
+                RequireReleaseInside = true
             };
             Add(button);
             _buttons[id] = button;
