@@ -6856,7 +6856,7 @@ namespace ClassicUO.Network
                             case 18:
                             case 2210:
                             case 1348:
-                                lvl = "Seeker of ";
+                                lvl = "탐구자";
 
                                 break;
 
@@ -6868,7 +6868,7 @@ namespace ClassicUO.Network
                             case 618:
                             case 2212:
                             case 1352:
-                                lvl = "Follower of ";
+                                lvl = "추종자";
 
                                 break;
 
@@ -6879,18 +6879,18 @@ namespace ClassicUO.Network
                             case 318:
                             case 67:
                             case 98:
-                                lvl = "Knight of ";
+                                lvl = "기사";
 
                                 break;
 
                             case 2406:
                                 if (pic.Graphic == 0x6F)
                                 {
-                                    lvl = "Seeker of ";
+                                    lvl = "탐구자";
                                 }
                                 else
                                 {
-                                    lvl = "Knight of ";
+                                    lvl = "기사";
                                 }
 
                                 break;
@@ -6947,10 +6947,10 @@ namespace ClassicUO.Network
 
                         if (string.IsNullOrEmpty(s))
                         {
-                            s = "Unknown virtue";
+                            s = "알 수 없는 덕목";
                         }
 
-                        pic.SetTooltip(lvl + s, 100);
+                        pic.SetTooltip(string.IsNullOrEmpty(lvl) ? s : s + "의 " + lvl, 100);
                     }
                     else
                     {

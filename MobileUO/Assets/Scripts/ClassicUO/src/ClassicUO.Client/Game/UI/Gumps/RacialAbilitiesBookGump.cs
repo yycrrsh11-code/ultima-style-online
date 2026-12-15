@@ -13,14 +13,14 @@ namespace ClassicUO.Game.UI.Gumps
 {
     internal class RacialAbilitiesBookGump : Gump
     {
-        private static readonly string[] _humanNames = { "Strong Back", "Tough", "Workhorse", "Jack of All Trades" };
+        private static readonly string[] _humanNames = { "튼튼한 허리", "강인함", "근면함", "다재다능" };
         private static readonly string[] _elfNames =
         {
-            "Night Sight", "Infused with Magic",
-            "Knowledge of Nature", "Difficult to Track",
-            "Perception", "Wisdom"
+            "야간 시야", "마력의 축복",
+            "자연 지식", "추적 저항",
+            "감지", "지혜"
         };
-        private static readonly string[] _gargoyleNames = { "Flying", "Berserk", "Master Artisan", "Deadly Aim", "Mystic Insight" };
+        private static readonly string[] _gargoyleNames = { "비행", "광폭화", "장인", "치명적 조준", "신비한 통찰" };
         private int _abilityCount = 4;
         private int _dictionaryPagesCount = 1;
         private GumpPic _pageCornerLeft, _pageCornerRight;
@@ -77,7 +77,7 @@ namespace ClassicUO.Game.UI.Gumps
                     }
 
 
-                    Label text = new Label(ResGumps.Index, false, 0x0288, font: 6) { X = indexX, Y = 10 };
+                    Label text = new Label(ResGumps.Index, true, 0x0288, font: 1) { X = indexX, Y = 10 };
                     Add(text, page);
 
                     for (int i = 0; i < abilityOnPage; i++)
@@ -97,11 +97,11 @@ namespace ClassicUO.Game.UI.Gumps
                         text = new HoveredLabel
                         (
                             GetAbilityName(offs, ref passive),
-                            false,
+                            true,
                             0x0288,
                             0x33,
                             0x0288,
-                            font: 9
+                            font: 1
                         )
                         {
                             X = dataX,
@@ -143,17 +143,17 @@ namespace ClassicUO.Game.UI.Gumps
                 Label text = new Label
                 (
                     spellName,
-                    false,
+                    true,
                     0x0288,
                     100,
-                    6
+                    1
                 ) { X = iconTextX, Y = 34 };
 
                 Add(text, page1);
 
                 if (passive)
                 {
-                    text = new Label(ResGumps.Passive, false, 0x0288, font: 6)
+                    text = new Label(ResGumps.Passive, true, 0x0288, font: 1)
                     {
                         X = iconTextX,
                         Y = 64

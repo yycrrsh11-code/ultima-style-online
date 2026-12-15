@@ -1586,7 +1586,7 @@ namespace ClassicUO.Game.UI.Gumps
             box.WantUpdateSize = true;
             rightArea.Add(box);
 
-            SettingsSection section = AddSettingsSection(box, "Game window");
+            SettingsSection section = AddSettingsSection(box, "게임 화면");
 
             section.Add
             (
@@ -2539,7 +2539,7 @@ namespace ClassicUO.Game.UI.Gumps
             _useAlternateJournalTextBorder = AddCheckBox
             (
                 rightArea,
-                "Add text border to alternate journal text",
+                "일지 글자에 테두리 표시",
                 _currentProfile.UseAlternateJournalTextBorder,
                 startX,
                 startY
@@ -2552,7 +2552,7 @@ namespace ClassicUO.Game.UI.Gumps
             _useLargeSystemChatTextBox = AddCheckBox
             (
                 rightArea,
-                "Use large system chat text box",
+                "큰 채팅 입력창 사용",
                 _currentProfile.UseLargeSystemChatTextBox,
                 startX,
                 startY

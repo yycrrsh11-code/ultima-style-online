@@ -351,8 +351,8 @@ namespace ClassicUO.Game.UI.Gumps
             }, false);
 
             // MobileUO: added zoom buttons
-            _options["zoom_in"] = new ContextMenuItemEntry("Zoom In (+)", () => OnMouseWheel(MouseEventType.WheelScrollUp));
-            _options["zoom_out"] = new ContextMenuItemEntry("Zoom Out (-)", () => OnMouseWheel(MouseEventType.WheelScrollDown));
+            _options["zoom_in"] = new ContextMenuItemEntry("지도 확대 (+)", () => OnMouseWheel(MouseEventType.WheelScrollUp));
+            _options["zoom_out"] = new ContextMenuItemEntry("지도 축소 (-)", () => OnMouseWheel(MouseEventType.WheelScrollDown));
         }
 
         public void GoToMarker(int x, int y, bool isManualType)
@@ -720,8 +720,12 @@ namespace ClassicUO.Game.UI.Gumps
             );
         }
 
+        private RenderedText _koreanMapLoadingText;
+
         public override void Dispose()
         {
+            _koreanMapLoadingText?.Destroy();
+            _koreanMapLoadingText = null;
             SaveSettings();
             World.WMapManager.SetEnable(false);
 
@@ -1966,17 +1970,10 @@ namespace ClassicUO.Game.UI.Gumps
             {
                 if (batcher.ClipBegin(gX, gY, gWidth, gHeight))
                 {
-                    var str = "Please wait, I'm making the map file...".AsSpan();
-                    //str = str[..(str.Length - (int)_mapLoadingTime % 3)];
-
-                    //if (Time.Ticks > _mapLoadingTime)
-                    //    _mapLoadingTime = Time.Ticks + 1000;
-
-                    var strSize = Fonts.Bold.MeasureString(str);
-                    var pos = strSize * -0.5f;
-                    pos.X += gX + halfWidth;
-                    pos.Y += gY + halfHeight;
-                    batcher.DrawString(Fonts.Bold, str, pos, new Vector3(38, 1, 1));
+                    if (_koreanMapLoadingText == null)
+                        _koreanMapLoadingText = RenderedText.Create("지도 생성 중입니다...", 0x0481, 1, true);
+                    _koreanMapLoadingText.Draw(batcher, (int)(gX + halfWidth - _koreanMapLoadingText.Width / 2),
+                        (int)(gY + halfHeight - _koreanMapLoadingText.Height / 2), 1f);
 
                     batcher.ClipEnd();
                 }

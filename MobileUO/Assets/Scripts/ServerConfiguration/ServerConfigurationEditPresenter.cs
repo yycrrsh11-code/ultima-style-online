@@ -360,13 +360,13 @@ public class ServerConfigurationEditPresenter : MonoBehaviour
         var serverName = serverNameInputField.text;
         if (string.IsNullOrWhiteSpace(serverName))
         {
-            validationError = "Server Name cannot be empty.";
+            validationError = "서버 이름을 입력하세요.";
             return false;
         }
 
         if (serverName.IndexOfAny(Path.GetInvalidPathChars()) != -1)
         {
-            validationError = "Server Name contains illegal characters for filesystem path.";
+            validationError = "서버 이름에 사용할 수 없는 문자가 포함되어 있습니다.";
             return false;
         }
 
@@ -374,7 +374,7 @@ public class ServerConfigurationEditPresenter : MonoBehaviour
         configsWithSameName.Remove(serverConfigurationToEdit);
         if (configsWithSameName.Count > 0)
         {
-            validationError = "Server Name cannot be the same as that of another configuration.";
+            validationError = "이미 등록된 서버 이름입니다.";
             return false;
         }
 
@@ -382,7 +382,7 @@ public class ServerConfigurationEditPresenter : MonoBehaviour
         var uoServerUrl = uoServerUrlInputField.text;
         if (string.IsNullOrWhiteSpace(uoServerUrl))
         {
-            validationError = "UO Server Address cannot be empty.";
+            validationError = "게임 서버 주소를 입력하세요.";
             return false;
         }
 
@@ -390,13 +390,13 @@ public class ServerConfigurationEditPresenter : MonoBehaviour
         var uoServerPort = uoServerPortInputField.text;
         if (int.TryParse(uoServerPort, out var uoServerPortResult) == false)
         {
-            validationError = "UO Server port is not valid.";
+            validationError = "게임 서버 포트가 올바르지 않습니다.";
             return false;
         }
 
         if (uoServerPortResult < 0 || uoServerPortResult > 65535)
         {
-            validationError = "UO Server port needs to be between 0 and 65535";
+            validationError = "게임 서버 포트는 0~65535 범위여야 합니다.";
             return false;
         }
 
@@ -409,7 +409,7 @@ public class ServerConfigurationEditPresenter : MonoBehaviour
             fileDownloadServerUrl = fileDownloadServerUrl.Replace("https://", "");
             if (string.IsNullOrWhiteSpace(fileDownloadServerUrl))
             {
-                validationError = "File Download Server Address cannot be empty.";
+                validationError = "파일 다운로드 서버 주소를 입력하세요.";
                 return false;
             }
 
@@ -420,7 +420,7 @@ public class ServerConfigurationEditPresenter : MonoBehaviour
             catch (Exception e)
             {
                 Debug.LogException(e);
-                validationError = "File Download Server Address is not valid";
+                validationError = "파일 다운로드 서버 주소가 올바르지 않습니다.";
                 return false;
             }
 
@@ -428,13 +428,13 @@ public class ServerConfigurationEditPresenter : MonoBehaviour
             var fileServerPort = fileDownloadServerPortInputField.text;
             if (int.TryParse(fileServerPort, out var fileServerPortResult) == false)
             {
-                validationError = "File Download Server port is not valid.";
+                validationError = "파일 다운로드 서버 포트가 올바르지 않습니다.";
                 return false;
             }
 
             if (fileServerPortResult < 0 || fileServerPortResult > 65535)
             {
-                validationError = "File Download Server port needs to be between 0 and 65535";
+                validationError = "파일 다운로드 서버 포트는 0~65535 범위여야 합니다.";
                 return false;
             }
         }
@@ -443,7 +443,7 @@ public class ServerConfigurationEditPresenter : MonoBehaviour
         var clientVersion = clientVersionInputField.text;
         if (ClientVersionHelper.IsClientVersionValid(clientVersion, out _) == false)
         {
-            validationError = "Client Version is not valid";
+            validationError = "클라이언트 버전이 올바르지 않습니다.";
             return false;
         }
 

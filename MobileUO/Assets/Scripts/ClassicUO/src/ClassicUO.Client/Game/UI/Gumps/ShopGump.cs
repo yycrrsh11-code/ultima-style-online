@@ -280,7 +280,7 @@ namespace ClassicUO.Game.UI.Gumps
                 (leftTop.Y + leftTop.Height) - 18,
                 18,
                 16,
-                "Scroll Up",
+                "위로 스크롤",
                 ALPHA_HIT_BUTTON
             );
             _leftDown = new HitBox(
@@ -288,7 +288,7 @@ namespace ClassicUO.Game.UI.Gumps
                 _leftBottom.Y,
                 18,
                 16,
-                "Scroll Down",
+                "아래로 스크롤",
                 ALPHA_HIT_BUTTON
             );
 
@@ -297,7 +297,7 @@ namespace ClassicUO.Game.UI.Gumps
                 (rightTop.Y + rightTop.Height) - 18,
                 18,
                 16,
-                "Scroll Up",
+                "위로 스크롤",
                 ALPHA_HIT_BUTTON
             );
             _rightDown = new HitBox(
@@ -305,7 +305,7 @@ namespace ClassicUO.Game.UI.Gumps
                 _rightBottom.Y,
                 18,
                 16,
-                "Scroll Down",
+                "아래로 스크롤",
                 ALPHA_HIT_BUTTON
             );
 

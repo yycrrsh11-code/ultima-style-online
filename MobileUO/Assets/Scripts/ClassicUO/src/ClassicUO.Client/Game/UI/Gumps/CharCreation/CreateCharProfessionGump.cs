@@ -51,7 +51,7 @@ namespace ClassicUO.Game.UI.Gumps.CharCreation
 
             Add
             (
-                new Label(localization.GetString(3000326, "Choose a Trade for Your Character"), unicode, hue, font: font)
+                new Label(localization.GetString(3000326, "캐릭터의 직업을 선택하세요"), unicode, hue, font: font)
                 {
                     X = 158,
                     Y = 132

@@ -190,7 +190,7 @@ namespace ClassicUO.Game.UI.Gumps.CharCreation
                 }
             }
 
-            var skillNames = _skillList.Select(s => s.Name).ToArray();
+            var skillNames = _skillList.Select(s => KoreanGameNames.Skill(s.Name)).ToArray();
 
             int y = 172;
             _skillSliders = new HSliderBar[CharCreationGump._skillsCount];
@@ -209,7 +209,7 @@ namespace ClassicUO.Game.UI.Gumps.CharCreation
                         -1,
                         200,
                         false,
-                        "Click here"
+                        "기술 선택"
                     )
                 );
 

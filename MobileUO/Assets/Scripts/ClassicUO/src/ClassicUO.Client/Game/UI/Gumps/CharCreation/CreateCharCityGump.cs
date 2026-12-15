@@ -17,7 +17,7 @@ namespace ClassicUO.Game.UI.Gumps.CharCreation
     internal class CreateCharSelectionCityGump : Gump
     {
         private readonly List<CityControl> _cityControls = new List<CityControl>();
-        private readonly string[] _cityNames = { "Felucca", "Trammel", "Ilshenar", "Malas", "Tokuno", "Ter Mur" };
+        private readonly string[] _cityNames = { "펠루카", "트라멜", "일셰나", "말라스", "토쿠노", "테르 무르" };
         private readonly Label _facetName;
         private readonly HtmlControl _htmlControl;
         private readonly LoginScene _scene;

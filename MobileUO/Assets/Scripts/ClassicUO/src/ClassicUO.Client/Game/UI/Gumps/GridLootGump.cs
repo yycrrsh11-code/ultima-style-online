@@ -429,7 +429,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         private string GetCorpseName()
         {
-            return _corpse.Name?.Length > 0 ? _corpse.Name : "a corpse";
+            return _corpse.Name?.Length > 0 ? _corpse.Name : "시체";
         }
 
         // MobileUO: only loot item if user clicks it twice
