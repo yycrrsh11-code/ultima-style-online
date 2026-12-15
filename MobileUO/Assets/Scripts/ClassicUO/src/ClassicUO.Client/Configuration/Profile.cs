@@ -56,6 +56,10 @@ namespace ClassicUO.Configuration
 
         // Character profile data; existing profile files receive defaults when this field is absent.
         public AutoHuntSettings AutoHunt { get; set; } = new AutoHuntSettings();
+        // Zero = empty, positive = spell ID, negative = -(skill index + 1).
+        public int[] MobileQuickSlots { get; set; } = new int[8];
+        public int MobileQuickSlotsX { get; set; } = -1;
+        public int MobileQuickSlotsY { get; set; } = -1;
 
         // sounds
         public bool EnableSound { get; set; } = true;
