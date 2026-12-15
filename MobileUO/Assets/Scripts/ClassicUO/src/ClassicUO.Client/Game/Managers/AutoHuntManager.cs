@@ -864,6 +864,7 @@ namespace ClassicUO.Game.Managers
             }
 
             State = AutoHuntState.Searching;
+            _action = "대상 탐색";
             _lastReason = "사냥 재개";
             return true;
         }
@@ -1206,6 +1207,34 @@ namespace ClassicUO.Game.Managers
             _lastReason = Settings.UseAllowedGraphics ? "대상 목록 필터를 켰습니다" : "대상 목록 필터를 껐습니다";
         }
 
+        public string StatusTitle => _awaitingServerSession ? "서버 승인 대기" : StateText(State);
+
+        public string StatusDetail
+        {
+            get
+            {
+                if (!IsRunning) return _awaitingServerSession ? "자동사냥 세션 요청 중" : StateText(State);
+                if (_awaitingInstrumentSelection) return "악기 선택 응답 대기";
+                if (_awaitingTargetCursor) return (_action ?? "기술 사용") + " / 대상 지정 대기";
+                if (_awaitingBardResult) return (_pendingBardActionName ?? "바드 기술") + " / 결과 대기";
+                if (!string.IsNullOrEmpty(_pendingRegisteredSkillRuleId)) return "등록 기술의 대상 요청 대기";
+                if (_awaitingToolResult) return "채집·가공 결과 대기";
+                if (_pendingLoot.Count > 0) return "전리품 획득 확인 중";
+                return string.IsNullOrEmpty(_action) ? "대기" : _action;
+            }
+        }
+
+        public string StatusTargetName => _world.Mobiles.Get(_targetSerial)?.Name ?? "없음";
+
+        public string StatusElapsedText
+        {
+            get
+            {
+                long seconds = _startedAt == 0 ? 0 : Math.Max(0, (Now - _startedAt) / 1000);
+                return string.Format("{0:00}:{1:00}:{2:00}", seconds / 3600, seconds / 60 % 60, seconds % 60);
+            }
+        }
+
         public string GetStatusText()
         {
             string targetName = _world.Mobiles.Get(_targetSerial)?.Name ?? "없음";
@@ -1394,7 +1423,7 @@ namespace ClassicUO.Game.Managers
                     _lastReason = "공격 마법 대상 응답 시간 초과 - 다시 시전합니다";
                     _nextAction = Now + ActionIntervalMs;
                 }
-                else if (string.IsNullOrEmpty(_lastReason)) _lastReason = "대상 지정 시간 초과";
+                else _lastReason = "대상 지정 시간 초과 - 다시 시도합니다";
             }
 
             // Do not issue another skill/item/loot request while the server still owns
@@ -1560,8 +1589,16 @@ namespace ClassicUO.Game.Managers
                 return;
             }
 
-            State = AutoHuntState.Searching;
-            _action = "설정된 공격 행동 대기";
+            if (_autoAttackInProgress && _attackRequestedTarget == target.Serial && CanUseBasicAttack())
+            {
+                State = AutoHuntState.Combat;
+                _action = "일반 공격 진행 중";
+            }
+            else
+            {
+                State = AutoHuntState.Searching;
+                _action = "설정된 공격 조건 / 재사용 시간 대기";
+            }
             _nextAction = Now + ActionIntervalMs;
         }
 
