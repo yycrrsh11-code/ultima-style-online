@@ -133,13 +133,14 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
         ):
             self.assertIn(guard, self.manager)
 
-    def test_loot_requests_use_corpse_mapping_and_existing_grab_packet(self):
-        self.assertIn("CorpseManager.GetCorpseObject(killedSerial)", self.manager)
-        self.assertIn("GetDirectContents(corpse)", self.manager)
-        self.assertIn("item.Graphic == 0x0EED", self.manager)
-        self.assertIn("_lootRequests.Contains(item.Serial)", self.manager)
-        self.assertIn("GameActions.GrabItem", self.manager)
-        self.assertIn("_world.Player.AutoOpenedCorpses.Add(corpse.Serial)", self.manager)
+    def test_auto_hunt_delegates_loot_to_server_without_client_grab(self):
+        self.assertIn("Send_AutoHuntSessionRequest(5", self.manager)
+        self.assertIn("if (operation == 5)", self.manager)
+        self.assertNotIn("UpdateLoot();", self.manager)
+        self.assertNotIn("new AutoHuntLootGump", self.gump)
+        self.assertNotIn("ButtonLootGold", self.gump)
+        self.assertNotIn("ButtonLootSettings", self.gump)
+        self.assertIn("if (State == AutoHuntState.Looting) State = AutoHuntState.Searching;", self.manager)
 
     def test_manual_game_actions_pause_but_manager_actions_are_guarded(self):
         self.assertIn("NotifyManualInput()", self.actions)
@@ -406,7 +407,7 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
 
 
     def test_automatic_pet_orders_wait_for_server_session_and_use_session_token(self):
-        self.assertIn("Send_AutoHuntSessionRequest(1", self.manager)
+        self.assertIn("Send_AutoHuntSessionRequest(5", self.manager)
         self.assertIn("ReceiveServerSessionResult", self.manager)
         self.assertIn("_serverSessionDeadline", self.manager)
         self.assertIn("Send_AutoHuntSessionRequest(2", self.manager)

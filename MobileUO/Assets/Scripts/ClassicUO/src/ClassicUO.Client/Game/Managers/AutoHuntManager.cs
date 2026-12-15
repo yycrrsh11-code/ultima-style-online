@@ -1248,6 +1248,7 @@ namespace ClassicUO.Game.Managers
 
         public void OnTargetCursorCancelled()
         {
+            _manualSpellTarget = 0;
             if (!string.IsNullOrEmpty(_pendingRegisteredSkillRuleId))
             {
                 ClearPendingRegisteredSkill();
@@ -1450,6 +1451,16 @@ namespace ClassicUO.Game.Managers
                 return "캐릭터 상태 또는 연결을 확인하세요";
             if (_manualSpellTarget != 0 || Now < _manualAttackNext || _world.TargetManager.IsTargeting)
                 return "시전 또는 대상 지정 대기 중";
+            if (mode < -2 || mode > 8) return "공격 방식을 다시 설정하세요";
+            if (IsRunning || _awaitingServerSession)
+            {
+                // An automatic spell may still be awaiting its server cursor.
+                // Do not start a manual spell in the same transition.
+                bool pending = _awaitingTargetCursor || !string.IsNullOrEmpty(_pendingRegisteredSkillRuleId);
+                NotifyManualInput();
+                _manualAttackNext = Now + (pending ? 12000 : 500);
+                return "자동사냥 일시정지: 다시 눌러 공격하세요";
+            }
             var target = _world.Mobiles.Get(_world.TargetManager.SelectedTarget);
             if (!ManualAttackable(target)) target = _world.Mobiles.Get(_world.TargetManager.LastTargetInfo.Serial);
             if (!ManualAttackable(target)) target = _world.Mobiles.Values.Where(ManualAttackable)
@@ -1484,7 +1495,10 @@ namespace ClassicUO.Game.Managers
             }
             if (mode == -1)
             {
-                GameActions.UsePrimaryAbility(_world);
+                if (_world.Player.PrimaryAbility == Ability.Invalid) return "사용할 무기 특수기가 없습니다";
+                // The native call is a toggle; never turn off an armed ability.
+                if (((byte)_world.Player.PrimaryAbility & 0x80) == 0)
+                    GameActions.UsePrimaryAbility(_world);
                 GameActions.Attack(_world, target.Serial);
                 return "특수기: " + target.Name;
             }
@@ -1515,7 +1529,11 @@ namespace ClassicUO.Game.Managers
             // Never consume a beneficial, neutral, item or ground cursor.
             if (_world.TargetManager.TargetingType != TargetType.Harmful
                 || _world.TargetManager.TargetingState != CursorTarget.Object) return;
-            if (ManualAttackable(_world.Mobiles.Get(serial))) _world.TargetManager.Target(serial);
+            if (ManualAttackable(_world.Mobiles.Get(serial)))
+            {
+                _world.TargetManager.Target(serial);
+                _manualAttackNext = Now + 1000;
+            }
             else _world.TargetManager.CancelTarget();
         }
 

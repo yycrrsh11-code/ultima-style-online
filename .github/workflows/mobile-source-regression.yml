@@ -1,0 +1,19 @@
+name: Mobile source regression checks
+on:
+  push:
+    branches: [unity-client]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Five integration source checks
+        run: python -m unittest discover -s MobileUO/Tools -p test_mobile_attack_integration.py -v
+      - name: Existing auto-hunt source regression suite
+        run: python -m unittest discover -s MobileUO/Tools -p test_auto_hunt_regressions.py -v
