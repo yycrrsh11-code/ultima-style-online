@@ -65,6 +65,9 @@ namespace Server.Mobiles
             PacketHandlers.RegisterExtended(SessionPetOrderRequestSubcommand, true, HandleSessionPetOrderRequest);
             PacketHandlers.RegisterExtended(SessionActionRequestSubcommand, true, HandleSessionActionRequest);
             EventSink.Disconnected += OnDisconnected;
+            Server.Commands.CommandSystem.Register("AutoGold", AccessLevel.Player, ToggleGoldLoot);
+            Server.Commands.CommandSystem.Register("RecoverCorpse", AccessLevel.Player, RecoverOwnCorpse);
+            Timer.DelayCall(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2), TickGoldLoot);
         }
 
         private static void OnDisconnected(DisconnectedEventArgs args)
@@ -75,6 +78,7 @@ namespace Server.Mobiles
                 return;
             }
 
+            GoldLootEnabled.Remove(owner.Serial);
             lock (RateLimitLock)
             {
                 LastRequests.Remove(owner.Serial);
@@ -442,6 +446,149 @@ namespace Server.Mobiles
             return DispatchSessionNative(state, b);
         }
 
+
+        // Keep the client's existing item filters. Server-only optional gold pickup
+        // uses the same native lift/drop path as manual looting and never takes PvP loot.
+        private static readonly HashSet<Serial> GoldLootEnabled = new HashSet<Serial>();
+
+        private static bool HasMonsterLootRights(Mobile owner, Corpse corpse)
+        {
+            if (corpse == null || corpse.Deleted || corpse.IsCriminalAction(owner)) return false;
+            BaseCreature creature = corpse.Owner as BaseCreature;
+            if (creature == null || creature.Controlled || creature.Summoned || corpse.Aggressors == null)
+                return false;
+            if (corpse.Aggressors.Contains(owner)) return true;
+            var party = Server.Engines.PartySystem.Party.Get(owner);
+            if (party != null)
+                foreach (Mobile participant in corpse.Aggressors)
+                    if (participant != null && party.Contains(participant)) return true;
+            return false;
+        }
+
+        private static bool CanReachLoot(Mobile owner, Corpse corpse)
+        {
+            return owner.Alive && owner.Map != null && owner.Map != Map.Internal &&
+                corpse != null && !corpse.Deleted && corpse.Map == owner.Map &&
+                owner.InRange(corpse.GetWorldLocation(), 2) &&
+                owner.CanSee(corpse) && owner.InLOS(corpse);
+        }
+
+        private static void ToggleGoldLoot(Server.Commands.CommandEventArgs e)
+        {
+            Mobile owner = e.Mobile;
+            if (!(owner is PlayerMobile) || owner.NetState == null) return;
+            if (GoldLootEnabled.Remove(owner.Serial))
+                owner.SendMessage("서버 자동 골드 습득: 꺼짐");
+            else
+            {
+                GoldLootEnabled.Add(owner.Serial);
+                owner.SendMessage("서버 자동 골드 습득: 켜짐 (2칸 이내, 재접속 시 해제)");
+            }
+        }
+
+        private static void RecoverOwnCorpse(Server.Commands.CommandEventArgs e)
+        {
+            Mobile owner = e.Mobile;
+            if (!(owner is PlayerMobile) || owner.NetState == null || !owner.Alive ||
+                owner.Map == null || owner.Map == Map.Internal || owner.Backpack == null ||
+                owner.Holding != null)
+            {
+                owner.SendMessage("부활한 뒤 가방을 비우고 시체 근처에서 다시 시도하세요.");
+                return;
+            }
+            Corpse chosen = null;
+            IPooledEnumerable nearby = owner.Map.GetItemsInRange(owner.Location, 2);
+            try
+            {
+                foreach (Item item in nearby)
+                {
+                    Corpse corpse = item as Corpse;
+                    if (corpse == null || corpse.Owner != owner || !CanReachLoot(owner, corpse)) continue;
+                    if (chosen == null || corpse == owner.Corpse)
+                        chosen = corpse;
+                    if (chosen == owner.Corpse) break;
+                }
+            }
+            finally { nearby.Free(); }
+            if (chosen == null)
+            {
+                owner.SendMessage("2칸 이내에 회수할 자신의 시체가 없습니다.");
+                return;
+            }
+            // Native self-loot restores equipment and observes backpack capacity.
+            // No teleport, resurrection, insurance or corpse-decay changes.
+            chosen.Open(owner, true);
+        }
+
+        private static void TickGoldLoot()
+        {
+            foreach (Serial serial in new List<Serial>(GoldLootEnabled))
+            {
+                Mobile owner = World.FindMobile(serial);
+                if (owner == null || owner.Deleted || owner.NetState == null)
+                {
+                    GoldLootEnabled.Remove(serial);
+                    continue;
+                }
+                if (!owner.Alive || owner.Hidden || owner.Map == null || owner.Map == Map.Internal ||
+                    owner.Backpack == null || owner.Holding != null) continue;
+                try { TryCollectGold(owner); }
+                catch (Exception ex)
+                {
+                    GoldLootEnabled.Remove(serial);
+                    Console.WriteLine("AutoGold: disabled for {0}: {1}", serial, ex.GetType().Name);
+                    owner.SendMessage("자동 골드 습득 오류로 기능이 중지되었습니다.");
+                }
+            }
+        }
+
+        private static void TryCollectGold(Mobile owner)
+        {
+            Gold candidate = null;
+            IPooledEnumerable nearby = owner.Map.GetItemsInRange(owner.Location, 2);
+            try
+            {
+                foreach (Item item in nearby)
+                {
+                    Corpse corpse = item as Corpse;
+                    if (!CanReachLoot(owner, corpse) || !HasMonsterLootRights(owner, corpse)) continue;
+                    foreach (Item content in corpse.Items)
+                    {
+                        Gold gold = content as Gold;
+                        if (gold == null || gold.Deleted || !gold.Movable || !owner.CanSee(gold) ||
+                            !corpse.IsChildVisibleTo(owner, gold) || !corpse.CanLoot(owner, gold) ||
+                            !owner.Backpack.CheckHold(owner, gold, false, true)) continue;
+                        candidate = gold;
+                        break;
+                    }
+                    if (candidate != null) break;
+                }
+            }
+            finally { nearby.Free(); }
+            if (candidate == null) return;
+            // One stack per tick; use actual Drop result and always release holding.
+            try
+            {
+                owner.Lift(candidate, candidate.Amount, out bool rejected, out LRReason reason);
+                if (!rejected && owner.Holding == candidate)
+                    owner.Drop(owner.Backpack, new Point3D(-1, -1, 0));
+            }
+            finally { ReleaseBatchHolding(owner); }
+        }
+
+        private static void ReleaseBatchHolding(Mobile owner)
+        {
+            Item held = owner.Holding;
+            if (held == null) return;
+            bool shouldBounce = !held.Deleted && held.HeldBy == owner && held.Map == Map.Internal;
+            owner.Holding = null;
+            if (shouldBounce)
+            {
+                held.Bounce(owner);
+                held.ClearBounce();
+            }
+        }
+
         private static bool TrySessionLoot(NetState state, Mobile owner, AutoHuntSession session, byte[] lift, byte[] drop)
         {
             // Lift+drop are admitted as one batch; the existing Lift/Drop handlers
@@ -453,25 +600,19 @@ namespace Server.Mobiles
             Item item = World.FindItem(unchecked((int)UInt32At(lift, 1)));
             if (item == null || item.Deleted || UInt16At(lift, 5) == 0 || UInt16At(lift, 5) > item.Amount ||
                 !IsSessionCorpse(owner, session, item.Parent as Corpse)) return false;
+            Corpse source = (Corpse)item.Parent;
+            if ((source.Owner != owner && !HasMonsterLootRights(owner, source)) ||
+                !source.CanLoot(owner, item) || !source.IsChildVisibleTo(owner, item) ||
+                !owner.CanSee(item) || !item.Movable) return false;
             try
             {
-                if (!DispatchSessionNative(state, lift) || owner.Holding == null) return false;
+                if (!DispatchSessionNative(state, lift) || owner.Holding != item) return false;
                 return DispatchSessionNative(state, drop);
             }
             finally
             {
                 // Holding was null at entry; any newly held item belongs to this batch.
-                Item held = owner.Holding;
-                if (held != null)
-                {
-                    bool shouldBounce = !held.Deleted && held.HeldBy == owner && held.Map == Map.Internal;
-                    owner.Holding = null;
-                    if (shouldBounce)
-                    {
-                        held.Bounce(owner);
-                        held.ClearBounce();
-                    }
-                }
+                ReleaseBatchHolding(owner);
             }
         }
 
