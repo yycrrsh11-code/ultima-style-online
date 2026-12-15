@@ -229,6 +229,16 @@ namespace ClassicUO.Game.UI.Gumps
             SetInScreen();
         }
 
+        internal static Skill FindShortcutSkill(World world, int code)
+        {
+            if (code >= 0 || world.Player?.Skills == null) return null;
+            long index = -(long)code - 1;
+            if (index > int.MaxValue) return null;
+            foreach (Skill skill in world.Player.Skills)
+                if (skill != null && skill.Index == index) return skill;
+            return null;
+        }
+
         internal static string NameOf(World world, int code)
         {
             if (code == 0) return "등록";
@@ -237,10 +247,8 @@ namespace ClassicUO.Game.UI.Gumps
                 SpellDefinition spell = SpellDefinition.FullIndexGetSpell(code);
                 return spell != null && spell.ID == code ? KoreanGameNames.Spell(spell.Name) : "없는 주문";
             }
-            long index = -(long)code - 1;
-            var skills = world.Player?.Skills;
-            return skills != null && index >= 0 && index < skills.Length && skills[(int)index] != null
-                ? KoreanGameNames.Skill(skills[(int)index].Name) : "없는 기술";
+            Skill skill = FindShortcutSkill(world, code);
+            return skill != null ? KoreanGameNames.Skill(skill.Name) : "없는 기술";
         }
 
         private NiceButton AddQuickButton(string text, int x, int y, int w, int h, int id)
@@ -329,14 +337,13 @@ namespace ClassicUO.Game.UI.Gumps
             }
             else
             {
-                long index = -(long)code - 1;
-                var skills = World.Player.Skills;
-                if (skills == null || index < 0 || index >= skills.Length || skills[(int)index] == null || !skills[(int)index].IsClickable)
+                Skill skill = FindShortcutSkill(World, code);
+                if (skill == null || !skill.IsClickable)
                 {
                     _notice.Text = "사용할 수 없는 기술입니다";
                     return;
                 }
-                GameActions.UseSkill((int)index);
+                GameActions.UseSkill(skill.Index);
             }
             _nextUseAt = now + 350;
             _notice.Text = "사용 요청: " + NameOf(World, code);
@@ -347,6 +354,7 @@ namespace ClassicUO.Game.UI.Gumps
             if (IsDisposed) return;
             if (_ownerProfile == null || _ownerProfile != ProfileManager.CurrentProfile) { Dispose(); return; }
             base.Update();
+            if (!IsDisposed && UnityEngine.Application.isMobilePlatform) SetInScreen();
         }
 
         public override void Dispose()
@@ -394,7 +402,11 @@ namespace ClassicUO.Game.UI.Gumps
             else if (world.Player?.Skills != null)
             {
                 foreach (Skill skill in world.Player.Skills)
-                    if (skill != null && skill.IsClickable) _entries.Add(-(skill.Index + 1));
+                    if (skill != null && skill.IsClickable && skill.Index >= 0 && skill.Index < int.MaxValue)
+                    {
+                        int code = -(skill.Index + 1);
+                        if (!_entries.Contains(code)) _entries.Add(code);
+                    }
             }
             _pages = Math.Max(1, (_entries.Count + PageSize - 1) / PageSize);
             _page = Math.Max(0, Math.Min(page, _pages - 1));
@@ -448,7 +460,7 @@ namespace ClassicUO.Game.UI.Gumps
                 return;
             }
             int index = _page * PageSize + id - 100;
-            if (id != 5 && (id < 100 || id >= 100 + PageSize || index >= _entries.Count)) return;
+            if (id != 5 && (id < 100 || id >= 100 + PageSize || index < 0 || index >= _entries.Count)) return;
             if (_slot < 0 || _slot >= MobileQuickSlotsGump.Slots.Length) return;
             if (id != 5)
             {
@@ -461,10 +473,13 @@ namespace ClassicUO.Game.UI.Gumps
                 }
                 if (code < 0)
                 {
-                    long skillIndex = -(long)code - 1;
-                    var skills = World.Player?.Skills;
-                    if (skills == null || skillIndex < 0 || skillIndex >= skills.Length
-                        || skills[(int)skillIndex] == null || !skills[(int)skillIndex].IsClickable) return;
+                    Skill skill = MobileQuickSlotsGump.FindShortcutSkill(World, code);
+                    if (skill == null || !skill.IsClickable)
+                    {
+                        Dispose();
+                        UIManager.Add(new MobileQuickPickerGump(World, _slot, _spells, _page));
+                        return;
+                    }
                 }
             }
             MobileQuickSlotsGump.Slots[_slot] = id == 5 ? 0 : _entries[index];
