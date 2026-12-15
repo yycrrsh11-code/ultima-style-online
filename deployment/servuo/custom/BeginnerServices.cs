@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using Server.Commands;
 using Server.Gumps;
+using Server.Items;
+using Server.Multis;
 using Server.Mobiles;
 using Server.Network;
 
@@ -49,6 +51,93 @@ namespace Server.Custom
             EnsureService<Blacksmith>("대장장이", () => new Blacksmith());
             EnsureService<Provisioner>("잡화 상인", () => new Provisioner());
             EnsureService<Tinker>("공구 상인", () => new Tinker());
+            EnsureSoulForge();
+        }
+
+        // A real native one-tile soulforge (item 17607), recognized by the
+        // original Imbuing.CheckSoulForge. No private-house or royal bonus.
+        private static void EnsureSoulForge()
+        {
+            Map map = Map.Trammel;
+            foreach (Item item in World.Items.Values)
+            {
+                if (item.Deleted || item.Parent != null || item.Map != map
+                    || InnDistance(item.X, item.Y) > 16 || Math.Abs(item.Z - BritainInn.Z) > 5)
+                    continue;
+                int id = item.ItemID;
+                if ((id >= 0x4263 && id <= 0x4272) || (id >= 0x4277 && id <= 0x4286)
+                    || (id >= 17607 && id <= 17610))
+                {
+                    Console.WriteLine("BeginnerServices: existing soulforge at {0}.", item.Location);
+                    return;
+                }
+            }
+
+            // A public fixed station must not block the inn entrance or occupy
+            // private housing. Check doors, surface, mobiles and adjacent access.
+            for (int radius = 4; radius <= 16; radius++)
+            {
+                for (int dx = -radius; dx <= radius; dx++)
+                {
+                    for (int dy = -radius; dy <= radius; dy++)
+                    {
+                        if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != radius) continue;
+                        int x = BritainInn.X + dx, y = BritainInn.Y + dy;
+                        int ground = map.GetAverageZ(x, y);
+                        foreach (int z in new[] { BritainInn.Z, ground })
+                        {
+                            if (Math.Abs(z - BritainInn.Z) > 5) continue;
+                            var loc = new Point3D(x, y, z);
+                            if (!map.CanFit(loc, 20, true, true)
+                                || !Region.Find(loc, map).IsPartOf<Server.Regions.GuardedRegion>()
+                                || BaseHouse.FindHouseAt(loc, map, 20) != null
+                                || !map.LineOfSight(BritainInn, loc)) continue;
+                            bool doorNearby = false;
+                            var nearby = map.GetItemsInRange(loc, 2);
+                            try
+                            {
+                                foreach (Item item in nearby)
+                                    if (item is BaseDoor && Math.Abs(item.Z - z) <= 20)
+                                    {
+                                        doorNearby = true;
+                                        break;
+                                    }
+                            }
+                            finally { nearby.Free(); }
+                            if (doorNearby) continue;
+                            int clear = 0;
+                            if (map.CanSpawnMobile(x - 1, y, z)) clear++;
+                            if (map.CanSpawnMobile(x + 1, y, z)) clear++;
+                            if (map.CanSpawnMobile(x, y - 1, z)) clear++;
+                            if (map.CanSpawnMobile(x, y + 1, z)) clear++;
+                            if (clear < 3) continue;
+
+                            MiniSoulForge forge = null;
+                            try
+                            {
+                                forge = new MiniSoulForge();
+                                forge.Name = "브리튼 공용 소울포지";
+                                forge.Movable = false;
+                                foreach (AddonComponent component in forge.Components)
+                                {
+                                    component.Name = "공용 소울포지";
+                                    component.Movable = false;
+                                }
+                                forge.MoveToWorld(loc, map);
+                                Console.WriteLine("BeginnerServices: public soulforge placed at {0}.", loc);
+                                return;
+                            }
+                            catch (Exception ex)
+                            {
+                                if (forge != null && !forge.Deleted) forge.Delete();
+                                Console.WriteLine("BeginnerServices: soulforge placement failed: {0}", ex.Message);
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+            Console.WriteLine("BeginnerServices: no safe nearby tile for public soulforge; skipped.");
         }
 
         private static int InnDistance(int x, int y)
