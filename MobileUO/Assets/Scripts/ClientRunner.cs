@@ -297,13 +297,12 @@ public class ClientRunner : MonoBehaviour
             deltaTime = 0.050f;
         }
 
-        if (movementJoystick.isActiveAndEnabled && Client.Game.Scene is GameScene gameScene)
+        if (Client.Game.Scene is GameScene gameScene)
         {
-	        if (movementJoystick.Input != UnityEngine.Vector2.zero)
-	        {
-	            Client.Game.UO.World?.AutoHuntManager?.NotifyManualInput();
-	        }
-	        gameScene.JoystickInput = new Microsoft.Xna.Framework.Vector2(movementJoystick.Input.x, -1 * movementJoystick.Input.y);
+            var input = movementJoystick.isActiveAndEnabled ? movementJoystick.Input : UnityEngine.Vector2.zero;
+            if (input != UnityEngine.Vector2.zero)
+                Client.Game.UO.World?.AutoHuntManager?.NotifyManualInput();
+            gameScene.JoystickInput = new Microsoft.Xna.Framework.Vector2(input.x, -input.y);
         }
 
         var keymod = SDL.SDL_Keymod.KMOD_NONE;
