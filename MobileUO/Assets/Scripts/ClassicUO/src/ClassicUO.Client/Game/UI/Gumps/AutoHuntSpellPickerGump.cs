@@ -201,7 +201,7 @@ namespace ClassicUO.Game.UI.Gumps
             Height = 210;
             var profile = ProfileManager.CurrentProfile;
             X = profile == null || profile.MobileQuickSlotsX < 0 ? Math.Max(0, Client.Game.Window.ClientBounds.Width - Width - 12) : profile.MobileQuickSlotsX;
-            Y = profile == null || profile.MobileQuickSlotsY < 0 ? Math.Max(30, Client.Game.Window.ClientBounds.Height - Height - 12) : profile.MobileQuickSlotsY;
+            Y = profile == null || profile.MobileQuickSlotsY < 0 ? Math.Max(30, Client.Game.Window.ClientBounds.Height - Height - 112) : profile.MobileQuickSlotsY;
             Add(new ResizePic(0x0BB8) { Width = Width, Height = Height });
             Add(new Label("마법·기술 단축키", true, 0x0481, 168, 1) { X = 12, Y = 10 });
             _edit = AddQuickButton(_editing ? "사용 모드" : "등록·변경", 176, 5, 102, 28, 20);
@@ -366,6 +366,102 @@ namespace ClassicUO.Game.UI.Gumps
                 UIManager.GetGump<MobileQuickPickerGump>()?.Dispose();
             }
             base.Dispose();
+        }
+    }
+
+
+    // Compact HUD uses the same NiceButton release-inside behavior as shortcuts.
+    internal sealed class MobileAttackGump : Gump
+    {
+        private readonly Profile _profile;
+        private readonly Label _notice;
+        private readonly NiceButton _attack;
+        private readonly NiceButton _mode;
+        private long _nextRefresh;
+        private static readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
+
+        public MobileAttackGump(World world) : base(world, 0, 0)
+        {
+            _profile = ProfileManager.CurrentProfile;
+            AcceptMouseInput = true;
+            CanMove = false;
+            CanCloseWithRightClick = false;
+            CanCloseWithEsc = false;
+            WantUpdateSize = false;
+            Width = 194;
+            Height = 92;
+            Add(new ResizePic(0x0BB8) { Width = Width, Height = Height, AcceptMouseInput = false, Alpha = 0.65f });
+            AddButton("대상 변경", 4, 4, 86, 32, 1);
+            _mode = AddButton("공격 설정", 94, 4, 96, 32, 2);
+            _attack = AddButton("공격", 4, 40, 186, 33, 3);
+            _notice = new Label("", true, 0x0481, 184, 1, FontStyle.Cropped, TEXT_ALIGN_TYPE.TS_CENTER)
+                { X = 4, Y = 74, AcceptMouseInput = false };
+            Add(_notice);
+            RefreshMode();
+            Layout();
+        }
+
+        private NiceButton AddButton(string text, int x, int y, int w, int h, int id)
+        {
+            Add(new ResizePic(0x13BE) { X = x, Y = y, Width = w, Height = h, AcceptMouseInput = false, Alpha = 0.65f });
+            var button = new NiceButton(x, y, w, h, ButtonAction.Activate, text, hue: 0x0481, font: 1)
+                { ButtonParameter = id, IsSelectable = false, RequireReleaseInside = true };
+            Add(button);
+            return button;
+        }
+
+        private void Layout()
+        {
+            var bounds = Client.Game.Window.ClientBounds;
+            X = Math.Max(0, bounds.Width - Width - 12);
+            Y = Math.Max(0, bounds.Height - Height - 12);
+        }
+
+        private List<int> Modes()
+        {
+            var modes = new List<int> { 0, -1, -2 };
+            for (int slot = 0; slot < 8; slot++)
+            {
+                int code = MobileQuickSlotsGump.Slots[slot];
+                SpellDefinition spell = code > 0 ? SpellDefinition.FullIndexGetSpell(code) : null;
+                if (spell != null && spell.ID == code && spell.TargetType == TargetType.Harmful) modes.Add(slot + 1);
+            }
+            return modes;
+        }
+
+        private void RefreshMode()
+        {
+            int mode = _profile?.MobileAttackMode ?? 0;
+            string name = mode == 0 ? "공격" : mode == -1 ? "무기 특수기" : mode == -2 ? "펫 공격" :
+                mode > 0 && mode <= 8 ? MobileQuickSlotsGump.NameOf(World, MobileQuickSlotsGump.Slots[mode - 1]) : "공격 설정";
+            if (_attack.TextLabel.Text != name) _attack.TextLabel.Text = name;
+        }
+
+        public override void OnButtonClick(int id)
+        {
+            if (IsDisposed || _profile == null || _profile != ProfileManager.CurrentProfile) return;
+            if (id == 1) _notice.Text = World.AutoHuntManager.SelectManualAttackTarget(true);
+            else if (id == 2)
+            {
+                var modes = Modes();
+                int index = modes.IndexOf(_profile.MobileAttackMode);
+                _profile.MobileAttackMode = modes[(index + 1) % modes.Count];
+                ProfileManager.SaveAutomationSettingsIfChanged(immediate: true);
+                RefreshMode();
+                _notice.Text = "공격 방식 변경";
+            }
+            else if (id == 3) _notice.Text = World.AutoHuntManager.PressManualAttack(_profile.MobileAttackMode);
+        }
+
+        public override void Update()
+        {
+            if (IsDisposed) return;
+            if (_profile == null || _profile != ProfileManager.CurrentProfile) { Dispose(); return; }
+            base.Update();
+            Layout();
+            if (Clock.ElapsedMilliseconds < _nextRefresh) return;
+            _nextRefresh = Clock.ElapsedMilliseconds + 500;
+            RefreshMode();
         }
     }
 

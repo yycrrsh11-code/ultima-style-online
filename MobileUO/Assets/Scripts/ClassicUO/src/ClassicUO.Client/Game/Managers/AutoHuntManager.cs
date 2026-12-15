@@ -414,14 +414,15 @@ namespace ClassicUO.Game.Managers
             _lastReason = "서버 자동사냥 세션 승인 대기";
             _action = "서버 세션 확인";
             State = AutoHuntState.Paused;
-            NetClient.Socket.Send_AutoHuntSessionRequest(1, (byte)settings.Radius, 0);
+            _manualSpellTarget = 0;
+            NetClient.Socket.Send_AutoHuntSessionRequest(5, (byte)settings.Radius, 0);
             RefreshPetRoster();
             return true;
         }
 
         public void ReceiveServerSessionResult(byte operation, bool accepted, uint token)
         {
-            if (operation == 1)
+            if (operation == 5)
             {
                 if (!_awaitingServerSession || State == AutoHuntState.Stopped)
                 {
@@ -1065,6 +1066,7 @@ namespace ClassicUO.Game.Managers
         public void NotifyManualInput()
         {
             if (_performingAutomaticAction) return;
+            _manualSpellTarget = 0;
             if (_awaitingServerSession)
             {
                 Stop("서버 승인 대기 중 수동 조작으로 자동사냥을 취소했습니다");
@@ -1404,7 +1406,117 @@ namespace ClassicUO.Game.Managers
             long elapsed = _startedAt == 0 ? 0 : Math.Max(0, ((_stoppedAt == 0 ? Now : _stoppedAt) - _startedAt) / 60000);
             int weight = _world.Player?.Weight ?? 0;
             int weightMax = _world.Player?.WeightMax ?? 0;
-            return $"상태: {StateText(State)}   대상: {targetName}\n행동: {_action}   경과: {elapsed}분\n처치: {_kills}   골드: {_goldCollected}   아이템: {_itemsCollected}\n가죽 {_leatherCollected}   임뷰잉 재료 {_imbuingMaterialsCollected}   무게 {weight}/{weightMax}\n{_lastReason}";
+            return $"상태: {StateText(State)}   대상: {targetName}\n행동: {_action}   경과: {elapsed}분\n처치: {_kills}   전리품: 서버 자동 습득\n무게 {weight}/{weightMax}\n{_lastReason}";
+        }
+
+
+        private uint _manualSpellTarget;
+        private long _manualSpellDeadline, _manualAttackNext;
+        private int _manualSpellMap;
+
+        // Independent of auto-hunt radius and graphic filters. Do not target
+        // humanoids, friendly creatures, known pets, or party members.
+        private bool ManualAttackable(Mobile mobile)
+        {
+            if (mobile == null || mobile == _world.Player || mobile.IsDead || mobile.IsHuman
+                || mobile.IsRenamable || IsOwnedPetSerial(mobile.Serial) || IsPartyMember(mobile.Serial)
+                || mobile.Distance > _world.ClientViewRange) return false;
+            return mobile.NotorietyFlag == NotorietyFlag.Gray || mobile.NotorietyFlag == NotorietyFlag.Enemy
+                || mobile.NotorietyFlag == NotorietyFlag.Murderer;
+        }
+
+        public string SelectManualAttackTarget(bool next)
+        {
+            if (!_world.InGame || _world.Player == null || _world.Player.IsDead
+                || !NetClient.Socket.IsConnected || _world.TargetManager.IsTargeting || _manualSpellTarget != 0)
+                return "현재 대상 지정이나 시전을 완료하세요";
+            var candidates = _world.Mobiles.Values.Where(ManualAttackable)
+                .OrderBy(x => x.Distance).ThenBy(x => x.Serial).ToList();
+            if (candidates.Count == 0) return "주변에 공격할 몬스터가 없습니다";
+            int index = candidates.FindIndex(x => x.Serial == _world.TargetManager.SelectedTarget);
+            var target = candidates[next && index >= 0 ? (index + 1) % candidates.Count : index >= 0 ? index : 0];
+            NotifyManualInput();
+            _world.TargetManager.SelectedTarget = target.Serial;
+            _world.TargetManager.NewTargetSystemSerial = target.Serial;
+            _world.TargetManager.LastTargetInfo.SetEntity(target.Serial);
+            return target.Name ?? "대상 선택";
+        }
+
+        // Modes: 0 basic, -1 primary ability, -2 selected pet,
+        // 1..8 refer to the player's existing shortcut slots.
+        public string PressManualAttack(int mode)
+        {
+            if (!_world.InGame || _world.Player == null || _world.Player.IsDead || !NetClient.Socket.IsConnected)
+                return "캐릭터 상태 또는 연결을 확인하세요";
+            if (_manualSpellTarget != 0 || Now < _manualAttackNext || _world.TargetManager.IsTargeting)
+                return "시전 또는 대상 지정 대기 중";
+            var target = _world.Mobiles.Get(_world.TargetManager.SelectedTarget);
+            if (!ManualAttackable(target)) target = _world.Mobiles.Get(_world.TargetManager.LastTargetInfo.Serial);
+            if (!ManualAttackable(target)) target = _world.Mobiles.Values.Where(ManualAttackable)
+                .OrderBy(x => x.Distance).ThenBy(x => x.Serial).FirstOrDefault();
+            if (target == null) return "주변에 공격할 몬스터가 없습니다";
+            int spellId = mode > 0 && mode <= 8 ? MobileQuickSlotsGump.Slots[mode - 1] : 0;
+            SpellDefinition spell = null;
+            if (mode > 0)
+            {
+                spell = spellId > 0 ? SpellDefinition.FullIndexGetSpell(spellId) : null;
+                if (spell == null || spell.ID != spellId || spell.TargetType != TargetType.Harmful || !CanSelectSpell(spellId))
+                    return "단축키에 공격 마법을 등록하세요";
+                if (_world.Player.Mana < spell.ManaCost) return "마나 부족";
+            }
+            NotifyManualInput();
+            if (_world.TargetManager.IsTargeting) return "대상 지정 중";
+            _world.TargetManager.SelectedTarget = target.Serial;
+            _world.TargetManager.NewTargetSystemSerial = target.Serial;
+            _world.TargetManager.LastTargetInfo.SetEntity(target.Serial);
+            _manualAttackNext = Now + 500;
+            if (mode == -2)
+            {
+                if (!IsPetRosterFresh) { RefreshPetRoster(); return "펫 목록 갱신 후 다시 누르세요"; }
+                var pets = _petRoster.Where(x => x.IsCommandable && !x.IsDead && IsPetSelected(x.Serial)).ToArray();
+                if (pets.Length == 0) return "펫 관리에서 공격할 펫을 선택하세요";
+                _manualPetOrders.Clear();
+                // A single native request per press respects server pet rate limits.
+                var pet = pets[0];
+                if (!SendPetOrderRequest(pet.Serial, AutoHuntPetOrder.Attack, target.Serial, false))
+                    return "펫 공격 요청 실패";
+                return "펫 공격: " + target.Name;
+            }
+            if (mode == -1)
+            {
+                GameActions.UsePrimaryAbility(_world);
+                GameActions.Attack(_world, target.Serial);
+                return "특수기: " + target.Name;
+            }
+            if (spell != null)
+            {
+                GameActions.CastSpell(spellId);
+                _manualSpellTarget = target.Serial;
+                _manualSpellMap = _world.MapIndex;
+                _manualSpellDeadline = Now + 12000;
+                return KoreanGameNames.Spell(spell.Name) + ": " + target.Name;
+            }
+            GameActions.Attack(_world, target.Serial);
+            return "공격: " + target.Name;
+        }
+
+        private void UpdateManualAttackSpell()
+        {
+            if (_manualSpellTarget == 0) return;
+            if (!_world.InGame || _world.Player == null || _world.Player.IsDead || !NetClient.Socket.IsConnected
+                || _manualSpellMap != _world.MapIndex || Now > _manualSpellDeadline || IsRunning)
+            {
+                _manualSpellTarget = 0;
+                return;
+            }
+            if (!_world.TargetManager.IsTargeting) return;
+            uint serial = _manualSpellTarget;
+            _manualSpellTarget = 0;
+            // Never consume a beneficial, neutral, item or ground cursor.
+            if (_world.TargetManager.TargetingType != TargetType.Harmful
+                || _world.TargetManager.TargetingState != CursorTarget.Object) return;
+            if (ManualAttackable(_world.Mobiles.Get(serial))) _world.TargetManager.Target(serial);
+            else _world.TargetManager.CancelTarget();
         }
 
         public void Update()
@@ -1438,6 +1550,7 @@ namespace ClassicUO.Game.Managers
                 if (_world.Player != null && !_world.Player.IsDead) UpdateManualPetOrders();
                 else _manualPetOrders.Clear();
             }
+            UpdateManualAttackSpell();
             if (!IsActive) return;
             long tick = Now;
             if (!_world.InGame)
@@ -1675,11 +1788,9 @@ namespace ClassicUO.Game.Managers
 
             RefreshPacifiedTargets();
 
-            UpdateLoot();
-            if (State == AutoHuntState.Looting)
-            {
-                return;
-            }
+            // Server owns all automatic loot for operation-5 sessions.
+            // Never open, inspect, lift, carve or wait for a corpse on the client.
+            if (State == AutoHuntState.Looting) State = AutoHuntState.Searching;
 
             Mobile target = GetCurrentTarget();
             if (target == null && Now >= _nextScan)

@@ -128,6 +128,9 @@ namespace ClassicUO.Game.Scenes
             WorldViewportGump viewport = new WorldViewportGump(_world, this);
             UIManager.Add(viewport, false);
 
+            if (UnityEngine.Application.isMobilePlatform)
+                UIManager.Add(new MobileAttackGump(_world));
+
             if (!ProfileManager.CurrentProfile.TopbarGumpIsDisabled)
             {
                 TopBarGump.Create(_world);

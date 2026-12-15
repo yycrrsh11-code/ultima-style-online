@@ -65,6 +65,7 @@ namespace ClassicUO.Configuration
                     CurrentProfile.AutoHunt.InstrumentSerial = 0;
                     CurrentProfile.AutoHunt.BackupInstrumentSerial = 0;
                 }
+                CurrentProfile.MobileAttackMode = 0;
                 CurrentProfile.MobileQuickSlots = new int[8];
                 CurrentProfile.MobileQuickSlotsX = CurrentProfile.MobileQuickSlotsY = -1;
             }
@@ -258,7 +259,7 @@ namespace ClassicUO.Configuration
         {
             string settings = JsonSerializer.Serialize(profile.AutoHunt, ProfileJsonContext.DefaultToUse.AutoHuntSettings);
             return settings + "|" + string.Join(",", profile.MobileQuickSlots ?? Array.Empty<int>())
-                + "|" + profile.MobileQuickSlotsX + "|" + profile.MobileQuickSlotsY
+                + "|" + profile.MobileQuickSlotsX + "|" + profile.MobileQuickSlotsY + "|" + profile.MobileAttackMode
                 + "|" + profile.TopbarGumpPosition.X + "|" + profile.TopbarGumpPosition.Y
                 + "|" + profile.TopbarGumpIsMinimized;
         }

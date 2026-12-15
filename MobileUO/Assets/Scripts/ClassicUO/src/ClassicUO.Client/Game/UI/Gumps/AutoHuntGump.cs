@@ -29,7 +29,6 @@ namespace ClassicUO.Game.UI.Gumps
         private const int ButtonPets = 17;
         private const int ButtonDiscordance = 18;
         private const int ButtonBandage = 19;
-        private const int ButtonLootGold = 20;
         private const int ButtonExclude = 21;
         private const int ButtonPrimaryAbility = 22;
         private const int ButtonAllowTargetType = 23;
@@ -39,7 +38,6 @@ namespace ClassicUO.Game.UI.Gumps
         private const int ButtonRangeDown = 27;
         private const int ButtonRangeUp = 28;
         private const int ButtonMaintainRange = 29;
-        private const int ButtonLootSettings = 33;
         private const int ButtonMeleeAttack = 34;
         private const int ButtonRangedAttack = 35;
         private const int ButtonStartPause = 30;
@@ -86,7 +84,7 @@ namespace ClassicUO.Game.UI.Gumps
             AddButton("전투", 12, 42, 79, 28, TabCombat);
             AddButton("마법·기술", 97, 42, 79, 28, TabMagic);
             AddButton("회복·펫", 182, 42, 79, 28, TabRecovery);
-            AddButton("전리품", 267, 42, 79, 28, TabLoot);
+            AddButton("대상", 267, 42, 79, 28, TabLoot);
             AddButton("전사", 12, 42, 50, 25, ButtonWarrior);
             AddButton("궁수", 67, 42, 50, 25, ButtonArcher);
             AddButton("마법사", 122, 42, 50, 25, ButtonMage);
@@ -104,7 +102,6 @@ namespace ClassicUO.Game.UI.Gumps
             AddButton("펫 관리", 12, 174, 158, 26, ButtonPets);
             AddButton("불협화음", 178, 174, 160, 26, ButtonDiscordance);
             AddButton("붕대 회복", 12, 207, 158, 26, ButtonBandage);
-            AddButton("골드 자동 획득", 178, 207, 160, 26, ButtonLootGold);
             AddButton("무기 특수 기술", 12, 240, 158, 26, ButtonPrimaryAbility);
             AddButton("대상 제외", 178, 240, 158, 26, ButtonExclude);
             AddButton("대상 종류 추가", 12, 273, 158, 26, ButtonAllowTargetType);
@@ -114,7 +111,6 @@ namespace ClassicUO.Game.UI.Gumps
             AddButton("거리 −", 106, 340, 50, 27, ButtonRangeDown);
             AddButton("거리 +", 162, 340, 50, 27, ButtonRangeUp);
             AddButton("거리 유지", 218, 340, 160, 27, ButtonMaintainRange);
-            AddButton("전리품", 294, 340, 160, 27, ButtonLootSettings);
             AddButton("근접 공격", 12, 376, 158, 27, ButtonMeleeAttack);
             AddButton("원거리 공격", 178, 376, 160, 27, ButtonRangedAttack);
             _startPauseButton = AddButton("시작 / 일시정지", 12, 412, 158, 30, ButtonStartPause);
@@ -198,7 +194,6 @@ namespace ClassicUO.Game.UI.Gumps
                 }
                 case ButtonDiscordance: settings.UseDiscordance = !settings.UseDiscordance; break;
                 case ButtonBandage: settings.UseBandages = !settings.UseBandages; break;
-                case ButtonLootGold: settings.LootGold = !settings.LootGold; break;
                 case ButtonPrimaryAbility: settings.UsePrimaryAbility = !settings.UsePrimaryAbility; break;
                 case ButtonExclude: World.AutoHuntManager.ExcludeCurrentTarget(); break;
                 case ButtonAllowTargetType: World.AutoHuntManager.AddCurrentTargetType(); break;
@@ -216,13 +211,6 @@ namespace ClassicUO.Game.UI.Gumps
                 case ButtonMaintainRange: settings.MaintainCombatRange = !settings.MaintainCombatRange; break;
                 case ButtonMeleeAttack: settings.UseMeleeAttack = !settings.UseMeleeAttack; break;
                 case ButtonRangedAttack: settings.UseRangedAttack = !settings.UseRangedAttack; break;
-                case ButtonLootSettings:
-                {
-                    AutoHuntLootGump loot = UIManager.GetGump<AutoHuntLootGump>();
-                    if (loot == null) UIManager.Add(new AutoHuntLootGump(World));
-                    else loot.BringOnTop();
-                    break;
-                }
                 case ButtonToggleSettings:
                     _compactMode = !_compactMode;
                     break;
@@ -299,7 +287,7 @@ namespace ClassicUO.Game.UI.Gumps
             if (_compactMode)
             {
                 var player = World.Player;
-                SetText(_status, $"상태: {hunt.StatusTitle}  /  {hunt.StatusElapsedText}\n대상: {hunt.StatusTargetName}\n행동: {hunt.StatusDetail}\n처치 {hunt.Kills:N0}  /  골드 {hunt.GoldCollected:N0}  /  아이템 {hunt.ItemsCollected:N0}\n가죽 {hunt.LeatherCollected:N0}  /  임뷰 재료 {hunt.ImbuingMaterialsCollected:N0}\n체력 {player?.Hits ?? 0}/{player?.HitsMax ?? 0}  마나 {player?.Mana ?? 0}/{player?.ManaMax ?? 0}  무게 {player?.Weight ?? 0}/{player?.WeightMax ?? 0}");
+                SetText(_status, $"상태: {hunt.StatusTitle}  /  {hunt.StatusElapsedText}\n대상: {hunt.StatusTargetName}\n행동: {hunt.StatusDetail}\n처치 {hunt.Kills:N0}  /  전리품 서버 자동 습득\n체력 {player?.Hits ?? 0}/{player?.HitsMax ?? 0}  마나 {player?.Mana ?? 0}/{player?.ManaMax ?? 0}  무게 {player?.Weight ?? 0}/{player?.WeightMax ?? 0}");
             }
             else
             {
@@ -318,7 +306,6 @@ namespace ClassicUO.Game.UI.Gumps
             SetToggle(ButtonMagery, settings.UseMagery);
             SetToggle(ButtonDiscordance, settings.UseDiscordance);
             SetToggle(ButtonBandage, settings.UseBandages);
-            SetToggle(ButtonLootGold, settings.LootGold);
             SetToggle(ButtonPrimaryAbility, settings.UsePrimaryAbility);
             SetToggle(ButtonTargetFilter, settings.UseAllowedGraphics);
             SetToggle(ButtonBasicAttack, settings.UseBasicAttack);
@@ -445,11 +432,9 @@ namespace ClassicUO.Game.UI.Gumps
                 }
                 else
                 {
-                    Place(ButtonLootGold, 12, 80, 158, 30);
-                    Place(ButtonLootSettings, 178, 80, 160, 30);
-                    Place(ButtonExclude, 12, 116, 158, 30);
-                    Place(ButtonAllowTargetType, 178, 116, 160, 30);
-                    Place(ButtonTargetFilter, 12, 152, 326, 30);
+                    Place(ButtonExclude, 12, 80, 158, 30);
+                    Place(ButtonAllowTargetType, 178, 80, 160, 30);
+                    Place(ButtonTargetFilter, 12, 116, 326, 30);
                 }
                 Place(ButtonStartPause, 12, 266, 158, 30);
                 Place(ButtonStop, 178, 266, 160, 30);
