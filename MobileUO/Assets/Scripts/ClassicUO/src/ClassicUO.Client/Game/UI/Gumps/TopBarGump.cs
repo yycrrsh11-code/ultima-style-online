@@ -23,6 +23,7 @@ namespace ClassicUO.Game.UI.Gumps
             CanMove = true;
             AcceptMouseInput = true;
             CanCloseWithRightClick = false;
+            CloseOnDoubleClick = false;
 
             // little
             Add(new ResizePic(0x13BE) { Width = 30, Height = 27 }, 2);
