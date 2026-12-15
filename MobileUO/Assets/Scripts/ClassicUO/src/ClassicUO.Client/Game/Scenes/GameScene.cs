@@ -780,12 +780,18 @@ namespace ClassicUO.Game.Scenes
             }
 
             // MobileUO: Joystick input
-            if (JoystickInput != Vector2.Zero && UserPreferences.JoystickCancelsFollow.CurrentValue == (int) PreferenceEnums.JoystickCancelsFollow.On)
+            if (JoystickInput != Vector2.Zero)
             {
                 _world.AutoHuntManager.NotifyManualInput();
                 _continueRunning = false;
-                StopFollowing();
-                Client.Game.UO.World.Player.Walk(DirectionHelper.DirectionFromVectors(Vector2.Zero, JoystickInput), ProfileManager.CurrentProfile.AlwaysRun || JoystickInput.Length() > JoystickRunThreshold);
+                if (UserPreferences.JoystickCancelsFollow.CurrentValue == (int) PreferenceEnums.JoystickCancelsFollow.On)
+                {
+                    StopFollowing();
+                }
+                if (!_followingMode)
+                {
+                    _world.Player.Walk(DirectionHelper.DirectionFromVectors(Vector2.Zero, JoystickInput), currentProfile.AlwaysRun || JoystickInput.Length() > JoystickRunThreshold);
+                }
             }
 
             if (
