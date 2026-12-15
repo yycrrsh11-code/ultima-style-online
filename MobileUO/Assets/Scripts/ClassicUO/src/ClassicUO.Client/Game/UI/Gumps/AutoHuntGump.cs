@@ -44,6 +44,12 @@ namespace ClassicUO.Game.UI.Gumps
         private const int ButtonStartPause = 30;
         private const int ButtonStop = 31;
         private const int ButtonToggleSettings = 32;
+        private const int ButtonClose = 36;
+        private const int TabCombat = 40, TabMagic = 41, TabRecovery = 42, TabLoot = 43;
+        private int _tab = TabCombat;
+        private readonly Dictionary<int, NiceButton> _buttons = new Dictionary<int, NiceButton>();
+        private readonly Dictionary<int, ResizePic> _frames = new Dictionary<int, ResizePic>();
+        private readonly Dictionary<int, string> _labels = new Dictionary<int, string>();
 
         private readonly Label _status;
         private readonly Label _settings;
@@ -63,13 +69,18 @@ namespace ClassicUO.Game.UI.Gumps
             CanCloseWithRightClick = true;
             CanCloseWithEsc = true;
             Width = 360;
-            Height = 640;
+            Height = 340;
             X = 24;
             Y = 45;
 
             Add(_background = new ResizePic(0x0BB8) { Width = Width, Height = Height });
             _title = AddLabel("자동사냥 설정", 16, 10, 0x0481, 1);
-            _toggleSettingsButton = AddButton("간단히", 230, 8, 108, 24, ButtonToggleSettings);
+            _toggleSettingsButton = AddButton("접기", 188, 8, 64, 26, ButtonToggleSettings);
+            AddButton("닫기", 258, 8, 65, 26, ButtonClose);
+            AddButton("전투", 12, 42, 79, 28, TabCombat);
+            AddButton("마법·기술", 97, 42, 79, 28, TabMagic);
+            AddButton("회복·펫", 182, 42, 79, 28, TabRecovery);
+            AddButton("전리품", 267, 42, 79, 28, TabLoot);
             AddButton("전사", 12, 42, 50, 25, ButtonWarrior);
             AddButton("궁수", 67, 42, 50, 25, ButtonArcher);
             AddButton("마법사", 122, 42, 50, 25, ButtonMage);
@@ -136,6 +147,8 @@ namespace ClassicUO.Game.UI.Gumps
             AutoHuntSettings settings = World.AutoHuntManager.Settings;
             switch (buttonID)
             {
+                case ButtonClose: Dispose(); return;
+                case TabCombat: case TabMagic: case TabRecovery: case TabLoot: _tab = buttonID; break;
                 case ButtonWarrior: settings.ApplyPreset(AutoHuntPreset.Warrior); break;
                 case ButtonArcher: settings.ApplyPreset(AutoHuntPreset.Archer); break;
                 case ButtonMage: settings.ApplyPreset(AutoHuntPreset.Mage); break;
@@ -220,16 +233,6 @@ namespace ClassicUO.Game.UI.Gumps
             UpdateText();
         }
 
-        public override void Dispose()
-        {
-            if (!IsDisposed && World.AutoHuntManager.IsRunning)
-            {
-                World.AutoHuntManager.Pause("자동사냥 창을 닫아 일시정지했습니다");
-            }
-
-            base.Dispose();
-        }
-
         private void CycleSpell(AutoHuntSettings settings)
         {
             int candidate = settings.SpellID;
@@ -255,7 +258,7 @@ namespace ClassicUO.Game.UI.Gumps
             {
                 _compactMode = true;
             }
-            else if (!active)
+            else if (!active && _wasActive)
             {
                 _compactMode = false;
             }
@@ -266,7 +269,23 @@ namespace ClassicUO.Game.UI.Gumps
             int registeredSpells = settings.ActionPriority.Count(rule => rule != null && rule.Action == AutoHuntActionId.AttackSpell && rule.SpellID > 0);
             int registeredSkills = settings.ActionPriority.Count(rule => rule != null && rule.Action == AutoHuntActionId.RegisteredSkill);
             _settings.Text = $"반경 {settings.Radius}타일 중심 ({settings.CenterX},{settings.CenterY}) / 이동 {OnOff(settings.MoveToTarget)} 복귀 {OnOff(settings.ReturnToStart)}\n일반 공격 {OnOff(settings.UseBasicAttack)} 근접 {OnOff(settings.UseMeleeAttack)} 원거리 {OnOff(settings.UseRangedAttack)}\n전투 거리 {settings.PreferredCombatRange}타일 유지 {OnOff(settings.MaintainCombatRange)} / 무기 기술 {OnOff(settings.UsePrimaryAbility)}\n주문 사용 {OnOff(settings.UseMagery)}: {registeredSpells}개 등록 / 기술 {registeredSkills}개 등록 / 펫 {OnOff(settings.UsePets)}\n바드 {OnOff(settings.UseDiscordance || settings.UsePeacemaking || settings.UseProvocation)} 붕대 {OnOff(settings.UseBandages)} 골드 {OnOff(settings.LootGold)} / 대상 목록 {OnOff(settings.UseAllowedGraphics)} ({settings.AllowedGraphics.Count}종)";
-            _status.Text = World.AutoHuntManager.GetStatusText();
+            _status.Text = _compactMode ? World.AutoHuntManager.GetStatusText() : $"반경 {settings.Radius} / 거리 {settings.PreferredCombatRange} / 주문 {registeredSpells} / 기술 {registeredSkills}";
+            SetToggle(ButtonMovement, settings.MoveToTarget);
+            SetToggle(ButtonReturn, settings.ReturnToStart);
+            SetToggle(ButtonMagery, settings.UseMagery);
+            SetToggle(ButtonDiscordance, settings.UseDiscordance);
+            SetToggle(ButtonBandage, settings.UseBandages);
+            SetToggle(ButtonLootGold, settings.LootGold);
+            SetToggle(ButtonPrimaryAbility, settings.UsePrimaryAbility);
+            SetToggle(ButtonTargetFilter, settings.UseAllowedGraphics);
+            SetToggle(ButtonBasicAttack, settings.UseBasicAttack);
+            SetToggle(ButtonMeleeAttack, settings.UseMeleeAttack);
+            SetToggle(ButtonRangedAttack, settings.UseRangedAttack);
+            SetToggle(ButtonMaintainRange, settings.MaintainCombatRange);
+            int[] presets = { ButtonWarrior, ButtonArcher, ButtonMage, ButtonTamer, ButtonBard, ButtonHybrid };
+            AutoHuntPreset[] values = { AutoHuntPreset.Warrior, AutoHuntPreset.Archer, AutoHuntPreset.Mage, AutoHuntPreset.Tamer, AutoHuntPreset.Bard, AutoHuntPreset.Hybrid };
+            for (int i = 0; i < presets.Length; i++) SetToggle(presets[i], settings.Preset == values[i], false);
+            _startPauseButton.TextLabel.Text = World.AutoHuntManager.State == AutoHuntState.Paused ? "재개" : World.AutoHuntManager.IsRunning ? "일시정지" : "사냥 시작";
         }
 
         private Label AddLabel(string text, int x, int y, ushort hue, byte font)
@@ -278,12 +297,17 @@ namespace ClassicUO.Game.UI.Gumps
 
         private NiceButton AddButton(string text, int x, int y, int width, int height, int id)
         {
-            var button = new NiceButton(x, y, width, height, ButtonAction.Activate, text, hue: 0x0481, font: 1)
+            var frame = new ResizePic(0x13BE) { X = x, Y = y, Width = width, Height = height, AcceptMouseInput = false };
+            Add(frame);
+            var button = new NiceButton(x, y, width, height, ButtonAction.Activate, text, groupnumber: id, hue: 0x0481, font: 1)
             {
                 ButtonParameter = id
             };
             Add(button);
-            if (id != ButtonStartPause && id != ButtonStop && id != ButtonToggleSettings)
+            _buttons[id] = button;
+            _frames[id] = frame;
+            _labels[id] = text;
+            if (id != ButtonStartPause && id != ButtonStop && id != ButtonToggleSettings && id != ButtonClose && id < TabCombat)
             {
                 _configurationButtons.Add(button);
             }
@@ -291,54 +315,90 @@ namespace ClassicUO.Game.UI.Gumps
             return button;
         }
 
+        private void SetToggle(int id, bool enabled, bool showText = true)
+        {
+            NiceButton button = _buttons[id];
+            button.IsSelected = enabled;
+            if (showText) button.TextLabel.Text = (enabled ? "[ON] " : "[OFF] ") + _labels[id];
+        }
+
+        private void Place(int id, int x, int y, int w, int h, bool visible = true)
+        {
+            NiceButton button = _buttons[id];
+            ResizePic frame = _frames[id];
+            button.X = frame.X = x;
+            button.Y = frame.Y = y;
+            button.Width = frame.Width = w;
+            button.Height = frame.Height = h;
+            button.IsVisible = frame.IsVisible = visible;
+        }
+
         private void ApplyCompactMode()
         {
             foreach (NiceButton button in _configurationButtons)
+                Place(button.ButtonParameter, button.X, button.Y, button.Width, button.Height, false);
+            for (int id = TabCombat; id <= TabLoot; id++)
             {
-                button.IsVisible = !_compactMode;
+                Place(id, 12 + (id - TabCombat) * 85, 42, 79, 28, !_compactMode);
+                _buttons[id].IsSelected = id == _tab;
             }
 
-            _settings.IsVisible = !_compactMode;
-            _background.Height = _compactMode ? 190 : 640;
-            Height = _compactMode ? 190 : 640;
+            _settings.IsVisible = false;
+            _background.Height = Height = _compactMode ? 166 : 340;
             _title.Text = _compactMode ? "자동사냥" : "자동사냥 설정";
-            _toggleSettingsButton.TextLabel.Text = _compactMode ? "설정 열기" : "간단히";
-
+            _toggleSettingsButton.TextLabel.Text = _compactMode ? "설정" : "접기";
+            Place(ButtonToggleSettings, 188, 8, 64, 26);
+            Place(ButtonClose, 258, 8, 65, 26);
             if (_compactMode)
             {
-                _startPauseButton.X = 12;
-                _startPauseButton.Y = 42;
-                _startPauseButton.Width = 100;
-                _startPauseButton.Height = 26;
-                _stopButton.X = 120;
-                _stopButton.Y = 42;
-                _stopButton.Width = 100;
-                _stopButton.Height = 26;
-                _toggleSettingsButton.X = 228;
-                _toggleSettingsButton.Y = 42;
-                _toggleSettingsButton.Width = 110;
-                _toggleSettingsButton.Height = 26;
-                _status.X = 15;
-                _status.Y = 78;
+                Place(ButtonStartPause, 12, 40, 158, 30);
+                Place(ButtonStop, 178, 40, 160, 30);
+                _status.Y = 76;
             }
             else
             {
-                _startPauseButton.X = 12;
-                _startPauseButton.Y = 412;
-                _startPauseButton.Width = 158;
-                _startPauseButton.Height = 30;
-                _stopButton.X = 178;
-                _stopButton.Y = 412;
-                _stopButton.Width = 160;
-                _stopButton.Height = 30;
-                _toggleSettingsButton.X = 230;
-                _toggleSettingsButton.Y = 8;
-                _toggleSettingsButton.Width = 108;
-                _toggleSettingsButton.Height = 24;
-                _status.X = 15;
-                _status.Y = 548;
+                if (_tab == TabCombat)
+                {
+                    int[] presets = { ButtonWarrior, ButtonArcher, ButtonMage, ButtonTamer, ButtonBard, ButtonHybrid };
+                    for (int i = 0; i < presets.Length; i++) Place(presets[i], 12 + i * 55, 76, 50, 25);
+                    Place(ButtonRadiusDown, 12, 107, 70, 26);
+                    Place(ButtonRadiusUp, 88, 107, 70, 26);
+                    Place(ButtonCenter, 166, 107, 172, 26);
+                    Place(ButtonMovement, 12, 139, 158, 26);
+                    Place(ButtonReturn, 178, 139, 160, 26);
+                    Place(ButtonBasicAttack, 12, 171, 158, 26);
+                    Place(ButtonMaintainRange, 178, 171, 160, 26);
+                    Place(ButtonMeleeAttack, 12, 203, 158, 26);
+                    Place(ButtonRangedAttack, 178, 203, 160, 26);
+                    Place(ButtonRangeDown, 12, 235, 70, 26);
+                    Place(ButtonRangeUp, 88, 235, 70, 26);
+                }
+                else if (_tab == TabMagic)
+                {
+                    Place(ButtonMagery, 12, 80, 158, 30);
+                    Place(ButtonSpell, 178, 80, 160, 30);
+                    Place(ButtonPrimaryAbility, 12, 116, 326, 30);
+                    Place(ButtonBardSettings, 12, 152, 326, 30);
+                    Place(ButtonDiscordance, 12, 188, 326, 30);
+                }
+                else if (_tab == TabRecovery)
+                {
+                    Place(ButtonPets, 12, 80, 326, 30);
+                    Place(ButtonBandage, 12, 116, 326, 30);
+                    Place(ButtonBardSettings, 12, 152, 326, 30);
+                }
+                else
+                {
+                    Place(ButtonLootGold, 12, 80, 158, 30);
+                    Place(ButtonLootSettings, 178, 80, 160, 30);
+                    Place(ButtonExclude, 12, 116, 158, 30);
+                    Place(ButtonAllowTargetType, 178, 116, 160, 30);
+                    Place(ButtonTargetFilter, 12, 152, 326, 30);
+                }
+                Place(ButtonStartPause, 12, 266, 158, 30);
+                Place(ButtonStop, 178, 266, 160, 30);
+                _status.Y = 300;
             }
-
             SetInScreen();
         }
 
