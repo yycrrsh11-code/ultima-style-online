@@ -37,6 +37,94 @@ namespace Server.Custom
             // No duplicate spawn on restart; NPCs are saved by normal world persistence.
             if (!vendor) Place(new BeginnerEquipmentVendor(), 1);
             if (!trainer) Place(new BeginnerSkillTrainer(), -1);
+
+            // Native NPCs retain their normal buying, selling, training, stable,
+            // banking and resurrection rules. Do not move existing world NPCs.
+            EnsureService<Banker>("은행원", () => new Banker());
+            EnsureService<Mage>("마법·시약 상인", () => new Mage());
+            EnsureService<Healer>("치료사", () => new Healer());
+            EnsureService<AnimalTrainer>("동물 조련·마구간", () => new AnimalTrainer());
+            EnsureService<Alchemist>("연금술·물약 상인", () => new Alchemist());
+            EnsureService<Bard>("악기 상인", () => new Bard());
+            EnsureService<Blacksmith>("대장장이", () => new Blacksmith());
+            EnsureService<Provisioner>("잡화 상인", () => new Provisioner());
+            EnsureService<Tinker>("공구 상인", () => new Tinker());
+        }
+
+        private static int InnDistance(int x, int y)
+        {
+            return Math.Max(Math.Abs(x - BritainInn.X), Math.Abs(y - BritainInn.Y));
+        }
+
+        private static void EnsureService<T>(string label, Func<T> factory) where T : BaseCreature
+        {
+            Map map = Map.Trammel;
+            var occupied = new List<Point3D>();
+            foreach (Mobile mobile in World.Mobiles.Values)
+            {
+                if (mobile.Deleted) continue;
+                if (mobile is T service && !service.Controlled && !service.Summoned
+                    && mobile.Map == map && (InnDistance(mobile.X, mobile.Y) <= 12
+                        || (mobile.Name == label && InnDistance(service.Home.X, service.Home.Y) <= 12)))
+                    return;
+                if (mobile.Map == map && InnDistance(mobile.X, mobile.Y) <= 15)
+                    occupied.Add(mobile.Location);
+            }
+
+            // Prefer a nearby walkable guarded tile with clear surrounding space.
+            // Keep the actual starting tile and its immediate exits clear.
+            for (int radius = 4; radius <= 12; radius++)
+            {
+                for (int dx = -radius; dx <= radius; dx++)
+                {
+                    for (int dy = -radius; dy <= radius; dy++)
+                    {
+                        if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != radius) continue;
+                        int x = BritainInn.X + dx, y = BritainInn.Y + dy;
+                        int z = map.GetAverageZ(x, y);
+                        if (Math.Abs(z - BritainInn.Z) > 5) continue;
+                        var loc = new Point3D(x, y, z);
+                        if (!map.CanSpawnMobile(loc) || !map.CanFit(loc, 16, true, true)) continue;
+                        if (!Region.Find(loc, map).IsPartOf<Server.Regions.GuardedRegion>()) continue;
+                        if (!map.LineOfSight(BritainInn, loc)) continue;
+                        bool near = false;
+                        foreach (Point3D other in occupied)
+                        {
+                            if (Math.Max(Math.Abs(x - other.X), Math.Abs(y - other.Y)) < 3)
+                            {
+                                near = true;
+                                break;
+                            }
+                        }
+                        if (near) continue;
+                        int clear = 0;
+                        if (map.CanSpawnMobile(x - 1, y, z)) clear++;
+                        if (map.CanSpawnMobile(x + 1, y, z)) clear++;
+                        if (map.CanSpawnMobile(x, y - 1, z)) clear++;
+                        if (map.CanSpawnMobile(x, y + 1, z)) clear++;
+                        if (clear < 3) continue;
+
+                        T npc = null;
+                        try
+                        {
+                            npc = factory();
+                            npc.Name = label;
+                            npc.Home = loc;
+                            npc.RangeHome = 1;
+                            npc.MoveToWorld(loc, map);
+                            Console.WriteLine("BeginnerServices: placed {0} at {1}.", label, loc);
+                            return;
+                        }
+                        catch (Exception ex)
+                        {
+                            if (npc != null && !npc.Deleted) npc.Delete();
+                            Console.WriteLine("BeginnerServices: failed to place {0}: {1}", label, ex.Message);
+                            return;
+                        }
+                    }
+                }
+            }
+            Console.WriteLine("BeginnerServices: no safe nearby tile for {0}; skipped.", label);
         }
 
         private static void Place(BaseCreature npc, int side)
