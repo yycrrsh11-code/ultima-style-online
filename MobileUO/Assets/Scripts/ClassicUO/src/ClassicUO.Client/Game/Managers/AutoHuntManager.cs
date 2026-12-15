@@ -51,7 +51,8 @@ namespace ClassicUO.Game.Managers
         private const int ScanIntervalMs = 750;
         private const int ActionIntervalMs = 900;
         private const int TargetTimeoutMs = 5000;
-        private const int RegisteredSkillCursorWaitMs = 2500;
+        private const int RegisteredSkillCursorWaitMs = 1200;
+        private const int RegisteredSkillFollowUpWaitMs = 600;
         private const int BlockedTargetTimeoutMs = 15000;
         private readonly World _world;
         private readonly AutomationCoordinator _coordinator;
@@ -93,6 +94,7 @@ namespace ClassicUO.Game.Managers
         private long _nextAction;
         private string _pendingRegisteredSkillRuleId;
         private uint _pendingRegisteredSkillTargetSerial;
+        private int _registeredSkillTargetStage;
         private long _registeredSkillCursorDeadline;
         private long _nextPathAttempt;
         private long _nextBardAction;
@@ -942,7 +944,7 @@ namespace ClassicUO.Game.Managers
                 return false;
             }
 
-            if (TryHandleRegisteredSkillCursor(type))
+            if (TryHandleRegisteredSkillCursor(_world.TargetManager.TargetingState, type))
             {
                 return true;
             }
@@ -950,6 +952,33 @@ namespace ClassicUO.Game.Managers
             if (!_awaitingTargetCursor || type != _expectedTargetType || DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond > _cursorDeadline)
             {
                 return false;
+            }
+
+            if (_world.TargetManager.TargetingState != CursorTarget.Object)
+            {
+                _world.TargetManager.CancelTarget();
+                if (_awaitingToolTarget)
+                {
+                    RegisterToolAttemptFailure("도구 대상 커서가 생물 대상이 아니어서 작업을 취소했습니다");
+                    ClearPendingTarget();
+                    State = AutoHuntState.Looting;
+                    _nextAction = Now + ActionIntervalMs;
+                    return true;
+                }
+
+                string action = _pendingBardActionName;
+                bool wasBardAction = _pendingBardAction != AutoHuntBardAction.None;
+                ClearPendingTarget();
+                if (wasBardAction)
+                {
+                    ClearPendingBardAction();
+                }
+                State = AutoHuntState.Combat;
+                _nextAction = Now + ActionIntervalMs;
+                _lastReason = wasBardAction
+                    ? action + " 대상 커서가 생물 대상이 아니어서 취소했습니다"
+                    : "대상 커서가 생물 대상이 아니어서 자동 지정을 취소했습니다";
+                return true;
             }
 
             if (_awaitingToolTarget)
@@ -1765,6 +1794,7 @@ namespace ClassicUO.Game.Managers
                 }
 
                 ExpirePendingRegisteredSkill();
+                return true;
             }
 
             Settings.EnsureActionPriority();
@@ -1823,7 +1853,7 @@ namespace ClassicUO.Game.Managers
             }
 
             Skill skill = _world.Player.Skills.FirstOrDefault(item => item.Index == rule.SkillIndex);
-            if (skill == null || !skill.IsClickable || skill.BaseFixed <= 0)
+            if (skill == null || !CanRegisterSkill(rule.SkillIndex))
             {
                 return false;
             }
@@ -1839,7 +1869,7 @@ namespace ClassicUO.Game.Managers
             return true;
         }
 
-        private bool TryHandleRegisteredSkillCursor(TargetType type)
+        private bool TryHandleRegisteredSkillCursor(CursorTarget cursorTarget, TargetType type)
         {
             if (string.IsNullOrEmpty(_pendingRegisteredSkillRuleId))
             {
@@ -1849,32 +1879,44 @@ namespace ClassicUO.Game.Managers
             if (Now > _registeredSkillCursorDeadline)
             {
                 _world.TargetManager.CancelTarget();
-                ClearPendingRegisteredSkill();
-                State = AutoHuntState.Combat;
-                _lastReason = "등록 기술의 대상 지정 시간이 초과되었습니다";
+                FailPendingRegisteredSkill("등록 기술 대상 커서가 늦게 도착해 취소했습니다");
+                return true;
+            }
+
+            if (_registeredSkillTargetStage > 0)
+            {
+                _world.TargetManager.CancelTarget();
+                FailPendingRegisteredSkill("등록 기술이 추가 대상 커서를 요청해 안전상 취소했습니다");
+                return true;
+            }
+
+            if (cursorTarget != CursorTarget.Object)
+            {
+                _world.TargetManager.CancelTarget();
+                FailPendingRegisteredSkill("등록 기술이 생물 외 대상을 요청해 자동 지정을 취소했습니다");
                 return true;
             }
 
             AutoHuntActionPriority rule = Settings.ActionPriority.FirstOrDefault(item =>
                 item != null && item.RuleId == _pendingRegisteredSkillRuleId && item.Enabled);
-            Mobile target = rule == null ? null : ResolveRegisteredSkillTarget(rule, type);
+            Mobile target = rule == null || !CanRegisterSkill(rule.SkillIndex)
+                ? null
+                : ResolveRegisteredSkillTarget(rule, type);
             if (target == null)
             {
                 _world.TargetManager.CancelTarget();
-                ClearPendingRegisteredSkill();
-                State = AutoHuntState.Combat;
-                _nextAction = Now + ActionIntervalMs;
-                _lastReason = "등록 기술의 대상이 안전 조건과 맞지 않아 취소했습니다";
+                FailPendingRegisteredSkill("등록 기술의 대상이 안전 조건과 맞지 않아 취소했습니다");
                 return true;
             }
 
             string actionName = GetActionSkillText(rule);
-            ClearPendingRegisteredSkill();
             PerformAutomaticAction(() => _world.TargetManager.Target(target.Serial));
+            _registeredSkillTargetStage = 1;
+            _registeredSkillCursorDeadline = Now + RegisteredSkillFollowUpWaitMs;
             State = AutoHuntState.Combat;
             _nextAction = Now + ActionIntervalMs;
             _action = "기술 대상 지정";
-            _lastReason = actionName + " 대상을 서버에 지정했습니다";
+            _lastReason = actionName + " 단일 생물 대상을 서버에 지정했습니다";
             return true;
         }
 
@@ -1959,6 +2001,16 @@ namespace ClassicUO.Game.Managers
 
         private void ExpirePendingRegisteredSkill()
         {
+            if (_registeredSkillTargetStage > 0)
+            {
+                ClearPendingRegisteredSkill();
+                if (State == AutoHuntState.Casting)
+                {
+                    State = AutoHuntState.Combat;
+                }
+                return;
+            }
+
             CancelPendingRegisteredSkillTarget();
             if (State == AutoHuntState.Casting)
             {
@@ -1966,13 +2018,33 @@ namespace ClassicUO.Game.Managers
             }
 
             _nextAction = Now + ActionIntervalMs;
-            _lastReason = "등록 기술 대상 지정 시간이 초과되어 취소했습니다";
+            _lastReason = "등록 기술이 대상 커서를 열지 않아 대기 상태를 해제했습니다";
+        }
+
+        private void FailPendingRegisteredSkill(string reason)
+        {
+            AutoHuntActionPriority rule = Settings.ActionPriority.FirstOrDefault(item =>
+                item != null && item.RuleId == _pendingRegisteredSkillRuleId);
+            if (rule != null && !rule.RetryOnFailure)
+            {
+                SetActionCooldown(rule, 60000);
+            }
+
+            ClearPendingRegisteredSkill();
+            if (State == AutoHuntState.Casting)
+            {
+                State = AutoHuntState.Combat;
+            }
+
+            _nextAction = Now + ActionIntervalMs;
+            _lastReason = reason;
         }
 
         private void ClearPendingRegisteredSkill()
         {
             _pendingRegisteredSkillRuleId = null;
             _pendingRegisteredSkillTargetSerial = 0;
+            _registeredSkillTargetStage = 0;
             _registeredSkillCursorDeadline = 0;
         }
 
@@ -2532,6 +2604,36 @@ namespace ClassicUO.Game.Managers
         {
             return index >= 0 && index < Settings.ActionPriority.Count
                 && (Settings.ActionPriority[index].Action == AutoHuntActionId.AttackSpell || Settings.ActionPriority[index].Action == AutoHuntActionId.Mastery);
+        }
+
+        public bool CanRegisterSkill(int skillIndex)
+        {
+            if (_world.Player == null || skillIndex < 0)
+            {
+                return false;
+            }
+
+            Skill skill = _world.Player.Skills.FirstOrDefault(item => item.Index == skillIndex);
+            if (skill == null || !skill.IsClickable || skill.BaseFixed <= 0)
+            {
+                return false;
+            }
+
+            int provocation = FindSkill("Provocation", "도발");
+            if (skillIndex == provocation)
+            {
+                return false;
+            }
+
+            Settings.EnsureActionPriority();
+            bool discordanceManaged = Settings.UseDiscordance
+                && skillIndex == FindSkill("Discordance", "불협화음")
+                && Settings.ActionPriority.Any(item => item != null && item.Enabled && item.Action == AutoHuntActionId.Discordance);
+            bool peacemakingManaged = Settings.UsePeacemaking
+                && skillIndex == FindSkill("Peacemaking", "진정")
+                && Settings.ActionPriority.Any(item => item != null && item.Enabled
+                    && (item.Action == AutoHuntActionId.PeacemakingSingle || item.Action == AutoHuntActionId.PeacemakingArea));
+            return !discordanceManaged && !peacemakingManaged;
         }
 
         public bool CanCycleActionSkill(int index)
