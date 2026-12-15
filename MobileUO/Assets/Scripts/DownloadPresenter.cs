@@ -83,6 +83,22 @@ public class DownloadPresenter : MonoBehaviour
             counterText.gameObject.SetActive(true);
             counterText.enabled = true;
             counterText.color = Color.white;
+            counterText.resizeTextForBestFit = true;
+            counterText.resizeTextMinSize = 14;
+            counterText.resizeTextMaxSize = 24;
+            counterText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            counterText.verticalOverflow = VerticalWrapMode.Overflow;
+            // The original 30-pixel top text can clip the bundled Korean
+            // font. Center status before the list exists; retain a top line
+            // during transfer.
+            RectTransform rect = counterText.rectTransform;
+            bool listVisible = filesScrollView != null && filesScrollView.activeSelf;
+            rect.anchorMin = new Vector2(0.12f, listVisible ? 1f : 0.5f);
+            rect.anchorMax = new Vector2(0.88f, listVisible ? 1f : 0.5f);
+            rect.pivot = new Vector2(0.5f, listVisible ? 1f : 0.5f);
+            rect.anchoredPosition = new Vector2(0, listVisible ? -2f : 0f);
+            rect.sizeDelta = new Vector2(0, listVisible ? 30f : 100f);
+            counterText.transform.SetAsLastSibling();
             counterText.text = message;
         }
     }
@@ -123,14 +139,13 @@ public class DownloadPresenter : MonoBehaviour
     {
         if (counterText != null)
         {
-            counterText.text = $"다운로드 파일: {numberOfFilesDownloaded}/{numberOfFilesToDownload}";
+            ShowResourceStatus($"다운로드 파일: {numberOfFilesDownloaded}/{numberOfFilesToDownload}");
         }
     }
 
     public void SetFileDownloaded(string file)
     {
-        var fileNameView = fileNameToFileNameView[file];
-        if (fileNameView != null)
+        if (fileNameToFileNameView.TryGetValue(file, out var fileNameView) && fileNameView != null)
         {
             fileNameView.SetDownloaded();
         }
@@ -138,6 +153,7 @@ public class DownloadPresenter : MonoBehaviour
 
     public void SetFileList(List<string> filesList)
     {
+        ClearFileList();
         var filenameTextInstanceGameObject = fileNameViewInstance.gameObject;
         var filenameTextInstanceTransformParent = fileNameViewInstance.transform.parent;
         filesList.ForEach(file =>
@@ -159,6 +175,7 @@ public class DownloadPresenter : MonoBehaviour
         {
             if (keyValuePair.Value != null)
             {
+                keyValuePair.Value.gameObject.SetActive(false);
                 Destroy(keyValuePair.Value.gameObject);
             }
         }

@@ -474,7 +474,15 @@ public class DownloadState : IState
         if (int.TryParse(serverConfiguration.FileDownloadServerPort, out int port) && IsUltimaStyleOnlineFileServer(serverConfiguration.FileDownloadServerUrl, port))
             downloadPresenter.PrepareResourceDownload();
         downloader = new DirectoryDownloader();
-        downloader.Initialize(this, serverConfiguration, downloadPresenter);
+        try
+        {
+            downloader.Initialize(this, serverConfiguration, downloadPresenter);
+        }
+        catch (Exception ex)
+        {
+            Debug.LogException(ex);
+            StopAndShowError("다운로드 시작 실패: " + ex.Message);
+        }
     }
 
     private void ShowCellularWarning()
@@ -501,8 +509,8 @@ public class DownloadState : IState
         resumeOnButton = serverConfiguration != null && downloader is DirectoryDownloader &&
             int.TryParse(serverConfiguration.FileDownloadServerPort, out int port) &&
             IsUltimaStyleOnlineFileServer(serverConfiguration.FileDownloadServerUrl, port);
-        downloadPresenter.ShowError(error, resumeOnButton);
         downloadPresenter.ClearFileList();
+        downloadPresenter.ShowError(error, resumeOnButton);
     }
 
     public void Exit()
@@ -514,9 +522,10 @@ public class DownloadState : IState
         listingRequest = null;
         Screen.sleepTimeout = SleepTimeout.SystemSetting;
         
+        downloader?.Dispose();
+        downloader = null;
         downloadPresenter.ClearFileList();
         downloadPresenter.gameObject.SetActive(false);
-        downloader?.Dispose();
         
         FilesToDownload = null;
         serverConfiguration = null;

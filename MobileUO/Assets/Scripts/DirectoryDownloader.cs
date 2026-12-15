@@ -30,7 +30,7 @@ public class DirectoryDownloader : DownloaderBase
         port = int.Parse(serverConfiguration.FileDownloadServerPort);
         if (DownloadState.IsUltimaStyleOnlineFileServer(serverConfiguration.FileDownloadServerUrl, port))
         {
-            downloadCoroutine = downloadPresenter.StartCoroutine(DownloadResumableResources());
+            downloadCoroutine = downloadPresenter.StartCoroutine(RunResumableResources());
             return;
         }
         filesToDownload = downloadState.FilesToDownload;
@@ -143,6 +143,51 @@ public class DirectoryDownloader : DownloaderBase
         return entries;
     }
 
+    private bool resourcesComplete;
+
+    private IEnumerator RunResumableResources()
+    {
+        // Give the UI one frame to render and let Initialize assign the
+        // coroutine handle before the first possible error/transition.
+        yield return null;
+        var worker = DownloadResumableResources();
+        while (!resumeCanceled)
+        {
+            bool more = false;
+            object current = null;
+            string failure = null;
+            try
+            {
+                more = worker.MoveNext();
+                if (more) current = worker.Current;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogException(ex);
+                failure = ex.Message;
+            }
+
+            if (failure != null)
+            {
+                if (resumeRequest != null)
+                {
+                    try { resumeRequest.Abort(); }
+                    catch (Exception ex) { Debug.LogWarning(ex.Message); }
+                    resumeRequest.Dispose();
+                    resumeRequest = null;
+                }
+                downloadCoroutine = null;
+                downloadState.StopAndShowError("리소스 처리 실패: " + failure);
+                yield break;
+            }
+            if (!more) break;
+            yield return current;
+        }
+        downloadCoroutine = null;
+        if (!resumeCanceled && resourcesComplete)
+            StateManager.GoToState<GameState>();
+    }
+
     private IEnumerator DownloadResumableResources()
     {
         string preparationError = null;
@@ -186,11 +231,15 @@ public class DirectoryDownloader : DownloaderBase
         }
 
         numberOfFilesToDownload = manifest.Count;
+        downloadPresenter.ShowResourceStatus("파일 목록 확인 완료: " + numberOfFilesToDownload + "개");
+        yield return null;
         downloadPresenter.SetFileList(manifest.ConvertAll(entry => entry.name));
         downloadPresenter.UpdateView(0, numberOfFilesToDownload);
         foreach (var entry in manifest)
         {
             if (resumeCanceled) yield break;
+            downloadPresenter.ShowResourceStatus("파일 " + (numberOfFilesDownloaded + 1) + "/" + numberOfFilesToDownload + " · " + entry.name);
+            yield return null;
             string final = Path.Combine(pathToSaveFiles, entry.name);
             string part = final + "." + entry.sha256 + ".part";
             bool complete = false;
@@ -260,9 +309,25 @@ public class DirectoryDownloader : DownloaderBase
                     request.timeout = 90;
                     resumeRequest = request;
                     var operation = request.SendWebRequest();
+                    ulong lastBytes = 0;
+                    float lastActivity = Time.realtimeSinceStartup;
                     while (!operation.isDone)
                     {
-                        downloadPresenter.SetDownloadProgress(entry.name, (float)Math.Min(1.0, (offset + (double)request.downloadedBytes) / entry.size));
+                        if (lastBytes != request.downloadedBytes)
+                        {
+                            lastBytes = request.downloadedBytes;
+                            lastActivity = Time.realtimeSinceStartup;
+                        }
+                        if (Time.realtimeSinceStartup - lastActivity >= 30f
+                            || request.downloadedBytes > (ulong)(end - offset + 1))
+                        {
+                            request.Abort();
+                            break;
+                        }
+                        float fraction = (float)Math.Min(1.0, (offset + (double)request.downloadedBytes) / entry.size);
+                        downloadPresenter.SetDownloadProgress(entry.name, fraction);
+                        downloadPresenter.ShowResourceStatus("파일 " + (numberOfFilesDownloaded + 1) + "/" + numberOfFilesToDownload
+                            + " · " + entry.name + " " + (fraction * 100).ToString("0") + "%");
                         yield return null;
                     }
                     if (resumeCanceled) yield break;
@@ -307,6 +372,7 @@ public class DirectoryDownloader : DownloaderBase
                         yield break;
                     }
                     downloadPresenter.SetDownloadProgress(entry.name, (float)((double)offset / entry.size));
+                    downloadPresenter.ShowResourceStatus(entry.name + " 재시도 " + failures + "/" + ResumeAttempts + ": " + error);
                     yield return new WaitForSecondsRealtime(Math.Min(10, failures));
                 }
             }
@@ -318,7 +384,7 @@ public class DirectoryDownloader : DownloaderBase
         }
         serverConfiguration.AllFilesDownloaded = true;
         ServerConfigurationModel.SaveServerConfigurations();
-        StateManager.GoToState<GameState>();
+        resourcesComplete = true;
     }
 
     private IEnumerator DownloadFiles()
