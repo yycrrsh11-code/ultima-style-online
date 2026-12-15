@@ -233,7 +233,7 @@ namespace ClassicUO.Game.UI.Gumps
                     }
                     else if (World.AutoHuntManager.IsRunning)
                     {
-                        World.AutoHuntManager.Pause("사용자가 일시정지했습니다");
+                        World.AutoHuntManager.Pause("사용자가 일시정지했습니다", recallPets: true);
                     }
                     else
                     {

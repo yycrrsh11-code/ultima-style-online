@@ -796,7 +796,8 @@ namespace ClassicUO.Game.Managers
                 return;
             }
 
-            if (order == 6 && _retreatingPets.TryGetValue(serial, out RetreatProgress retreat))
+            if (order == 6 && IsRunning && _retreatingPets.TryGetValue(serial, out RetreatProgress retreat)
+                && retreat.AwaitingAcknowledgement)
             {
                 retreat.AwaitingAcknowledgement = false;
                 retreat.CommandAccepted = accepted;
@@ -888,7 +889,13 @@ namespace ClassicUO.Game.Managers
 
         public void SendSelectedPetOrder(AutoHuntPetOrder order)
         {
-            AutoHuntPetSnapshot[] selected = _petRoster.Where(item => !item.IsDead && IsPetSelected(item.Serial)).ToArray();
+            if (!IsPetRosterFresh)
+            {
+                RefreshPetRoster();
+                _lastReason = "최신 펫 목록을 확인한 뒤 명령하세요";
+                return;
+            }
+            AutoHuntPetSnapshot[] selected = _petRoster.Where(item => item.IsCommandable && !item.IsDead && IsPetSelected(item.Serial)).ToArray();
             if (order == AutoHuntPetOrder.Attack && selected.Length != 1)
             {
                 _lastReason = "수동 공격은 펫 한 마리만 선택한 뒤 실행하세요";
@@ -929,7 +936,18 @@ namespace ClassicUO.Game.Managers
             _lastReason = "전체 펫에게 따라오기 명령을 보냈습니다";
         }
 
-        public void Pause(string reason)
+        private void QueueAutomaticPetRecall()
+        {
+            if (!IsPetRosterFresh || !_world.InGame || _world.Player == null || _world.Player.IsDead) return;
+            var activePets = new HashSet<uint>(_petAttackTargets.Keys);
+            activePets.UnionWith(_pendingAutomaticPetAttacks.Keys);
+            activePets.UnionWith(_retreatingPets.Keys);
+            foreach (AutoHuntPetSnapshot pet in _petRoster)
+                if (activePets.Contains(pet.Serial) && pet.IsCommandable && !pet.IsDead)
+                    _manualPetOrders.Enqueue(new KeyValuePair<uint, AutoHuntPetOrder>(pet.Serial, AutoHuntPetOrder.Retreat));
+        }
+
+        public void Pause(string reason, bool recallPets = false)
         {
             if (!IsActive || State == AutoHuntState.Paused)
             {
@@ -943,6 +961,11 @@ namespace ClassicUO.Game.Managers
             ClearPendingToolAction();
             ClearPendingBardAction();
             ClearPendingBardStatus();
+            if (recallPets)
+            {
+                _manualPetOrders.Clear();
+                QueueAutomaticPetRecall();
+            }
             _pendingAutomaticPetAttacks.Clear();
             _petAttackTargets.Clear();
             _petAttackRetryAt.Clear();
@@ -984,8 +1007,9 @@ namespace ClassicUO.Game.Managers
 
         public void Stop(string reason, bool returnToStart = false)
         {
-            _manualPetOrders.Clear();
-            _pendingAutomaticPetAttacks.Clear();
+            // A redundant stop callback must not discard already queued recalls.
+            if (IsActive || State == AutoHuntState.Paused)
+                _manualPetOrders.Clear();
             ClearAutomaticAttack();
             if (!IsActive && State != AutoHuntState.Paused)
             {
@@ -1017,6 +1041,11 @@ namespace ClassicUO.Game.Managers
             ClearPendingToolAction();
             ClearPendingBardAction();
             ClearPendingBardStatus();
+            QueueAutomaticPetRecall();
+            _pendingAutomaticPetAttacks.Clear();
+            _petAttackTargets.Clear();
+            _petAttackRetryAt.Clear();
+            _retreatingPets.Clear();
             _coordinator.Release(AutomationMode.AutoHunt);
             EndServerSession();
             _targetSerial = 0;
@@ -1998,7 +2027,8 @@ namespace ClassicUO.Game.Managers
 
         private bool TryUsePetSpell(AutoHuntPetSnapshot snapshot, Mobile pet, int[] spellIds, string action)
         {
-            if (snapshot == null || pet == null || !IsPetSelected(snapshot.Serial) || !NetClient.Socket.IsConnected)
+            if (!IsPetRosterFresh || snapshot == null || snapshot.IsDead || pet == null || pet.IsDead
+                || !IsPetSelected(snapshot.Serial) || !NetClient.Socket.IsConnected)
             {
                 return false;
             }
