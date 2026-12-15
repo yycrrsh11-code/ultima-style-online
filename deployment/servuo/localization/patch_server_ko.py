@@ -496,6 +496,76 @@ CHANGES = json.loads(r'''{
       "from.SendLocalizedMessage(501863);",
       "from.SendMessage(\"그 대상은 채광할 수 없습니다.\");",
       1
+    ],
+    [
+      "oreAndStone.NoResourcesMessage = 503040;",
+      "oreAndStone.NoResourcesMessage = \"이곳에는 채광할 광석이 없습니다.\";",
+      1
+    ],
+    [
+      "oreAndStone.DoubleHarvestMessage = 503042;",
+      "oreAndStone.DoubleHarvestMessage = \"다른 사람이 먼저 광석을 채취했습니다.\";",
+      1
+    ],
+    [
+      "oreAndStone.TimedOutOfRangeMessage = 503041;",
+      "oreAndStone.TimedOutOfRangeMessage = \"너무 멀리 이동하여 채광을 계속할 수 없습니다.\";",
+      1
+    ],
+    [
+      "sand.TimedOutOfRangeMessage = 503041;",
+      "sand.TimedOutOfRangeMessage = \"너무 멀리 이동하여 채광을 계속할 수 없습니다.\";",
+      1
+    ],
+    [
+      "oreAndStone.OutOfRangeMessage = 500446;",
+      "oreAndStone.OutOfRangeMessage = \"너무 멀리 있습니다.\";",
+      1
+    ],
+    [
+      "sand.OutOfRangeMessage = 500446;",
+      "sand.OutOfRangeMessage = \"너무 멀리 있습니다.\";",
+      1
+    ],
+    [
+      "oreAndStone.FailMessage = 503043;",
+      "oreAndStone.FailMessage = \"돌을 파냈지만 쓸 만한 광석을 찾지 못했습니다.\";",
+      1
+    ],
+    [
+      "oreAndStone.PackFullMessage = 1010481;",
+      "oreAndStone.PackFullMessage = \"가방이 가득 차 채취한 광석을 잃었습니다.\";",
+      1
+    ],
+    [
+      "oreAndStone.ToolBrokeMessage = 1044038;",
+      "oreAndStone.ToolBrokeMessage = \"도구가 닳아 부서졌습니다!\";",
+      1
+    ],
+    [
+      "sand.ToolBrokeMessage = 1044038;",
+      "sand.ToolBrokeMessage = \"도구가 닳아 부서졌습니다!\";",
+      1
+    ],
+    [
+      "sand.NoResourcesMessage = 1044629;",
+      "sand.NoResourcesMessage = \"이곳에는 채취할 모래가 없습니다.\";",
+      1
+    ],
+    [
+      "sand.DoubleHarvestMessage = 1044629;",
+      "sand.DoubleHarvestMessage = \"이곳에는 채취할 모래가 없습니다.\";",
+      1
+    ],
+    [
+      "sand.FailMessage = 1044630;",
+      "sand.FailMessage = \"유리 제작에 적합한 모래를 찾지 못했습니다.\";",
+      1
+    ],
+    [
+      "sand.PackFullMessage = 1044632;",
+      "sand.PackFullMessage = \"가방에 공간이 없어 채취한 모래를 잃었습니다!\";",
+      1
     ]
   ],
   "Scripts/Services/Harvest/Lumberjacking.cs": [
@@ -517,6 +587,31 @@ CHANGES = json.loads(r'''{
     [
       "from.SendLocalizedMessage(1005213);",
       "from.SendMessage(\"그렇게 할 수 없습니다.\");",
+      1
+    ],
+    [
+      "lumber.NoResourcesMessage = 500493;",
+      "lumber.NoResourcesMessage = \"이곳에는 채취할 목재가 부족합니다.\";",
+      1
+    ],
+    [
+      "lumber.FailMessage = 500495;",
+      "lumber.FailMessage = \"나무를 베었지만 쓸 만한 목재를 얻지 못했습니다.\";",
+      1
+    ],
+    [
+      "lumber.OutOfRangeMessage = 500446;",
+      "lumber.OutOfRangeMessage = \"너무 멀리 있습니다.\";",
+      1
+    ],
+    [
+      "lumber.PackFullMessage = 500497;",
+      "lumber.PackFullMessage = \"가방에 목재를 넣을 공간이 없습니다!\";",
+      1
+    ],
+    [
+      "lumber.ToolBrokeMessage = 500499;",
+      "lumber.ToolBrokeMessage = \"도끼가 부서졌습니다.\";",
       1
     ]
   ],
@@ -554,6 +649,36 @@ CHANGES = json.loads(r'''{
     [
       "from.SendMessage(\"You have pulled out an item : mysterious weapon\");",
       "from.SendMessage(\"수수께끼의 무기를 낚아 올렸습니다.\");",
+      1
+    ],
+    [
+      "fish.NoResourcesMessage = 503172;",
+      "fish.NoResourcesMessage = \"이곳에서는 물고기가 미끼를 물지 않습니다.\";",
+      1
+    ],
+    [
+      "fish.FailMessage = 503171;",
+      "fish.FailMessage = \"낚시했지만 아무것도 잡지 못했습니다.\";",
+      1
+    ],
+    [
+      "fish.TimedOutOfRangeMessage = 500976;",
+      "fish.TimedOutOfRangeMessage = \"낚시하려면 물가에 더 가까이 가야 합니다!\";",
+      1
+    ],
+    [
+      "fish.OutOfRangeMessage = 500976;",
+      "fish.OutOfRangeMessage = \"낚시하려면 물가에 더 가까이 가야 합니다!\";",
+      1
+    ],
+    [
+      "fish.PackFullMessage = 503176;",
+      "fish.PackFullMessage = \"가방에 물고기를 넣을 공간이 없습니다.\";",
+      1
+    ],
+    [
+      "fish.ToolBrokeMessage = 503174;",
+      "fish.ToolBrokeMessage = \"낚싯대가 부러졌습니다.\";",
       1
     ]
   ],
