@@ -51,7 +51,7 @@ namespace ClassicUO.Game.Managers
         private const int ScanIntervalMs = 750;
         private const int ActionIntervalMs = 900;
         private const int TargetTimeoutMs = 5000;
-        private const int RegisteredSkillCursorWaitMs = 1200;
+        private const int RegisteredSkillCursorWaitMs = 5000;
         private const int RegisteredSkillFollowUpWaitMs = 600;
         private const int BlockedTargetTimeoutMs = 15000;
         private readonly World _world;
@@ -638,11 +638,11 @@ namespace ClassicUO.Game.Managers
         private void UsePendingBardSkill()
         {
             _action = "서버가 악기를 확인했습니다";
-            PerformAutomaticAction(() => GameActions.UseSkill(_pendingBardSkillIndex));
             _awaitingTargetCursor = true;
             _expectedTargetType = TargetType.Neutral;
             _targetForCursor = _pendingBardTargetSerial;
             _cursorDeadline = Now + TargetTimeoutMs;
+            PerformAutomaticAction(() => GameActions.UseSkill(_pendingBardSkillIndex));
             _nextAction = Now + ActionIntervalMs;
         }
 
@@ -941,6 +941,13 @@ namespace ClassicUO.Game.Managers
 
         public bool OnTargetCursorReceived(TargetType type)
         {
+            // TargetManager is still processing the server packet. Do not send a
+            // response from inside that callback; the update loop owns completion.
+            return IsRunning && (_awaitingTargetCursor || !string.IsNullOrEmpty(_pendingRegisteredSkillRuleId));
+        }
+
+        private bool ProcessAutomaticCursor(TargetType type)
+        {
             if (!IsRunning)
             {
                 return false;
@@ -999,9 +1006,6 @@ namespace ClassicUO.Game.Managers
 
             uint serial = _targetForCursor;
             AutoHuntState actionState = State;
-            _awaitingTargetCursor = false;
-            _targetForCursor = 0;
-
             if (!CanUseCursorTarget(serial, type))
             {
                 if (_pendingBardAction != AutoHuntBardAction.None)
@@ -1010,11 +1014,17 @@ namespace ClassicUO.Game.Managers
                     ClearPendingBardAction();
                     _lastReason = action + " 대상이 변경되어 취소했습니다";
                 }
+                if (_world.TargetManager.IsTargeting) _world.TargetManager.CancelTarget();
+                ClearPendingTarget();
                 State = AutoHuntState.Searching;
-                return false;
+                _nextAction = Now + ActionIntervalMs;
+                return true;
             }
 
             PerformAutomaticAction(() => _world.TargetManager.Target(serial));
+            if (_world.TargetManager.IsTargeting) return true;
+            _awaitingTargetCursor = false;
+            _targetForCursor = 0;
             if (_pendingBardAction == AutoHuntBardAction.Mastery)
             {
                 string masteryName = _pendingBardActionName;
@@ -1289,6 +1299,15 @@ namespace ClassicUO.Game.Managers
             {
                 Stop("체력이 위험 기준 이하입니다");
                 return;
+            }
+
+            // Process all owned cursor types once setup is complete, including
+            // bard, mastery, registered skill, bandage and harvesting requests.
+            if (_world.TargetManager.IsTargeting && _pendingAttackSpellId == 0 &&
+                (!string.IsNullOrEmpty(_pendingRegisteredSkillRuleId) ||
+                 (_awaitingTargetCursor && _world.TargetManager.TargetingType == _expectedTargetType)))
+            {
+                if (ProcessAutomaticCursor(_world.TargetManager.TargetingType)) return;
             }
 
             if (!string.IsNullOrEmpty(_pendingRegisteredSkillRuleId) && tick > _registeredSkillCursorDeadline)
@@ -1937,6 +1956,7 @@ namespace ClassicUO.Game.Managers
 
             string actionName = GetActionSkillText(rule);
             PerformAutomaticAction(() => _world.TargetManager.Target(target.Serial));
+            if (_world.TargetManager.IsTargeting) return true;
             _registeredSkillTargetStage = 1;
             _registeredSkillCursorDeadline = Now + RegisteredSkillFollowUpWaitMs;
             State = AutoHuntState.Combat;
@@ -2864,7 +2884,7 @@ namespace ClassicUO.Game.Managers
                 _lastReason = cliloc == 500015 ? "주문이 주문책에 없습니다" : "마법 시전 실패 - 다음 시도 대기";
                 return;
             }
-            if (sourceSerial != _world.Player?.Serial || _pendingBardAction == AutoHuntBardAction.None
+            if ((sourceSerial != _world.Player?.Serial && sourceSerial != 0 && sourceSerial != uint.MaxValue) || _pendingBardAction == AutoHuntBardAction.None
                 || State == AutoHuntState.Paused || State == AutoHuntState.Stopped)
             {
                 return;
@@ -2926,6 +2946,7 @@ namespace ClassicUO.Game.Managers
                 }
             }
             ClearPendingBardAction();
+            if (_awaitingTargetCursor && !_world.TargetManager.IsTargeting) ClearPendingTarget();
             _awaitingBardResult = false;
             State = AutoHuntState.Combat;
             _lastReason = success ? label + " 서버 성공 응답" : label + " 서버 실패 응답";
@@ -3640,6 +3661,7 @@ namespace ClassicUO.Game.Managers
             }
 
             PerformAutomaticAction(() => _world.TargetManager.Target(targetSerial));
+            if (_world.TargetManager.IsTargeting) return true;
             _toolAttemptCounts[targetSerial] = _toolAttemptCounts.TryGetValue(targetSerial, out int attempts) ? attempts + 1 : 1;
             _awaitingToolTarget = false;
             _awaitingTargetCursor = false;
