@@ -67,7 +67,7 @@ namespace ClassicUO.Game.UI.Gumps
                 new[] { 0, (int)Buttons.Info },
                 new[] { 0, (int)Buttons.Debug },
                 new[] { 1, (int)Buttons.NetStats },
-                new[] { 1, (int)Buttons.Travel },
+                new[] { 0, (int)Buttons.Travel },
                 new[] { 1, (int)Buttons.UOStore }
             };
 
