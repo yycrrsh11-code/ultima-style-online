@@ -276,7 +276,7 @@ namespace ClassicUO.Game.UI.Gumps
                 SetText(_petRows[row], $"{name} · {state}");
                 _petRows[row].Hue = pet.IsDead || danger ? (ushort)0x0028 : pet.IsPoisoned ? (ushort)0x0044 : (ushort)0x0481;
                 SetText(_petHealthLabels[row], knownHealth ? $"체력 {pet.Hits}/{pet.HitsMax} ({percent}%)" : "체력 확인 중");
-                _petHealthTracks[row].Hue = knownHealth ? (ushort)0x0028 : (ushort)912;
+                _petHealthTracks[row].Hue = 912;
                 _petHealthBars[row].Width = Math.Max(1, HealthBarWidth * percent / 100);
                 _petHealthBars[row].Hue = danger ? (ushort)0x0028 : pet.IsPoisoned ? (ushort)0x0044 : (ushort)0x005A;
                 _petHealthBars[row].IsVisible = knownHealth && percent > 0;
