@@ -89,6 +89,8 @@ namespace ClassicUO.Game.Managers
         private TargetType _expectedTargetType;
         private uint _targetForCursor;
         private long _cursorDeadline;
+        private int _pendingAttackSpellId;
+        private bool _attackSpellCursorReceived;
         private long _nextTick;
         private long _nextScan;
         private long _nextAction;
@@ -944,6 +946,15 @@ namespace ClassicUO.Game.Managers
                 return false;
             }
 
+            // A harmful attack spell owns its pending object cursor. Defer the
+            // actual response to the update loop so cursor setup has completed.
+            if (_pendingAttackSpellId != 0 && _awaitingTargetCursor && type == TargetType.Harmful &&
+                _world.TargetManager.TargetingState == CursorTarget.Object)
+            {
+                _attackSpellCursorReceived = true;
+                return true;
+            }
+
             if (TryHandleRegisteredSkillCursor(_world.TargetManager.TargetingState, type))
             {
                 return true;
@@ -1285,8 +1296,18 @@ namespace ClassicUO.Game.Managers
                 ExpirePendingRegisteredSkill();
             }
 
+            // Recover a pending spell cursor even if the immediate notification was missed.
+            if (_pendingAttackSpellId != 0 && _awaitingTargetCursor &&
+                _world.TargetManager.IsTargeting && _world.TargetManager.TargetingType == TargetType.Harmful &&
+                _world.TargetManager.TargetingState == CursorTarget.Object)
+            {
+                _attackSpellCursorReceived = true;
+                if (TryCompleteAttackSpellTarget()) return;
+            }
+
             if (_awaitingTargetCursor && Now > _cursorDeadline)
             {
+                bool attackSpellTimedOut = _pendingAttackSpellId != 0;
                 CancelPendingAutomaticTarget();
                 if (_awaitingToolTarget)
                 {
@@ -1304,7 +1325,12 @@ namespace ClassicUO.Game.Managers
                     _lastReason = action + " 대상 지정 시간 초과";
                 }
                 State = AutoHuntState.Searching;
-                if (string.IsNullOrEmpty(_lastReason)) _lastReason = "대상 지정 시간 초과";
+                if (attackSpellTimedOut)
+                {
+                    _lastReason = "공격 마법 대상 응답 시간 초과 - 다시 시전합니다";
+                    _nextAction = Now + ActionIntervalMs;
+                }
+                else if (string.IsNullOrEmpty(_lastReason)) _lastReason = "대상 지정 시간 초과";
             }
 
             // Do not issue another skill/item/loot request while the server still owns
@@ -2263,8 +2289,18 @@ namespace ClassicUO.Game.Managers
             else
             {
                 Mobile spellTarget = ResolveActionTarget(rule, spell.TargetType, target);
-                if (spellTarget == null) return false;
+                if (spellTarget == null)
+                {
+                    _lastReason = "마법 대상 조건에 맞는 몬스터가 없습니다";
+                    return false;
+                }
+                if (spell.TargetType == TargetType.Harmful)
+                {
+                    _pendingAttackSpellId = spell.ID;
+                    _attackSpellCursorReceived = false;
+                }
                 BeginTargetedAction(spell.TargetType, spellTarget.Serial, () => GameActions.CastSpell(spell.ID));
+                if (_pendingAttackSpellId != 0) _cursorDeadline = Now + 12000;
             }
             SetActionCooldown(rule);
             return true;
@@ -2815,6 +2851,19 @@ namespace ClassicUO.Game.Managers
 
         public void ReceiveCliloc(uint sourceSerial, int cliloc)
         {
+            // Native spell failures must release a pending cast even when sent as a system message.
+            if (IsRunning && _pendingAttackSpellId != 0 && _awaitingTargetCursor &&
+                (sourceSerial == _world.Player?.Serial || sourceSerial == 0 || sourceSerial == uint.MaxValue) &&
+                (cliloc == 502632 || cliloc == 500641 || cliloc == 502644 || cliloc == 500015 || cliloc == 502642 || cliloc == 502643))
+            {
+                // Do not cancel an already-issued cursor on an already-casting response.
+                if (_world.TargetManager.IsTargeting || cliloc == 502642) return;
+                ClearPendingTarget();
+                State = AutoHuntState.Combat;
+                _nextAction = Now + 1500;
+                _lastReason = cliloc == 500015 ? "주문이 주문책에 없습니다" : "마법 시전 실패 - 다음 시도 대기";
+                return;
+            }
             if (sourceSerial != _world.Player?.Serial || _pendingBardAction == AutoHuntBardAction.None
                 || State == AutoHuntState.Paused || State == AutoHuntState.Stopped)
             {
@@ -2906,6 +2955,37 @@ namespace ClassicUO.Game.Managers
             _pacificationStatusPending.Clear();
             _pendingBardStatusSerial = 0;
             _bardStatusDeadline = 0;
+        }
+
+        private bool TryCompleteAttackSpellTarget()
+        {
+            if (!_attackSpellCursorReceived || !IsRunning || _pendingAttackSpellId == 0 ||
+                !_awaitingTargetCursor || !_world.TargetManager.IsTargeting ||
+                _world.TargetManager.TargetingType != TargetType.Harmful ||
+                _world.TargetManager.TargetingState != CursorTarget.Object) return false;
+
+            uint serial = _targetForCursor;
+            // Never replace a selected monster with a player or an unrelated entity.
+            if (!CanUseCursorTarget(serial, TargetType.Harmful))
+            {
+                if (Now <= _cursorDeadline) return false;
+                CancelPendingAutomaticTarget();
+                ClearPendingTarget();
+                State = AutoHuntState.Searching;
+                _nextAction = Now + ActionIntervalMs;
+                _lastReason = "공격 마법 대상이 사라져 다시 탐색합니다";
+                return true;
+            }
+
+            PerformAutomaticAction(() => _world.TargetManager.Target(serial));
+            // Do not mark the spell as targeted until the local cursor was consumed.
+            if (_world.TargetManager.IsTargeting) return false;
+            ClearPendingTarget();
+            State = AutoHuntState.Combat;
+            _action = "공격 마법 자동 대상 지정 완료";
+            _lastReason = "선택한 몬스터에게 대상 요청을 보냈습니다";
+            _nextAction = Now + 2500;
+            return true;
         }
 
         private void BeginTargetedAction(TargetType type, uint serial, Action action)
@@ -3956,6 +4036,8 @@ namespace ClassicUO.Game.Managers
 
         private void ClearPendingTarget()
         {
+            _pendingAttackSpellId = 0;
+            _attackSpellCursorReceived = false;
             _awaitingTargetCursor = false;
             _targetForCursor = 0;
             _expectedTargetType = TargetType.Neutral;
