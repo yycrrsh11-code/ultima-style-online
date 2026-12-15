@@ -13,7 +13,7 @@ namespace Server.Custom
     {
         private const int StopButton = 50;
         private const int GainFixedPoint = 1; // 0.1 skill
-        private static readonly TimeSpan GainInterval = TimeSpan.FromMinutes(1.0);
+        private static readonly TimeSpan GainInterval = TimeSpan.FromSeconds(30.0);
         private static readonly Dictionary<Serial, TrainingSession> Sessions = new Dictionary<Serial, TrainingSession>();
         private static readonly TrainingSkill[] Skills =
         {
@@ -94,7 +94,7 @@ namespace Server.Custom
 
             Skill skill = player.Skills[session.Skill];
             return String.Format(
-                "수련 중: {0} {1:0.0}/{2:0.0} · 1분마다 0.1",
+                "수련 중: {0} {1:0.0}/{2:0.0} · 30초마다 0.1",
                 GetSkillName(session.Skill),
                 skill.Base,
                 skill.Cap
@@ -147,7 +147,7 @@ namespace Server.Custom
             }
 
             Sessions[player.Serial] = new TrainingSession(player, skillName, DateTime.UtcNow.Add(GainInterval));
-            player.SendMessage(String.Format("{0} 자동수련을 시작했습니다. 마을에 머무는 동안 1분마다 0.1 상승합니다.", GetSkillName(skillName)));
+            player.SendMessage(String.Format("{0} 자동수련을 시작했습니다. 마을에 머무는 동안 30초마다 0.1 상승합니다.", GetSkillName(skillName)));
         }
 
         internal static void Stop(PlayerMobile player)
@@ -291,7 +291,7 @@ namespace Server.Custom
 
         private sealed class TrainingTimer : Timer
         {
-            public TrainingTimer() : base(TimeSpan.FromSeconds(15.0), TimeSpan.FromSeconds(15.0))
+            public TrainingTimer() : base(TimeSpan.FromSeconds(1.0), TimeSpan.FromSeconds(1.0))
             {
             }
 
@@ -313,7 +313,7 @@ namespace Server.Custom
             AddBackground(0, 0, 370, 405, 5054);
             AddLabel(16, 12, 1153, "마을 자동수련");
             AddHtml(16, 38, 338, 42,
-                "<BASEFONT COLOR=#FFFFFF>마을에 접속 중일 때만 수련됩니다.<BR>1분마다 0.1 상승하며, 한 번에 기술 하나만 선택할 수 있습니다.</BASEFONT>",
+                "<BASEFONT COLOR=#FFFFFF>마을에 접속 중일 때만 수련됩니다.<BR>30초마다 0.1 상승하며, 한 번에 기술 하나만 선택할 수 있습니다.</BASEFONT>",
                 false, true);
             AddLabel(16, 83, 1153, TownAutoTraining.GetStatus(player));
 
