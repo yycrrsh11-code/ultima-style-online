@@ -62,6 +62,7 @@ namespace ClassicUO.Game.Managers
         private uint _approachTarget;
         private int _approachDistance;
         private long _approachProgressAt;
+        private long _retreatMoveUntil;
         private readonly Dictionary<uint, int> _corpseMoveFailures = new Dictionary<uint, int>();
         private readonly Dictionary<uint, int> _corpseLastDistance = new Dictionary<uint, int>();
         private readonly Dictionary<uint, long> _nextRetreatAttempt = new Dictionary<uint, long>();
@@ -341,6 +342,7 @@ namespace ClassicUO.Game.Managers
             _deathCorpseSerials.Clear();
             _approachTarget = 0;
             _approachProgressAt = 0;
+            _retreatMoveUntil = 0;
             _corpseMoveFailures.Clear();
             _corpseLastDistance.Clear();
             _nextRetreatAttempt.Clear();
@@ -1477,6 +1479,9 @@ namespace ClassicUO.Game.Managers
             }
 
             int combatRange = Clamp(Settings.PreferredCombatRange, 1, 10);
+            if (_retreatMoveUntil > Now && _world.Player.Pathfinder.AutoWalking && target.Distance < combatRange)
+                return;
+            _retreatMoveUntil = 0;
             if (Settings.MoveToTarget && target.Distance > combatRange)
             {
                 if (_approachTarget != target.Serial || target.Distance < _approachDistance)
@@ -1521,6 +1526,7 @@ namespace ClassicUO.Game.Managers
                     if (TryRetreatFromTarget(target, combatRange))
                     {
                         State = AutoHuntState.Moving;
+                        _retreatMoveUntil = Now + 2500;
                         _action = "전투 거리 확보";
                         return;
                     }
@@ -2406,7 +2412,8 @@ namespace ClassicUO.Game.Managers
         {
             bool secondary = rule.Action == AutoHuntActionId.WeaponSecondaryAbility;
             Ability ability = secondary ? _world.Player.SecondaryAbility : _world.Player.PrimaryAbility;
-            if ((!secondary && !Settings.UsePrimaryAbility) || _abilityTargetSerial == target.Serial || ability == Ability.Invalid || Now < _nextAction)
+            if ((!secondary && !Settings.UsePrimaryAbility) || !CanUseBasicAttack() || ability == Ability.Invalid ||
+                ((byte)_world.Player.PrimaryAbility & 0x80) != 0 || ((byte)_world.Player.SecondaryAbility & 0x80) != 0 || Now < _nextAction)
             {
                 return false;
             }
@@ -3105,8 +3112,7 @@ namespace ClassicUO.Game.Managers
                 return;
             }
 
-            foreach (uint serial in _killedTargets.Where(pair => pair.Value <= now
-                ).Select(pair => pair.Key).ToArray())
+            foreach (uint serial in _killedTargets.Where(pair => pair.Value <= now).Select(pair => pair.Key).ToArray())
             {
                 _killedTargets.Remove(serial);
                 _deathCorpseSerials.Remove(serial);
