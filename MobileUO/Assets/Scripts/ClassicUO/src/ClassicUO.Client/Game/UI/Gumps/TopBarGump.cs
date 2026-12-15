@@ -197,7 +197,8 @@ namespace ClassicUO.Game.UI.Gumps
         private bool CloseLocalMenu<T>(uint? serial = null) where T : Gump
         {
             T gump = UIManager.GetGump<T>(serial);
-            if (gump == null || !gump.CanCloseWithRightClick) return false;
+            // Explicit menu toggle also closes windows that disable right-click, such as WorldMap.
+            if (gump == null) return false;
             gump.Dispose();
             return true;
         }
