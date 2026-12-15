@@ -75,6 +75,15 @@ public class DownloadState : IState
         {
             StateManager.GoToState<GameState>();
         }
+        else if (IsUltimaStyleOnlineFileServer(serverConfiguration.FileDownloadServerUrl, port))
+        {
+            downloadPresenter.gameObject.SetActive(true);
+            // Always compare the manifest, including after a completed installation.
+            if (!serverConfiguration.AllFilesDownloaded && Application.internetReachability == NetworkReachability.ReachableViaCarrierDataNetwork)
+                ShowCellularWarning();
+            else
+                StartDirectoryDownloader();
+        }
         else if (serverConfiguration.AllFilesDownloaded)
         {
             CheckForMissingKoreanFiles(port);
@@ -110,8 +119,8 @@ public class DownloadState : IState
                 var uri = GetUri(serverConfiguration.FileDownloadServerUrl, port);
                 var request = UnityWebRequest.Get(uri);
                 listingRequest = request;
-                //This request should not take more than 5 seconds, the amount of data being received is very small
-                request.timeout = 5;
+                // Allow mobile network transitions and slow initial connections.
+                request.timeout = 30;
                 request.SendWebRequest().completed += operation =>
                 {
                     if (!isActive || listingRequest != request)
@@ -210,7 +219,7 @@ public class DownloadState : IState
 
         var request = UnityWebRequest.Get(GetUri(serverConfiguration.FileDownloadServerUrl, port));
         listingRequest = request;
-        request.timeout = 5;
+        request.timeout = 30;
         request.SendWebRequest().completed += operation =>
         {
             if (!isActive || listingRequest != request)
@@ -266,7 +275,7 @@ public class DownloadState : IState
         };
     }
 
-    private static bool IsUltimaStyleOnlineFileServer(string serverUrl, int port)
+    internal static bool IsUltimaStyleOnlineFileServer(string serverUrl, int port)
     {
         var address = serverUrl.IndexOf("://", StringComparison.Ordinal) >= 0 ? serverUrl : "http://" + serverUrl;
         return Uri.TryCreate(address, UriKind.Absolute, out var uri)
