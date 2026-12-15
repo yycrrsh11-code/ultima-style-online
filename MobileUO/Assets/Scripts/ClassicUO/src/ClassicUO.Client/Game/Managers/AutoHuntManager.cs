@@ -287,6 +287,11 @@ namespace ClassicUO.Game.Managers
 
         public bool Start()
         {
+            if (ManualSpellBusy)
+            {
+                _lastReason = "수동 마법 시전이 끝난 뒤 자동사냥을 시작하세요";
+                return false;
+            }
             if (_manualPetOrders.Count != 0)
             {
                 _lastReason = "선택 펫 명령 완료 후 사냥을 시작하세요";
@@ -414,7 +419,7 @@ namespace ClassicUO.Game.Managers
             _lastReason = "서버 자동사냥 세션 승인 대기";
             _action = "서버 세션 확인";
             State = AutoHuntState.Paused;
-            _manualSpellTarget = 0;
+            CancelManualAttackSpell();
             NetClient.Socket.Send_AutoHuntSessionRequest(5, (byte)settings.Radius, 0);
             RefreshPetRoster();
             return true;
@@ -982,7 +987,7 @@ namespace ClassicUO.Game.Managers
             {
                 return false;
             }
-            if (_manualPetOrders.Count != 0 || _world.TargetManager.IsTargeting || _world.Player == null || _world.Player.IsDead
+            if (ManualSpellBusy || _manualPetOrders.Count != 0 || _world.TargetManager.IsTargeting || _world.Player == null || _world.Player.IsDead
                 || (_world.Player.HitsMax > 0 && Percent(_world.Player.Hits, _world.Player.HitsMax) <= Settings.StopAtPercent))
             {
                 _lastReason = "펫 명령 또는 대상 지정 완료 후 재개하세요";
@@ -1066,7 +1071,7 @@ namespace ClassicUO.Game.Managers
         public void NotifyManualInput()
         {
             if (_performingAutomaticAction) return;
-            _manualSpellTarget = 0;
+            CancelManualAttackSpell();
             if (_awaitingServerSession)
             {
                 Stop("서버 승인 대기 중 수동 조작으로 자동사냥을 취소했습니다");
@@ -1116,6 +1121,12 @@ namespace ClassicUO.Game.Managers
 
         public bool OnTargetCursorReceived(TargetType type)
         {
+            if (_manualSpellTarget != 0 && Now <= _manualSpellDeadline && !IsRunning)
+            {
+                // The next received cursor may be used only if it is the expected harmful object cursor.
+                _manualSpellCursorReceived = type == TargetType.Harmful && _world.TargetManager.TargetingState == CursorTarget.Object;
+                if (!_manualSpellCursorReceived) CancelManualAttackSpell();
+            }
             // TargetManager is still processing the server packet. Do not send a
             // response from inside that callback; the update loop owns completion.
             return IsRunning && (_awaitingTargetCursor || !string.IsNullOrEmpty(_pendingRegisteredSkillRuleId));
@@ -1248,7 +1259,7 @@ namespace ClassicUO.Game.Managers
 
         public void OnTargetCursorCancelled()
         {
-            _manualSpellTarget = 0;
+            CancelManualAttackSpell();
             if (!string.IsNullOrEmpty(_pendingRegisteredSkillRuleId))
             {
                 ClearPendingRegisteredSkill();
@@ -1414,6 +1425,17 @@ namespace ClassicUO.Game.Managers
         private uint _manualSpellTarget;
         private long _manualSpellDeadline, _manualAttackNext;
         private int _manualSpellMap;
+        private bool _manualSpellCursorReceived;
+        private long _manualSpellQuietUntil;
+        private bool ManualSpellBusy => _manualSpellTarget != 0 || Now < _manualSpellQuietUntil;
+
+        public void CancelManualAttackSpell()
+        {
+            if (_manualSpellTarget != 0)
+                _manualSpellQuietUntil = Math.Max(_manualSpellQuietUntil, _manualSpellDeadline);
+            _manualSpellTarget = 0;
+            _manualSpellCursorReceived = false;
+        }
 
         // Independent of auto-hunt radius and graphic filters. Do not target
         // humanoids, friendly creatures, known pets, or party members.
@@ -1429,13 +1451,18 @@ namespace ClassicUO.Game.Managers
         public string SelectManualAttackTarget(bool next)
         {
             if (!_world.InGame || _world.Player == null || _world.Player.IsDead
-                || !NetClient.Socket.IsConnected || _world.TargetManager.IsTargeting || _manualSpellTarget != 0)
+                || !NetClient.Socket.IsConnected || _world.TargetManager.IsTargeting || ManualSpellBusy)
                 return "현재 대상 지정이나 시전을 완료하세요";
             var candidates = _world.Mobiles.Values.Where(ManualAttackable)
                 .OrderBy(x => x.Distance).ThenBy(x => x.Serial).ToList();
             if (candidates.Count == 0) return "주변에 공격할 몬스터가 없습니다";
             int index = candidates.FindIndex(x => x.Serial == _world.TargetManager.SelectedTarget);
             var target = candidates[next && index >= 0 ? (index + 1) % candidates.Count : index >= 0 ? index : 0];
+            if (IsRunning || _awaitingServerSession)
+            {
+                NotifyManualInput();
+                return "자동사냥 일시정지: 다시 눌러 대상을 변경하세요";
+            }
             NotifyManualInput();
             _world.TargetManager.SelectedTarget = target.Serial;
             _world.TargetManager.NewTargetSystemSerial = target.Serial;
@@ -1449,7 +1476,7 @@ namespace ClassicUO.Game.Managers
         {
             if (!_world.InGame || _world.Player == null || _world.Player.IsDead || !NetClient.Socket.IsConnected)
                 return "캐릭터 상태 또는 연결을 확인하세요";
-            if (_manualSpellTarget != 0 || Now < _manualAttackNext || _world.TargetManager.IsTargeting)
+            if (ManualSpellBusy || Now < _manualAttackNext || _world.TargetManager.IsTargeting)
                 return "시전 또는 대상 지정 대기 중";
             if (mode < -2 || mode > 8) return "공격 방식을 다시 설정하세요";
             if (IsRunning || _awaitingServerSession)
@@ -1459,6 +1486,7 @@ namespace ClassicUO.Game.Managers
                 bool pending = _awaitingTargetCursor || !string.IsNullOrEmpty(_pendingRegisteredSkillRuleId);
                 NotifyManualInput();
                 _manualAttackNext = Now + (pending ? 12000 : 500);
+                if (pending) _manualSpellQuietUntil = Math.Max(_manualSpellQuietUntil, _manualAttackNext);
                 return "자동사냥 일시정지: 다시 눌러 공격하세요";
             }
             var target = _world.Mobiles.Get(_world.TargetManager.SelectedTarget);
@@ -1485,7 +1513,7 @@ namespace ClassicUO.Game.Managers
             {
                 if (!IsPetRosterFresh) { RefreshPetRoster(); return "펫 목록 갱신 후 다시 누르세요"; }
                 var pets = _petRoster.Where(x => x.IsCommandable && !x.IsDead && IsPetSelected(x.Serial)).ToArray();
-                if (pets.Length == 0) return "펫 관리에서 공격할 펫을 선택하세요";
+                if (pets.Length != 1) return "펫 관리에서 공격할 펫 한 마리만 선택하세요";
                 _manualPetOrders.Clear();
                 // A single native request per press respects server pet rate limits.
                 var pet = pets[0];
@@ -1506,6 +1534,7 @@ namespace ClassicUO.Game.Managers
             {
                 GameActions.CastSpell(spellId);
                 _manualSpellTarget = target.Serial;
+                _manualSpellCursorReceived = false;
                 _manualSpellMap = _world.MapIndex;
                 _manualSpellDeadline = Now + 12000;
                 return KoreanGameNames.Spell(spell.Name) + ": " + target.Name;
@@ -1520,12 +1549,13 @@ namespace ClassicUO.Game.Managers
             if (!_world.InGame || _world.Player == null || _world.Player.IsDead || !NetClient.Socket.IsConnected
                 || _manualSpellMap != _world.MapIndex || Now > _manualSpellDeadline || IsRunning)
             {
-                _manualSpellTarget = 0;
+                CancelManualAttackSpell();
                 return;
             }
-            if (!_world.TargetManager.IsTargeting) return;
+            if (!_manualSpellCursorReceived || !_world.TargetManager.IsTargeting) return;
             uint serial = _manualSpellTarget;
             _manualSpellTarget = 0;
+            _manualSpellCursorReceived = false;
             // Never consume a beneficial, neutral, item or ground cursor.
             if (_world.TargetManager.TargetingType != TargetType.Harmful
                 || _world.TargetManager.TargetingState != CursorTarget.Object) return;

@@ -383,7 +383,8 @@ namespace ClassicUO.Game.UI.Gumps
         public MobileAttackGump(World world) : base(world, 0, 0)
         {
             _profile = ProfileManager.CurrentProfile;
-            AcceptMouseInput = true;
+            // Let touches through the non-button gaps in the HUD.
+            AcceptMouseInput = false;
             CanMove = false;
             CanCloseWithRightClick = false;
             CanCloseWithEsc = false;

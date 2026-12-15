@@ -17,3 +17,5 @@ jobs:
         run: python -m unittest discover -s MobileUO/Tools -p test_mobile_attack_integration.py -v
       - name: Existing auto-hunt source regression suite
         run: python -m unittest discover -s MobileUO/Tools -p test_auto_hunt_regressions.py -v
+      - name: Complete historical source and Python regression suite
+        run: python -m unittest discover -s MobileUO/Tools -v

@@ -23,7 +23,8 @@ public class MobileJoystick : MonoBehaviour, IDragHandler, IEndDragHandler, IPoi
     
     public Vector2 Input { get; private set; }
     
-    private int pointerId = -1;
+    private const int NoPointer = int.MinValue;
+    private int pointerId = NoPointer;
     private CanvasGroup joystickGroup;
     private const float IdleOpacity = 0.18f;
     private const float ActiveOpacity = 0.35f;
@@ -92,7 +93,7 @@ public class MobileJoystick : MonoBehaviour, IDragHandler, IEndDragHandler, IPoi
 
     public void OnPointerDown(PointerEventData eventData)
     {
-        if (pointerId != -1 || eventData.button != PointerEventData.InputButton.Left ||
+        if (pointerId != NoPointer || eventData.button != PointerEventData.InputButton.Left ||
             !RectTransformUtility.RectangleContainsScreenPoint(background, eventData.position, eventData.pressEventCamera))
         {
             return;
@@ -116,18 +117,25 @@ public class MobileJoystick : MonoBehaviour, IDragHandler, IEndDragHandler, IPoi
     private void ResetPosition()
     {
         Input = Vector2.zero;
-        handle.position = background.position;
+        if (handle != null && background != null) handle.position = background.position;
     }
     
     private void ReleasePointer()
     {
-        pointerId = -1;
+        pointerId = NoPointer;
         ResetPosition();
         SetOpacity(Application.isMobilePlatform ? IdleOpacity : 1f);
     }
 
     private void OnEnable()
     {
+        if (background == null || backgroundImage == null || handle == null || canvas == null)
+        {
+            if (backgroundImage != null) backgroundImage.raycastTarget = false;
+            ReleasePointer();
+            enabled = false;
+            return;
+        }
         joystickGroup = background.GetComponent<CanvasGroup>();
         if (joystickGroup == null) joystickGroup = background.gameObject.AddComponent<CanvasGroup>();
         joystickGroup.blocksRaycasts = true;
@@ -138,8 +146,13 @@ public class MobileJoystick : MonoBehaviour, IDragHandler, IEndDragHandler, IPoi
 
     private void OnDisable()
     {
-        backgroundImage.raycastTarget = false;
+        if (backgroundImage != null) backgroundImage.raycastTarget = false;
         ReleasePointer();
+    }
+
+    private void OnApplicationFocus(bool focused)
+    {
+        if (!focused) ReleasePointer();
     }
 
     private void OnApplicationPause(bool paused)

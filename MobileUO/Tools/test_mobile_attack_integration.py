@@ -23,6 +23,8 @@ class MobileAttackChecks(unittest.TestCase):
         self.assertIn("backgroundImage.raycastTarget = true", joystick)
         self.assertIn("ReleasePointer();", joystick)
         self.assertIn("SimulateMouse(finger.Down, finger.Up", controller)
+        self.assertIn("private const int NoPointer = int.MinValue", joystick)
+        self.assertIn("if (!focused) ReleasePointer();", joystick)
 
     def test_2_attack_and_spell_guard(self):
         m = client("Game/Managers/AutoHuntManager.cs")
@@ -33,6 +35,11 @@ class MobileAttackChecks(unittest.TestCase):
                       "_manualSpellDeadline", "IsRunning || _awaitingServerSession", "PrimaryAbility == Ability.Invalid"):
             self.assertIn(guard, manual)
         self.assertIn("GameActions.CastSpell(spellId)", manual)
+        self.assertIn("_manualSpellCursorReceived", manual)
+        self.assertIn("ManualSpellBusy", manual)
+        self.assertIn("pets.Length != 1", manual)
+        self.assertIn("CancelManualAttackSpell()", m)
+        self.assertIn("if (ManualSpellBusy)", m)
         self.assertIn("GameActions.Attack(_world, target.Serial)", manual)
         self.assertIn("SendPetOrderRequest(pet.Serial, AutoHuntPetOrder.Attack, target.Serial, false)", manual)
 
@@ -52,6 +59,8 @@ class MobileAttackChecks(unittest.TestCase):
         profile = client("Configuration/Profile.cs")
         manager = client("Configuration/ProfileManager.cs")
         self.assertIn("new MobileAttackGump(_world)", scene)
+        hud = gump.split("class MobileAttackGump", 1)[1].split("class MobileQuickPickerGump", 1)[0]
+        self.assertIn("AcceptMouseInput = false", hud)
         self.assertIn("RequireReleaseInside = true", gump)
         self.assertIn("MobileQuickSlotsGump.Slots[slot]", gump)
         self.assertIn("public int MobileAttackMode", profile)
