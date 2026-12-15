@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Korean-only patch for exact verified pub57 server display strings.
 Default: read-only anchor verification. --apply: update staging source only.
-Does not change cliloc IDs, prices, conditions, rewards or client files.
+Replaces reviewed display-only cliloc calls with Unicode text; preserves prices, conditions, rewards and client files.
 """
 import argparse
 import json
@@ -106,6 +106,665 @@ CHANGES = json.loads(r'''{
     [
       "SendMessage(\"You can not say anything, you have been squelched.\");",
       "SendMessage(\"채팅이 제한되어 말을 할 수 없습니다.\");",
+      1
+    ]
+  ],
+  "Scripts/Skills/AnimalTaming.cs": [
+    [
+      "m.SendLocalizedMessage(502789);",
+      "m.SendMessage(\"어떤 동물을 길들이겠습니까?\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1049611);",
+      "from.SendMessage(\"동행 중인 생물이 너무 많아 길들일 수 없습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(502801);",
+      "from.SendMessage(\"그 대상은 길들일 수 없습니다!\");",
+      1
+    ],
+    [
+      "m_Tamer.SendLocalizedMessage(502797);",
+      "m_Tamer.SendMessage(\"길들이기 수련이 될 만큼 어렵지 않은 대상입니다.\");",
+      1
+    ],
+    [
+      "creature.PrivateOverheadMessage(MessageType.Regular, 0x3B2, 502801, from.NetState);",
+      "creature.PrivateOverheadMessage(MessageType.Regular, 0x3B2, false, \"그 대상은 길들일 수 없습니다!\", from.NetState);",
+      1
+    ],
+    [
+      "m_Creature.PrivateOverheadMessage(MessageType.Regular, 0x3B2, 502795, m_Tamer.NetState);",
+      "m_Creature.PrivateOverheadMessage(MessageType.Regular, 0x3B2, false, \"대상이 너무 멀어 길들이기를 계속할 수 없습니다.\", m_Tamer.NetState);",
+      1
+    ],
+    [
+      "m_Creature.PrivateOverheadMessage(MessageType.Regular, 0x3B2, 502796, m_Tamer.NetState);",
+      "m_Creature.PrivateOverheadMessage(MessageType.Regular, 0x3B2, false, \"사망하여 길들이기를 계속할 수 없습니다.\", m_Tamer.NetState);",
+      1
+    ],
+    [
+      "m_Creature.PrivateOverheadMessage(MessageType.Regular, 0x3B2, 502794, m_Tamer.NetState);",
+      "m_Creature.PrivateOverheadMessage(MessageType.Regular, 0x3B2, false, \"동물이 너무 화가 나 길들이기를 계속할 수 없습니다.\", m_Tamer.NetState);",
+      1
+    ],
+    [
+      "m_Creature.PrivateOverheadMessage(MessageType.Regular, 0x3B2, 502799, m_Tamer.NetState);",
+      "m_Creature.PrivateOverheadMessage(MessageType.Regular, 0x3B2, false, \"동물이 당신을 주인으로 받아들였습니다.\", m_Tamer.NetState);",
+      1
+    ],
+    [
+      "m_Creature.PrivateOverheadMessage(MessageType.Regular, 0x3B2, 502798, m_Tamer.NetState);",
+      "m_Creature.PrivateOverheadMessage(MessageType.Regular, 0x3B2, false, \"동물 길들이기에 실패했습니다.\", m_Tamer.NetState);",
+      1
+    ]
+  ],
+  "Scripts/Services/Harvest/Mining.cs": [
+    [
+      "from.SendLocalizedMessage(1044606);",
+      "from.SendMessage(\"광맥에서 가공할 수 있는 돌을 채취했습니다!\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1112233);",
+      "from.SendMessage(\"광맥에서 반짝이는 보석을 채취했습니다!\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(501865);",
+      "from.SendMessage(\"변신 중에는 채광할 수 없습니다.\");",
+      2
+    ],
+    [
+      "from.SendLocalizedMessage(501864);",
+      "from.SendMessage(\"탑승 또는 비행 중에는 채광할 수 없습니다.\");",
+      2
+    ],
+    [
+      "from.SendLocalizedMessage(503033);",
+      "from.SendMessage(\"어디를 채광하겠습니까?\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(501862);",
+      "from.SendMessage(\"그곳에서는 채광할 수 없습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(501863);",
+      "from.SendMessage(\"그 대상은 채광할 수 없습니다.\");",
+      1
+    ]
+  ],
+  "Scripts/Services/Harvest/Lumberjacking.cs": [
+    [
+      "from.SendLocalizedMessage(1158776);",
+      "from.SendMessage(\"도끼의 마법으로 통나무가 판자로 가공되었습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1080058);",
+      "from.SendMessage(\"사용하려면 가방 안에 있어야 합니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(500489);",
+      "from.SendMessage(\"그 대상에는 도끼를 사용할 수 없습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1005213);",
+      "from.SendMessage(\"그렇게 할 수 없습니다.\");",
+      1
+    ]
+  ],
+  "Scripts/Services/Harvest/Fishing.cs": [
+    [
+      "from.SendLocalizedMessage(500972);",
+      "from.SendMessage(\"이미 낚시 중입니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(503170);",
+      "m.SendMessage(\"이런! 물고기가 아닌 것 같습니다!\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1042635);",
+      "from.SendMessage(\"큰 물고기를 끌어올리자 낚싯대가 휘어집니다!\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(503175);",
+      "from.SendMessage(\"바닷속에서 무거운 상자를 끌어올렸습니다!\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(500974);",
+      "from.SendMessage(\"어느 물가에서 낚시하겠습니까?\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(500971);",
+      "from.SendMessage(\"탑승 중에는 낚시할 수 없습니다!\");",
+      2
+    ],
+    [
+      "from.SendMessage(\"You have pulled out an item : mysterious weapon\");",
+      "from.SendMessage(\"수수께끼의 무기를 낚아 올렸습니다.\");",
+      1
+    ]
+  ],
+  "Scripts/Services/Harvest/HarvestSystem.cs": [
+    [
+      "from.SendLocalizedMessage(1044038);",
+      "from.SendMessage(\"도구가 닳아 부서졌습니다!\");",
+      1
+    ]
+  ],
+  "Scripts/Skills/Peacemaking.cs": [
+    [
+      "from.SendLocalizedMessage(1049525);",
+      "from.SendMessage(\"어떤 대상을 진정시키겠습니까?\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1049528);",
+      "from.SendMessage(\"그 대상은 진정시킬 수 없습니다!\");",
+      2
+    ],
+    [
+      "from.SendLocalizedMessage(1062488);",
+      "from.SendMessage(\"연주하려는 악기가 가방 안에 없습니다!\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(500612);",
+      "from.SendMessage(\"연주에 실패하여 아무 효과가 없습니다.\");",
+      2
+    ],
+    [
+      "from.SendLocalizedMessage(500613);",
+      "from.SendMessage(\"주변 대상을 진정시키는 데 실패했습니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(500616);",
+      "m.SendMessage(\"아름다운 음악을 듣고 전투를 멈춥니다!\");",
+      1
+    ],
+    [
+      "targ.SendLocalizedMessage(500616);",
+      "targ.SendMessage(\"아름다운 음악을 듣고 전투를 멈춥니다!\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1049648);",
+      "from.SendMessage(\"연주했지만 범위 안에 진정시킬 대상이 없습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(500615);",
+      "from.SendMessage(\"음악으로 전투를 멈추게 했습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1049526);",
+      "from.SendMessage(\"그 생물을 진정시키기에는 기술이 부족합니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1049527);",
+      "from.SendMessage(\"이미 진정 중인 생물입니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1049531);",
+      "from.SendMessage(\"대상을 진정시키는 데 실패했습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1049532);",
+      "from.SendMessage(\"음악으로 대상을 진정시켰습니다.\");",
+      2
+    ]
+  ],
+  "Scripts/Skills/Provocation.cs": [
+    [
+      "from.SendLocalizedMessage(501587);",
+      "from.SendMessage(\"어떤 대상을 도발하겠습니까?\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1062488);",
+      "from.SendMessage(\"연주하려는 악기가 가방 안에 없습니다!\");",
+      2
+    ],
+    [
+      "from.SendLocalizedMessage(501590);",
+      "from.SendMessage(\"주인에 대한 충성심이 너무 높아 도발할 수 없습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1049446);",
+      "from.SendMessage(\"그 생물들을 도발하기에는 기술이 부족합니다.\");",
+      3
+    ],
+    [
+      "from.SendLocalizedMessage(501589);",
+      "from.SendMessage(\"그 대상은 도발할 수 없습니다!\");",
+      2
+    ],
+    [
+      "from.SendLocalizedMessage(500612);",
+      "from.SendMessage(\"연주에 실패하여 아무 효과가 없습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(501599);",
+      "from.SendMessage(\"음악으로 분노를 유발하는 데 실패했습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(501602);",
+      "from.SendMessage(\"음악으로 두 대상의 싸움을 유도했습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(501593);",
+      "from.SendMessage(\"자기 자신을 공격하도록 도발할 수 없습니다!\");",
+      1
+    ]
+  ],
+  "Scripts/Skills/Discordance.cs": [
+    [
+      "from.SendLocalizedMessage(1049541);",
+      "from.SendMessage(\"불협화음을 사용할 대상을 선택하세요.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1062488);",
+      "from.SendMessage(\"연주하려는 악기가 가방 안에 없습니다!\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1049535);",
+      "from.SendMessage(\"그 대상에게는 불협화음이 통하지 않습니다.\");",
+      2
+    ],
+    [
+      "from.SendLocalizedMessage(1049537);",
+      "from.SendMessage(\"대상은 이미 불협화음의 영향을 받고 있습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(500612);",
+      "from.SendMessage(\"연주에 실패하여 아무 효과가 없습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1049539);",
+      "from.SendMessage(\"불협화음으로 대상의 능력을 약화시켰습니다.\");",
+      1
+    ],
+    [
+      "targ.SendLocalizedMessage(1072061);",
+      "targ.SendMessage(\"불협화음의 영향으로 능력이 약화됩니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1049540);",
+      "from.SendMessage(\"대상을 약화시키는 데 실패했습니다.\");",
+      1
+    ],
+    [
+      "targ.SendLocalizedMessage(1072064);",
+      "targ.SendMessage(\"불협화음이 들리지만 영향을 받지 않았습니다.\");",
+      1
+    ]
+  ],
+  "Scripts/Spells/Base/Spell.cs": [
+    [
+      "Caster.SendLocalizedMessage(1113690);",
+      "Caster.SendMessage(\"집중력을 회복하여 주문 시전을 계속합니다.\");",
+      1
+    ],
+    [
+      "m_Caster.SendLocalizedMessage(500111);",
+      "m_Caster.SendMessage(\"몸이 얼어 움직일 수 없습니다.\");",
+      1
+    ],
+    [
+      "m_Caster.SendLocalizedMessage(500641);",
+      "m_Caster.SendMessage(\"집중력이 흐트러져 주문이 실패했습니다.\");",
+      1
+    ],
+    [
+      "m_Caster.SendLocalizedMessage(1049616);",
+      "m_Caster.SendMessage(\"지금은 다른 행동을 할 수 없습니다.\");",
+      1
+    ],
+    [
+      "m_Caster.SendLocalizedMessage(1072060);",
+      "m_Caster.SendMessage(\"진정 상태에서는 주문을 사용할 수 없습니다.\");",
+      3
+    ],
+    [
+      "m_Caster.SendLocalizedMessage(502643);",
+      "m_Caster.SendMessage(\"몸이 얼어 주문을 사용할 수 없습니다.\");",
+      2
+    ],
+    [
+      "m_Caster.SendLocalizedMessage(502642);",
+      "m_Caster.SendMessage(\"이미 주문을 시전하고 있습니다.\");",
+      1
+    ],
+    [
+      "m_Caster.SendLocalizedMessage(1061091);",
+      "m_Caster.SendMessage(\"현재 모습으로는 그 주문을 사용할 수 없습니다.\");",
+      1
+    ],
+    [
+      "m_Caster.SendLocalizedMessage(502644);",
+      "m_Caster.SendMessage(\"이전 주문의 시전 후 대기 시간이 남아 있습니다.\");",
+      1
+    ],
+    [
+      "m_Caster.SendLocalizedMessage(1113750);",
+      "m_Caster.SendMessage(\"위험한 지형 위를 비행 중에는 주문을 사용할 수 없습니다.\");",
+      1
+    ],
+    [
+      "m_Caster.SendLocalizedMessage(502646);",
+      "m_Caster.SendMessage(\"동결 상태에서는 주문 시전이 불가능합니다.\");",
+      1
+    ],
+    [
+      "m_Caster.SendLocalizedMessage(1061651);",
+      "m_Caster.SendMessage(\"마늘이 몸을 태웁니다!\");",
+      1
+    ],
+    [
+      "m_Caster.SendLocalizedMessage(501857);",
+      "m_Caster.SendMessage(\"그 대상에게는 주문이 통하지 않습니다!\");",
+      2
+    ],
+    [
+      "m_Caster.LocalOverheadMessage(MessageType.Regular, 0x3B2, 502632);",
+      "m_Caster.LocalOverheadMessage(MessageType.Regular, 0x3B2, false, \"주문 시전에 실패했습니다.\");",
+      1
+    ],
+    [
+      "m_Caster.LocalOverheadMessage(MessageType.Regular, 0x22, 502630);",
+      "m_Caster.LocalOverheadMessage(MessageType.Regular, 0x22, false, \"주문에 필요한 시약이 부족합니다.\");",
+      1
+    ]
+  ],
+  "Scripts/Skills/Hiding.cs": [
+    [
+      "m.SendLocalizedMessage(501238);",
+      "m.SendMessage(\"다른 행동 중에는 은신할 수 없습니다.\");",
+      1
+    ],
+    [
+      "m.LocalOverheadMessage(MessageType.Regular, 0x22, 501237);",
+      "m.LocalOverheadMessage(MessageType.Regular, 0x22, false, \"지금은 은신할 수 없습니다.\");",
+      1
+    ],
+    [
+      "m.LocalOverheadMessage(MessageType.Regular, 0x1F4, 501240);",
+      "m.LocalOverheadMessage(MessageType.Regular, 0x1F4, false, \"은신에 성공했습니다.\");",
+      1
+    ],
+    [
+      "m.LocalOverheadMessage(MessageType.Regular, 0x22, 501241);",
+      "m.LocalOverheadMessage(MessageType.Regular, 0x22, false, \"이곳에서는 은신할 수 없습니다.\");",
+      1
+    ]
+  ],
+  "Scripts/Skills/Stealth.cs": [
+    [
+      "m.SendLocalizedMessage(502725);",
+      "m.SendMessage(\"먼저 은신해야 합니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(1113415);",
+      "m.SendMessage(\"비행 중에는 이 기술을 사용할 수 없습니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(502726);",
+      "m.SendMessage(\"은신 기술이 부족합니다. 은신을 더 수련하세요.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(1063086);",
+      "m.SendMessage(\"지금은 이 기술을 사용할 수 없습니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(502727);",
+      "m.SendMessage(\"착용한 방어구가 너무 무거워 조용히 이동할 수 없습니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(502730);",
+      "m.SendMessage(\"조용히 이동하기 시작합니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(502731);",
+      "m.SendMessage(\"들키지 않고 이동하는 데 실패했습니다.\");",
+      1
+    ]
+  ],
+  "Scripts/Skills/Meditation.cs": [
+    [
+      "m.SendLocalizedMessage(501845);",
+      "m.SendMessage(\"다른 행동 중에는 집중할 수 없습니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(501849);",
+      "m.SendMessage(\"정신은 강하지만 육체가 약합니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(501846);",
+      "m.SendMessage(\"마음이 평온합니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(500135);",
+      "m.SendMessage(\"방어구가 마나 회복을 방해합니다!\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(502626);",
+      "m.SendMessage(\"주문을 사용하거나 명상하려면 손이 비어 있어야 합니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(501851);",
+      "m.SendMessage(\"명상 상태에 들어갑니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(501850);",
+      "m.SendMessage(\"정신을 집중하는 데 실패했습니다.\");",
+      1
+    ]
+  ],
+  "Scripts/Skills/DetectHidden.cs": [
+    [
+      "src.SendLocalizedMessage(500819);",
+      "src.SendMessage(\"어디를 탐지하겠습니까?\");",
+      1
+    ],
+    [
+      "trg.SendLocalizedMessage(500814);",
+      "trg.SendMessage(\"은신이 해제되었습니다!\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(500814);",
+      "m.SendMessage(\"은신이 해제되었습니다!\");",
+      1
+    ],
+    [
+      "src.SendLocalizedMessage(500817);",
+      "src.SendMessage(\"그곳에서 숨은 대상을 찾지 못했습니다.\");",
+      1
+    ],
+    [
+      "src.SendLocalizedMessage(1153493);",
+      "src.SendMessage(\"예리한 감각으로 주변에 숨은 무언가를 감지했습니다.\");",
+      1
+    ]
+  ],
+  "Scripts/Skills/Anatomy.cs": [
+    [
+      "m.SendLocalizedMessage(500321);",
+      "m.SendMessage(\"어떤 대상을 조사하겠습니까?\");",
+      1
+    ]
+  ],
+  "Scripts/Skills/AnimalLore.cs": [
+    [
+      "m.SendLocalizedMessage(500118);",
+      "m.SendMessage(\"다른 기술을 사용하려면 잠시 기다려야 합니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(500328);",
+      "m.SendMessage(\"어떤 동물을 조사하겠습니까?\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(500334);",
+      "from.SendMessage(\"동물에 관한 지식을 떠올리지 못했습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(500331);",
+      "from.SendMessage(\"죽은 영혼은 동물학으로 조사할 수 없습니다.\");",
+      2
+    ],
+    [
+      "from.SendLocalizedMessage(1049674);",
+      "from.SendMessage(\"현재 숙련도로는 길들인 생물만 조사할 수 있습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1049675);",
+      "from.SendMessage(\"현재 숙련도로는 길들였거나 길들일 수 있는 생물만 조사할 수 있습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(500329);",
+      "from.SendMessage(\"동물이 아닙니다!\");",
+      2
+    ]
+  ],
+  "Scripts/Skills/Poisoning.cs": [
+    [
+      "m.SendLocalizedMessage(502137);",
+      "m.SendMessage(\"사용할 독을 선택하세요.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(502142);",
+      "from.SendMessage(\"독을 바를 대상을 선택하세요.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(502139);",
+      "from.SendMessage(\"독 물약이 아닙니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1060204);",
+      "from.SendMessage(\"그 대상에는 독을 바를 수 없습니다! 독을 주입할 수 있는 무기나 음식, 음료만 가능합니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(502145);",
+      "from.SendMessage(\"날붙이 또는 찌르는 무기, 음식, 음료에만 독을 바를 수 있습니다.\");",
+      1
+    ],
+    [
+      "m_From.SendLocalizedMessage(1010517);",
+      "m_From.SendMessage(\"독을 발랐습니다.\");",
+      1
+    ],
+    [
+      "m_From.SendLocalizedMessage(502148);",
+      "m_From.SendMessage(\"독을 바르다가 큰 실수를 했습니다.\");",
+      1
+    ],
+    [
+      "m_From.SendLocalizedMessage(1010516);",
+      "m_From.SendMessage(\"무기에 충분한 양의 독을 바르지 못했습니다.\");",
+      1
+    ],
+    [
+      "m_From.SendLocalizedMessage(1010518);",
+      "m_From.SendMessage(\"충분한 양의 독을 바르지 못했습니다.\");",
+      2
+    ]
+  ],
+  "Scripts/Items/Equipment/Weapons/BaseWeapon.cs": [
+    [
+      "m_Mobile.SendLocalizedMessage(1060168);",
+      "m_Mobile.SendMessage(\"혼란 상태가 풀려 다시 무기를 장비할 수 있습니다!\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1071936);",
+      "from.SendMessage(\"그 장비를 착용할 수 없습니다.\");",
+      2
+    ],
+    [
+      "from.SendLocalizedMessage(500213);",
+      "from.SendMessage(\"그 장비를 착용하기에는 근력이 부족합니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(3000201);",
+      "from.SendMessage(\"다른 행동을 하려면 잠시 기다려야 합니다.\");",
+      1
+    ],
+    [
+      "attacker.SendLocalizedMessage(1152566);",
+      "attacker.SendMessage(\"대상의 생명력을 흡수하지 못했습니다!\");",
+      1
+    ],
+    [
+      "attacker.SendLocalizedMessage(1061140);",
+      "attacker.SendMessage(\"공격이 상대에게 막혔습니다!\");",
+      1
+    ],
+    [
+      "attacker.SendLocalizedMessage(1116778);",
+      "attacker.SendMessage(\"오염된 생명력을 흡수하려다가 피해를 입었습니다.\");",
+      1
+    ],
+    [
+      "attacker.SendLocalizedMessage(1072794);",
+      "attacker.SendMessage(\"빠른 화살이 대상에게 명중했습니다!\");",
+      1
+    ],
+    [
+      "attacker.SendLocalizedMessage(1113717);",
+      "attacker.SendMessage(\"대상에게 저주 효과를 부여했습니다.\");",
+      1
+    ],
+    [
+      "defender.SendLocalizedMessage(1113718);",
+      "defender.SendMessage(\"저주 효과에 걸렸습니다.\");",
       1
     ]
   ]
