@@ -7289,6 +7289,7 @@ namespace ClassicUO.Network
             }
 
             gump.Update();
+            gump.ConfigureMobileVirtueMenu();
             gump.SetInScreen();
 
             return gump;
