@@ -59,6 +59,7 @@ namespace Server.Custom
         public static void Initialize()
         {
             EnsureDefaults();
+            OrdinaryArtifactDrops.Register();
             CommandSystem.Register("DungeonTravel", AccessLevel.Player, OpenPlayerMenu);
             CommandSystem.Register("DungeonTravelAdmin", AccessLevel.Administrator, OpenAdminMenu);
         }
@@ -546,6 +547,218 @@ namespace Server.Custom
         }
     }
 
+
+    internal static class OrdinaryArtifactDrops
+    {
+        // Exact types only: no boss subclasses or livestock.
+        private static readonly Dictionary<Type, int> Tiers = new Dictionary<Type, int>
+        {
+            { typeof(Mongbat), 0 },
+            { typeof(Skeleton), 0 },
+            { typeof(GiantSpider), 0 },
+            { typeof(Ratman), 1 },
+            { typeof(Orc), 1 },
+            { typeof(Ettin), 1 },
+            { typeof(Lizardman), 1 },
+            { typeof(Troll), 1 },
+            { typeof(EarthElemental), 1 },
+            { typeof(Ghoul), 1 },
+            { typeof(Zombie), 1 },
+            { typeof(Wraith), 1 },
+            { typeof(Gazer), 1 },
+            { typeof(FireElemental), 1 },
+            { typeof(WaterElemental), 1 },
+            { typeof(AirElemental), 1 },
+            { typeof(Scorpion), 1 },
+            { typeof(Golem), 1 },
+            { typeof(JukaWarrior), 1 },
+            { typeof(Lich), 2 },
+            { typeof(Mummy), 2 },
+            { typeof(DreadSpider), 2 },
+            { typeof(Drake), 2 },
+            { typeof(Wyvern), 2 },
+            { typeof(Kraken), 2 },
+            { typeof(JukaLord), 2 },
+            { typeof(JukaMage), 2 },
+            { typeof(OgreLord), 3 },
+            { typeof(LichLord), 3 },
+            { typeof(PoisonElemental), 3 },
+            { typeof(BloodElemental), 3 },
+            { typeof(Dragon), 3 },
+            { typeof(GreaterDragon), 3 },
+            { typeof(AncientWyrm), 3 },
+        };
+        private static readonly int[] Odds = { 20000, 5000, 2000, 1000 };
+        private static readonly string[] Labels = { "0.005%", "0.02%", "0.05%", "0.1%" };
+        private static readonly Type[][] Pools =
+        {
+            new Type[] { typeof(CavortingClub), typeof(OrcishVisage), typeof(GlovesOfThePugilist), typeof(PolarBearMask) },
+            new Type[] { typeof(AlchemistsBauble), typeof(BurglarsBandana), typeof(GwennosHarp), typeof(IolosLute), typeof(NightsKiss) },
+            new Type[] { typeof(ArcticDeathDealer), typeof(BlazeOfDeath), typeof(EnchantedTitanLegBone), typeof(VioletCourage), typeof(NoxRangersHeavyCrossbow) },
+            new Type[] { typeof(BowOfTheJukaKing), typeof(HeartOfTheLion), typeof(LunaLance), typeof(StaffOfPower), typeof(ShieldOfInvulnerability) },
+        };
+        internal static string Chance(Type type)
+        {
+            return Tiers.TryGetValue(type, out int tier) ? Labels[tier] : "대상 제외";
+        }
+        internal static void Register()
+        {
+            EventSink.CreatureDeath += OnDeath;
+        }
+        private static void OnDeath(CreatureDeathEventArgs e)
+        {
+            BaseCreature creature = e.Creature as BaseCreature;
+            Corpse corpse = e.Corpse as Corpse;
+            if (creature == null || corpse == null || corpse.Deleted ||
+                e.ClearCorpse || e.PreventDefault || creature.NoKillAwards || creature.NoLootOnDeath ||
+                creature.Controlled || creature.Summoned || creature.Allured || creature.IsBonded ||
+                creature.LastOwner != null || creature.IsParagon || creature.IsChampionSpawn ||
+                creature.GivesMLMinorArtifact || !Tiers.TryGetValue(creature.GetType(), out int tier)) return;
+            // One roll per death; existing damage rights credit controlled pets' masters.
+            PlayerMobile winner = null;
+            int best = -1;
+            foreach (var right in creature.GetLootingRights())
+            {
+                PlayerMobile player = right.m_Mobile as PlayerMobile;
+                if (!right.m_HasRight || player == null || player.Deleted ||
+                    player.AccessLevel != AccessLevel.Player || player.Map != corpse.Map ||
+                    !player.InRange(corpse.GetWorldLocation(), 18)) continue;
+                if (right.m_Damage > best) { winner = player; best = right.m_Damage; }
+            }
+            if (winner == null || Utility.Random(Odds[tier]) != 0) return;
+            Item reward = null;
+            try
+            {
+                Type[] pool = Pools[tier];
+                reward = (Item)Activator.CreateInstance(pool[Utility.Random(pool.Length)]);
+                if (reward == null) return;
+                if (winner.Backpack != null && winner.Backpack.TryDropItem(winner, reward, false))
+                    winner.SendMessage(0x35, "일반 사냥 아티팩트를 획득했습니다! 가방을 확인하세요.");
+                else
+                {
+                    corpse.AddCarvedItem(reward, winner);
+                    winner.SendMessage(0x35, "아티팩트가 드랍되었습니다! 가방에 공간이 없어 시체에 남았습니다.");
+                }
+                Console.WriteLine("OrdinaryArtifact: {0} / {1} / {2}", winner.Serial, creature.GetType().Name, reward.GetType().Name);
+            }
+            catch (Exception ex)
+            {
+                if (reward != null && !reward.Deleted && reward.Parent == null) reward.Delete();
+                Console.WriteLine("OrdinaryArtifact error: {0}", ex);
+            }
+        }
+    }
+
+    internal sealed class DungeonMonsterDrop
+    {
+        internal readonly Type Type;
+        internal readonly string Name, Gold, Loot, Extra;
+        internal DungeonMonsterDrop(Type type, string name, string gold, string loot, string extra)
+        { Type = type; Name = name; Gold = gold; Loot = loot; Extra = extra; }
+        internal static DungeonMonsterDrop[] Find(DungeonDestination d)
+        {
+            if (DungeonReferenceInfo.Find(d) == null) return new DungeonMonsterDrop[0];
+            if (d.X == 2043 && d.Y == 238 && d.Z == 10 && d.Name.IndexOf("Wrong", StringComparison.OrdinalIgnoreCase) >= 0)
+                return new DungeonMonsterDrop[] {
+                    new DungeonMonsterDrop(typeof(JukaWarrior), "주카 전사", "152~260", "아케인 보석 10%, 일반 보석", ""),
+                    new DungeonMonsterDrop(typeof(JukaLord), "주카 로드", "348~555", "아케인 보석, 화살 50~70, 붕대 10~30", ""),
+                    new DungeonMonsterDrop(typeof(JukaMage), "주카 마법사", "216~360", "아케인 보석, 시약 주머니, 스크롤", ""),
+                    new DungeonMonsterDrop(typeof(Golem), "골렘", "0", "철 주괴 13~21, 기어 25%", "아케인 보석 20%, 태엽 15%, 크리스탈 10%"),
+                };
+            if (d.X == 1293 && d.Y == 1080 && d.Z == 0 && d.Name.IndexOf("Despise", StringComparison.OrdinalIgnoreCase) >= 0)
+                return new DungeonMonsterDrop[] {
+                    new DungeonMonsterDrop(typeof(Lizardman), "리자드맨", "44~80", "스파인드 가죽 12, 고기 1 (채취)", ""),
+                    new DungeonMonsterDrop(typeof(Ettin), "에틴", "152~260", "물약, 고기 4 (채취)", ""),
+                    new DungeonMonsterDrop(typeof(Troll), "트롤", "108~180", "고기 2 (채취)", ""),
+                    new DungeonMonsterDrop(typeof(EarthElemental), "대지 정령", "152~260", "광석, 보석, 비옥한 흙 1~4", ""),
+                    new DungeonMonsterDrop(typeof(OgreLord), "오우거 로드", "480~750", "곤봉, 랜덤 장비", ""),
+                };
+            if (d.X == 4111 && d.Y == 432 && d.Z == 5 && d.Name.IndexOf("Deceit", StringComparison.OrdinalIgnoreCase) >= 0)
+                return new DungeonMonsterDrop[] {
+                    new DungeonMonsterDrop(typeof(Skeleton), "스켈레톤", "22~40", "뼈 방어구 5종 중 1개", ""),
+                    new DungeonMonsterDrop(typeof(Ghoul), "구울", "44~80", "랜덤 무기", ""),
+                    new DungeonMonsterDrop(typeof(Zombie), "좀비", "44~80", "랜덤 장비", ""),
+                    new DungeonMonsterDrop(typeof(Wraith), "레이스", "44~80", "마법 시약", ""),
+                    new DungeonMonsterDrop(typeof(Lich), "리치", "240~375", "지팡이, 주문 스크롤", ""),
+                    new DungeonMonsterDrop(typeof(LichLord), "리치 로드", "403~700", "지팡이, 주문 스크롤", ""),
+                };
+            if (d.X == 2499 && d.Y == 919 && d.Z == 0 && d.Name.IndexOf("Covetous", StringComparison.OrdinalIgnoreCase) >= 0)
+                return new DungeonMonsterDrop[] {
+                    new DungeonMonsterDrop(typeof(Gazer), "게이저", "108~180", "나이트셰이드 4, 물약", ""),
+                    new DungeonMonsterDrop(typeof(Skeleton), "스켈레톤", "22~40", "뼈 방어구 5종 중 1개", ""),
+                    new DungeonMonsterDrop(typeof(Mummy), "미라", "240~375", "붕대 10, 마늘 5, 보석, 물약", ""),
+                    new DungeonMonsterDrop(typeof(GiantSpider), "거대 거미", "22~40", "거미줄 5", ""),
+                    new DungeonMonsterDrop(typeof(DreadSpider), "드레드 스파이더", "403~700", "거미줄 8, 랜덤 장비", ""),
+                };
+            if (d.X == 514 && d.Y == 1564 && d.Z == 0 && d.Name.IndexOf("Shame", StringComparison.OrdinalIgnoreCase) >= 0)
+                return new DungeonMonsterDrop[] {
+                    new DungeonMonsterDrop(typeof(EarthElemental), "대지 정령", "152~260", "광석, 보석, 비옥한 흙", ""),
+                    new DungeonMonsterDrop(typeof(FireElemental), "불 정령", "152~260", "유황재 3, 보석", ""),
+                    new DungeonMonsterDrop(typeof(WaterElemental), "물 정령", "152~260", "흑진주 3, 물약", ""),
+                    new DungeonMonsterDrop(typeof(AirElemental), "공기 정령", "152~260", "주문 스크롤", ""),
+                    new DungeonMonsterDrop(typeof(PoisonElemental), "독 정령", "643~1075", "나이트셰이드 4, 독 물약, 스크롤", ""),
+                    new DungeonMonsterDrop(typeof(BloodElemental), "피 정령", "643~1075", "랜덤 장비", ""),
+                    new DungeonMonsterDrop(typeof(Kraken), "크라켄", "240~375", "밧줄 5%", ""),
+                    new DungeonMonsterDrop(typeof(Scorpion), "전갈", "44~80", "약한 독 물약, 고기 1 (채취)", ""),
+                };
+            if (d.X == 1176 && d.Y == 2639 && d.Z == 0 && d.Name.IndexOf("Destard", StringComparison.OrdinalIgnoreCase) >= 0)
+                return new DungeonMonsterDrop[] {
+                    new DungeonMonsterDrop(typeof(Drake), "드레이크", "240~375", "뿔 가죽 20, 비늘 2, 고기 10 (채취)", "마법 시약, 주문 스크롤"),
+                    new DungeonMonsterDrop(typeof(Wyvern), "와이번", "152~260", "뿔 가죽 20, 고기 10 (채취)", "독 물약, 주문 스크롤"),
+                    new DungeonMonsterDrop(typeof(Dragon), "드래곤", "806~1400", "미늘 가죽 20, 비늘 7, 고기 19 (채취)", "보석 8회"),
+                    new DungeonMonsterDrop(typeof(GreaterDragon), "그레이터 드래곤", "1612~2800", "미늘 가죽 30, 비늘 7, 고기 19 (채취)", "보석 8회"),
+                    new DungeonMonsterDrop(typeof(AncientWyrm), "에이션트 웜", "1209~2100", "미늘 가죽 40, 비늘 12, 고기 19 (채취)", "보석 5회"),
+                };
+            return new DungeonMonsterDrop[0];
+        }
+    }
+
+    internal sealed class DungeonMonsterDropGump : Gump
+    {
+        private const int PageSize = 3;
+        private readonly PlayerMobile _player;
+        private readonly DungeonDestination _destination;
+        private readonly int _offset, _index, _page;
+        public DungeonMonsterDropGump(PlayerMobile player, int offset, int index, int page = 0) : base(30, 30)
+        {
+            _player = player; _offset = offset; _index = index;
+            _destination = DungeonTravel.Destinations[index];
+            DungeonMonsterDrop[] rows = DungeonMonsterDrop.Find(_destination);
+            int pages = Math.Max(1, (rows.Length + PageSize - 1) / PageSize);
+            _page = Math.Max(0, Math.Min(page, pages - 1));
+            AddPage(0);
+            AddBackground(0, 0, 380, 414, 5054);
+            AddLabel(18, 12, 1153, DungeonTravelGump.KoreanDungeonName(_destination.Name) + " - 몬스터 드랍");
+            AddLabel(18, 36, 63, "원본 주요 몬스터 / 실제 스폰 미검증");
+            AddLabel(18, 59, 1153, Core.SE ? "기본 골드: SE 이후 / 랜덤 장비 별도" : "골드: SE 이후 기준 (현재 설정과 다름)");
+            for (int i = 0; i < PageSize && _page * PageSize + i < rows.Length; i++)
+            {
+                DungeonMonsterDrop row = rows[_page * PageSize + i];
+                int y = 88 + 82 * i;
+                AddLabel(18, y, 1153, row.Name + " / 골드 " + row.Gold);
+                AddLabel(18, y + 20, 1153, row.Loot);
+                if (!String.IsNullOrEmpty(row.Extra)) AddLabel(18, y + 40, 1153, row.Extra);
+                AddLabel(18, y + 60, 63, "일반 아티팩트: " + OrdinaryArtifactDrops.Chance(row.Type));
+            }
+            AddLabel(18, 342, 1153, "챔피언·파라곤 및 기존 특수 보상은 별도");
+            AddButton(18, 370, 4017, 4019, 1, GumpButtonType.Reply, 0);
+            AddLabel(52, 370, 1153, "정보");
+            if (_page > 0) { AddButton(105, 370, 4014, 4016, 2, GumpButtonType.Reply, 0); AddLabel(138, 370, 1153, "이전"); }
+            AddLabel(186, 370, 1153, String.Format("{0}/{1}", _page + 1, pages));
+            if (_page + 1 < pages) { AddButton(243, 370, 4005, 4007, 3, GumpButtonType.Reply, 0); AddLabel(278, 370, 1153, "다음"); }
+        }
+        public override void OnResponse(NetState sender, RelayInfo info)
+        {
+            if (sender.Mobile != _player || _player.Deleted) return;
+            if (_index < 0 || _index >= DungeonTravel.Destinations.Count ||
+                !Object.ReferenceEquals(_destination, DungeonTravel.Destinations[_index]))
+            { _player.SendGump(new DungeonTravelGump(_player, 1, _offset)); return; }
+            if (info.ButtonID == 1) _player.SendGump(new DungeonTravelInfoGump(_player, _offset, _index));
+            else if (info.ButtonID == 2 || info.ButtonID == 3)
+                _player.SendGump(new DungeonMonsterDropGump(_player, _offset, _index, _page + (info.ButtonID == 2 ? -1 : 1)));
+        }
+    }
+
     internal sealed class DungeonTravelInfoGump : Gump
     {
         private readonly PlayerMobile _player;
@@ -583,7 +796,12 @@ namespace Server.Custom
                 AddLabel(18, 90, 1153, "사용자 지정 목적지 또는 다른 지역입니다.");
                 AddLabel(18, 114, 1153, "현재 위치의 몬스터 정보는 미확인입니다.");
             }
-            AddLabel(18, 337, 1153, "권장 숙련도는 참고값 / 드랍 보장 없음");
+            if (reference != null)
+            {
+                AddButton(18, 337, 4005, 4007, 3, GumpButtonType.Reply, 0);
+                AddLabel(53, 337, 1153, "몬스터별 드랍 정보");
+            }
+            else AddLabel(18, 337, 1153, "권장 숙련도는 참고값 / 드랍 보장 없음");
             AddButton(18, 370, 4005, 4007, 1, GumpButtonType.Reply, 0);
             AddLabel(53, 370, 1153, "이동 확인");
             AddButton(220, 370, 4017, 4019, 2, GumpButtonType.Reply, 0);
@@ -597,6 +815,14 @@ namespace Server.Custom
             if (info.ButtonID == 2)
             {
                 _player.SendGump(new DungeonTravelGump(_player, 1, _offset));
+                return;
+            }
+            if (info.ButtonID == 3 && _index >= 0 && _index < DungeonTravel.Destinations.Count)
+            {
+                DungeonDestination selected = DungeonTravel.Destinations[_index];
+                if (selected.Name == _name && selected.X == _x && selected.Y == _y && selected.Z == _z && selected.Map == _map && DungeonReferenceInfo.Find(selected) != null)
+                    _player.SendGump(new DungeonMonsterDropGump(_player, _offset, _index));
+                else _player.SendGump(new DungeonTravelGump(_player, 1, _offset));
                 return;
             }
             if (info.ButtonID != 1 || _index < 0 || _index >= DungeonTravel.Destinations.Count)
