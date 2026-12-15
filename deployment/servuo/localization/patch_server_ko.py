@@ -20,6 +20,16 @@ CHANGES = json.loads(r'''{
       "vendor.Say(\"We no longer offer a checking service.\");",
       "vendor.Say(\"더 이상 은행 수표 발행 서비스를 제공하지 않습니다.\");",
       1
+    ],
+    [
+      "from.SendLocalizedMessage(1155856, amount.ToString(\"N0\", System.Globalization.CultureInfo.GetCultureInfo(\"en-US\")));",
+      "from.SendMessage(\"은행에서 {0} 골드가 출금되었습니다.\", amount.ToString(\"N0\", System.Globalization.CultureInfo.GetCultureInfo(\"en-US\")));",
+      2
+    ],
+    [
+      "from.SendLocalizedMessage(1042763, amount.ToString(\"N0\", System.Globalization.CultureInfo.GetCultureInfo(\"en-US\")));",
+      "from.SendMessage(\"계좌에 {0} 골드가 입금되었습니다.\", amount.ToString(\"N0\", System.Globalization.CultureInfo.GetCultureInfo(\"en-US\")));",
+      3
     ]
   ],
   "Scripts/Mobiles/NPCs/BaseVendor.cs": [
@@ -222,6 +232,181 @@ CHANGES = json.loads(r'''{
       "SendMessage(\"You can not say anything, you have been squelched.\");",
       "SendMessage(\"채팅이 제한되어 말을 할 수 없습니다.\");",
       1
+    ],
+    [
+      "SendLocalizedMessage(1060170);",
+      "SendMessage(\"몸이 얼어 이 능력을 사용할 수 없습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(500647);",
+      "from.SendMessage(\"일부 장비를 가방으로 옮겼습니다.\");",
+      1
+    ],
+    [
+      "SendLocalizedMessage(500111);",
+      "SendMessage(\"몸이 얼어 움직일 수 없습니다.\");",
+      1
+    ],
+    [
+      "SendLocalizedMessage(1155414);",
+      "SendMessage(\"전투 지역 밖으로 인장을 가져갈 수 없습니다!\");",
+      1
+    ],
+    [
+      "SendLocalizedMessage(1070771);",
+      "SendMessage(\"현재 모습으로는 그 기술을 사용할 수 없습니다.\");",
+      1
+    ],
+    [
+      "SendLocalizedMessage(500112);",
+      "SendMessage(\"마을 경비병의 보호를 받습니다.\");",
+      1
+    ],
+    [
+      "SendLocalizedMessage(500113);",
+      "SendMessage(\"마을 경비병의 보호 구역을 벗어났습니다.\");",
+      1
+    ],
+    [
+      "SendLocalizedMessage(1060868, \"\", 0x23);",
+      "SendMessage(0x23, \"보험 상태를 변경할 아이템을 선택하세요. (ESC: 취소)\");",
+      2
+    ],
+    [
+      "SendLocalizedMessage(1060868);",
+      "SendMessage(\"보험 상태를 변경할 아이템을 선택하세요. (ESC: 취소)\");",
+      1
+    ],
+    [
+      "SendLocalizedMessage(1060871, \"\", 0x23);",
+      "SendMessage(0x23, \"착용 중이거나 가방에 있는 아이템만 보험에 가입할 수 있습니다.\");",
+      1
+    ],
+    [
+      "SendLocalizedMessage(1060874, \"\", 0x35);",
+      "SendMessage(0x35, \"아이템 보험을 해지했습니다.\");",
+      1
+    ],
+    [
+      "SendLocalizedMessage(1060869, \"\", 0x23);",
+      "SendMessage(0x23, \"그 아이템은 보험에 가입할 수 없습니다.\");",
+      1
+    ],
+    [
+      "SendLocalizedMessage(1061079, \"\", 0x23);",
+      "SendMessage(0x23, \"보험에 가입할 골드가 부족합니다.\");",
+      2
+    ],
+    [
+      "SendLocalizedMessage(1060873, \"\", 0x23);",
+      "SendMessage(0x23, \"아이템 보험에 가입했습니다.\");",
+      1
+    ],
+    [
+      "SendLocalizedMessage(1060881, \"\", 0x23);",
+      "SendMessage(0x23, \"사망 시 보험에 가입한 아이템의 자동 갱신을 설정했습니다.\");",
+      1
+    ],
+    [
+      "m_Player.SendLocalizedMessage(1061075, \"\", 0x23);",
+      "m_Player.SendMessage(0x23, \"사망 시 아이템 보험 자동 갱신을 해제했습니다.\");",
+      1
+    ],
+    [
+      "m_Player.SendLocalizedMessage(1042021);",
+      "m_Player.SendMessage(\"취소되었습니다.\");",
+      1
+    ],
+    [
+      "m_From.SendLocalizedMessage(1042021);",
+      "m_From.SendMessage(\"취소되었습니다.\");",
+      1
+    ],
+    [
+      "SendLocalizedMessage(1114915, \"\", 0x35);",
+      "SendMessage(0x35, \"현재 보험에 가입할 수 있는 아이템이 없습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(501300);",
+      "from.SendMessage(\"집의 공동 소유자에서 제외되었습니다.\");",
+      1
+    ],
+    [
+      "SendLocalizedMessage(1113798);",
+      "SendMessage(\"PvP 경고 기능이 다시 활성화되었습니다.\");",
+      1
+    ],
+    [
+      "SendLocalizedMessage(1010371);",
+      "SendMessage(\"진영 아이템을 장비할 수 없습니다!\");",
+      1
+    ],
+    [
+      "SendLocalizedMessage(1010372);",
+      "SendMessage(\"적대 진영의 아이템을 장비할 수 없습니다!\");",
+      1
+    ],
+    [
+      "SendLocalizedMessage(1094804);",
+      "SendMessage(\"이 아이템을 장비하기에는 계급이 부족합니다.\");",
+      1
+    ],
+    [
+      "SendLocalizedMessage(1010373);",
+      "SendMessage(\"진영 아이템을 더 장비하기에는 계급이 부족합니다!\");",
+      1
+    ],
+    [
+      "SendLocalizedMessage(1004042);",
+      "SendMessage(\"거래 중에는 이미 소지한 장비만 착용할 수 있습니다.\");",
+      1
+    ],
+    [
+      "SendLocalizedMessage(1004041);",
+      "SendMessage(\"거래 중에는 그렇게 할 수 없습니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(1049367);",
+      "m.SendMessage(\"정의의 덕목에서 새로운 단계에 도달했습니다!\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(1049363);",
+      "m.SendMessage(\"정의의 덕목이 상승했습니다.\");",
+      1
+    ],
+    [
+      "SendLocalizedMessage(1063142);",
+      "SendMessage(\"가입한 길드가 없습니다!\");",
+      1
+    ],
+    [
+      "SendLocalizedMessage(1071020);",
+      "SendMessage(\"가입한 연합이 없습니다!\");",
+      1
+    ],
+    [
+      "SendLocalizedMessage(500168);",
+      "SendMessage(\"채팅이 제한되어 말할 수 없습니다.\");",
+      1
+    ],
+    [
+      "SendLocalizedMessage(1062419, \"\", 0x23);",
+      "SendMessage(0x23, \"몬스터 처치 칭호를 숨기도록 설정했습니다.\");",
+      1
+    ],
+    [
+      "SendLocalizedMessage(1062418, \"\", 0x23);",
+      "SendMessage(0x23, \"몬스터 처치 칭호를 표시하도록 설정했습니다.\");",
+      1
+    ],
+    [
+      "SendLocalizedMessage(1060398, cost.ToString());",
+      "SendMessage(\"은행에서 {0} 골드가 출금되었습니다.\", cost.ToString());",
+      2
     ]
   ],
   "Scripts/Skills/AnimalTaming.cs": [
@@ -881,6 +1066,11 @@ CHANGES = json.loads(r'''{
       "defender.SendLocalizedMessage(1113718);",
       "defender.SendMessage(\"저주 효과에 걸렸습니다.\");",
       1
+    ],
+    [
+      "((Mobile)damageable).SendLocalizedMessage(1072795);",
+      "((Mobile)damageable).SendMessage(\"빠른 화살에 맞았습니다!\");",
+      1
     ]
   ],
   "Scripts/Items/Corpses/Corpse.cs": [
@@ -1394,6 +1584,147 @@ CHANGES = json.loads(r'''{
     [
       "from.SendLocalizedMessage(1010395);",
       "from.SendMessage(\"이 지역에서는 죽음의 기운이 너무 강해 부활시킬 수 없습니다.\");",
+      1
+    ]
+  ],
+  "Scripts/Gumps/ResurrectGump.cs": [
+    [
+      "from.SendLocalizedMessage(502391);",
+      "from.SendMessage(\"그곳에서는 부활할 수 없습니다!\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1060020);",
+      "from.SendMessage(\"은행에 치료비를 지불할 골드가 부족합니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1060019);",
+      "from.SendMessage(\"치료비 지불을 거절하여 사망 상태를 유지합니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1060398, m_Price.ToString());",
+      "from.SendMessage(\"은행에서 {0} 골드가 출금되었습니다.\", m_Price.ToString());",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1060022, Banker.GetBalance(from).ToString());",
+      "from.SendMessage(\"은행에 {0} 골드가 남아 있습니다.\", Banker.GetBalance(from).ToString());",
+      1
+    ]
+  ],
+  "Scripts/Items/Equipment/Armor/BaseArmor.cs": [
+    [
+      "m_From.SendLocalizedMessage(1062200);",
+      "m_From.SendMessage(\"개인 축복 증서를 가방에 넣었습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(502437);",
+      "from.SendMessage(\"자르려는 아이템이 가방에 있어야 합니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(502440);",
+      "from.SendMessage(\"그 대상에 가위를 사용해 재료를 얻을 수 없습니다.\");",
+      2
+    ],
+    [
+      "m.SendLocalizedMessage(1111708);",
+      "m.SendMessage(\"가고일은 착용할 수 없습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1072203);",
+      "from.SendMessage(\"엘프만 사용할 수 있습니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(1111707);",
+      "m.SendMessage(\"가고일만 착용할 수 있습니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(1010388);",
+      "m.SendMessage(\"여성만 착용할 수 있습니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(1063343);",
+      "m.SendMessage(\"남성만 착용할 수 있습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(501023);",
+      "from.SendMessage(\"소유자만 이 아이템을 사용할 수 있습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1071296);",
+      "from.SendMessage(\"계정 귀속 아이템입니다. 이 캐릭터로는 사용할 수 없습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1155496);",
+      "from.SendMessage(\"VvV 참가자만 사용할 수 있습니다!\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1071936);",
+      "from.SendMessage(\"그 장비를 착용할 수 없습니다.\");",
+      3
+    ],
+    [
+      "from.SendLocalizedMessage(1075277);",
+      "from.SendMessage(\"다른 플레이어가 축복한 아이템입니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(502077);",
+      "from.SendMessage(\"착용하기에는 민첩이 부족합니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(500213);",
+      "from.SendMessage(\"착용하기에는 근력이 부족합니다.\");",
+      1
+    ]
+  ],
+  "Server/SecureTrade.cs": [
+    [
+      "\"You do not have enough currency to complete this trade.\"",
+      "\"거래를 완료할 자금이 부족합니다.\"",
+      2
+    ],
+    [
+      "\"You traded {0:#,0} platinum and {1:#,0} gold to {2}.\"",
+      "\"{2}에게 백금 {0:#,0}개와 골드 {1:#,0}개를 전달했습니다.\"",
+      1
+    ],
+    [
+      "\"You traded {0:#,0} platinum to {1}.\"",
+      "\"{1}에게 백금 {0:#,0}개를 전달했습니다.\"",
+      1
+    ],
+    [
+      "\"You traded {0:#,0} gold to {1}.\"",
+      "\"{1}에게 골드 {0:#,0}개를 전달했습니다.\"",
+      1
+    ],
+    [
+      "\"You received {0:#,0} platinum and {1:#,0} gold from {2}.\"",
+      "\"{2}에게서 백금 {0:#,0}개와 골드 {1:#,0}개를 받았습니다.\"",
+      1
+    ],
+    [
+      "\"You received {0:#,0} platinum from {1}.\"",
+      "\"{1}에게서 백금 {0:#,0}개를 받았습니다.\"",
+      1
+    ],
+    [
+      "\"You received {0:#,0} gold from {1}.\"",
+      "\"{1}에게서 골드 {0:#,0}개를 받았습니다.\"",
       1
     ]
   ]
