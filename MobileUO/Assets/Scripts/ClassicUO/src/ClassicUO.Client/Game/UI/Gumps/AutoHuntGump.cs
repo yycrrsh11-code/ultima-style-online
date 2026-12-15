@@ -52,6 +52,8 @@ namespace ClassicUO.Game.UI.Gumps
         private readonly Dictionary<int, string> _labels = new Dictionary<int, string>();
 
         private readonly Label _status;
+        private readonly Label _reason;
+        private bool _layoutDirty = true;
         private readonly Label _settings;
         private readonly Label _title;
         private readonly ResizePic _background;
@@ -127,6 +129,7 @@ namespace ClassicUO.Game.UI.Gumps
                 Y = 548
             };
             Add(_status);
+            _reason = AddLabel(string.Empty, 15, 170, 0x0481, 1);
 
             UpdateText();
             SetInScreen();
@@ -135,6 +138,7 @@ namespace ClassicUO.Game.UI.Gumps
         public override void Update()
         {
             base.Update();
+            if (IsDisposed) return;
             long now = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
             if (now > _nextRefresh)
             {
@@ -147,6 +151,7 @@ namespace ClassicUO.Game.UI.Gumps
         {
             AutoHuntSettings settings = World.AutoHuntManager.Settings;
             if (World.AutoHuntManager.IsActive && (buttonID == ButtonRadiusDown || buttonID == ButtonRadiusUp || buttonID == ButtonCenter)) return;
+            _layoutDirty = true;
             switch (buttonID)
             {
                 case ButtonClose: Dispose(); return;
@@ -213,7 +218,6 @@ namespace ClassicUO.Game.UI.Gumps
                 }
                 case ButtonToggleSettings:
                     _compactMode = !_compactMode;
-                    ApplyCompactMode();
                     break;
                 case ButtonStartPause:
                     if (World.AutoHuntManager.State == AutoHuntState.Paused)
@@ -259,19 +263,41 @@ namespace ClassicUO.Game.UI.Gumps
             if (active && !_wasActive)
             {
                 _compactMode = true;
+                _layoutDirty = true;
             }
             else if (!active && _wasActive)
             {
                 _compactMode = false;
+                _layoutDirty = true;
             }
             _wasActive = active;
-            ApplyCompactMode();
+            if (_layoutDirty)
+            {
+                ApplyCompactMode();
+                _layoutDirty = false;
+            }
 
             AutoHuntSettings settings = World.AutoHuntManager.Settings;
             int registeredSpells = settings.ActionPriority.Count(rule => rule != null && rule.Action == AutoHuntActionId.AttackSpell && rule.SpellID > 0);
             int registeredSkills = settings.ActionPriority.Count(rule => rule != null && rule.Action == AutoHuntActionId.RegisteredSkill);
-            _settings.Text = $"반경 {settings.Radius}타일 중심 ({settings.CenterX},{settings.CenterY}) / 이동 {OnOff(settings.MoveToTarget)} 복귀 {OnOff(settings.ReturnToStart)}\n일반 공격 {OnOff(settings.UseBasicAttack)} 근접 {OnOff(settings.UseMeleeAttack)} 원거리 {OnOff(settings.UseRangedAttack)}\n전투 거리 {settings.PreferredCombatRange}타일 유지 {OnOff(settings.MaintainCombatRange)} / 무기 기술 {OnOff(settings.UsePrimaryAbility)}\n주문 사용 {OnOff(settings.UseMagery)}: {registeredSpells}개 등록 / 기술 {registeredSkills}개 등록 / 펫 {OnOff(settings.UsePets)}\n바드 {OnOff(settings.UseDiscordance || settings.UsePeacemaking || settings.UseProvocation)} 붕대 {OnOff(settings.UseBandages)} 골드 {OnOff(settings.LootGold)} / 대상 목록 {OnOff(settings.UseAllowedGraphics)} ({settings.AllowedGraphics.Count}종)";
-            _status.Text = _compactMode ? World.AutoHuntManager.GetStatusText() : $"반경 {settings.Radius} / 거리 {settings.PreferredCombatRange} / 주문 {registeredSpells} / 기술 {registeredSkills}";
+            var hunt = World.AutoHuntManager;
+            if (_compactMode)
+            {
+                var player = World.Player;
+                SetText(_status, $"상태: {hunt.StatusTitle}  /  {hunt.StatusElapsedText}\n대상: {hunt.StatusTargetName}\n행동: {hunt.StatusDetail}\n처치 {hunt.Kills:N0}  /  골드 {hunt.GoldCollected:N0}  /  아이템 {hunt.ItemsCollected:N0}\n가죽 {hunt.LeatherCollected:N0}  /  임뷰 재료 {hunt.ImbuingMaterialsCollected:N0}\n체력 {player?.Hits ?? 0}/{player?.HitsMax ?? 0}  마나 {player?.Mana ?? 0}/{player?.ManaMax ?? 0}  무게 {player?.Weight ?? 0}/{player?.WeightMax ?? 0}");
+            }
+            else
+            {
+                SetText(_status, $"반경 {settings.Radius} / 거리 {settings.PreferredCombatRange} / 주문 {registeredSpells} / 기술 {registeredSkills}\n상태: {hunt.StatusTitle}");
+            }
+            SetText(_reason, "최근 안내: " + (string.IsNullOrEmpty(hunt.LastReason) ? "없음" : hunt.LastReason));
+            _reason.Y = _status.Y + _status.Height + 6;
+            int requiredHeight = Math.Max(_compactMode ? 200 : 340, _reason.Y + _reason.Height + 12);
+            if (Height != requiredHeight)
+            {
+                Height = _background.Height = requiredHeight;
+                SetInScreen();
+            }
             SetToggle(ButtonMovement, settings.MoveToTarget);
             SetToggle(ButtonReturn, settings.ReturnToStart);
             SetToggle(ButtonMagery, settings.UseMagery);
@@ -287,7 +313,12 @@ namespace ClassicUO.Game.UI.Gumps
             int[] presets = { ButtonWarrior, ButtonArcher, ButtonMage, ButtonTamer, ButtonBard, ButtonHybrid };
             AutoHuntPreset[] values = { AutoHuntPreset.Warrior, AutoHuntPreset.Archer, AutoHuntPreset.Mage, AutoHuntPreset.Tamer, AutoHuntPreset.Bard, AutoHuntPreset.Hybrid };
             for (int i = 0; i < presets.Length; i++) SetToggle(presets[i], settings.Preset == values[i], false);
-            _startPauseButton.TextLabel.Text = World.AutoHuntManager.State == AutoHuntState.Paused ? "재개" : World.AutoHuntManager.IsRunning ? "일시정지" : "사냥 시작";
+            SetText(_startPauseButton.TextLabel, hunt.StatusTitle == "서버 승인 대기" ? "승인 대기" : hunt.State == AutoHuntState.Paused ? "재개" : hunt.IsRunning ? "일시정지" : "사냥 시작");
+        }
+
+        private static void SetText(Label label, string value)
+        {
+            if (label.Text != value) label.Text = value;
         }
 
         private Label AddLabel(string text, int x, int y, ushort hue, byte font)
@@ -321,7 +352,7 @@ namespace ClassicUO.Game.UI.Gumps
         {
             NiceButton button = _buttons[id];
             button.IsSelected = enabled;
-            if (showText) button.TextLabel.Text = (enabled ? "ON " : "OFF ") + _labels[id];
+            if (showText) SetText(button.TextLabel, (enabled ? "ON " : "OFF ") + _labels[id]);
         }
 
         private void Place(int id, int x, int y, int w, int h, bool visible = true)
@@ -349,8 +380,8 @@ namespace ClassicUO.Game.UI.Gumps
 
             _settings.IsVisible = false;
             _background.Height = Height = _compactMode ? 200 : 340;
-            _title.Text = _compactMode ? "자동사냥" : "자동사냥 설정";
-            _toggleSettingsButton.TextLabel.Text = _compactMode ? "설정" : "접기";
+            SetText(_title, _compactMode ? "자동사냥" : "자동사냥 설정");
+            SetText(_toggleSettingsButton.TextLabel, _compactMode ? "설정" : "접기");
             Place(ButtonToggleSettings, 188, 8, 64, 26);
             Place(ButtonClose, 258, 8, 65, 26);
             if (_compactMode)
