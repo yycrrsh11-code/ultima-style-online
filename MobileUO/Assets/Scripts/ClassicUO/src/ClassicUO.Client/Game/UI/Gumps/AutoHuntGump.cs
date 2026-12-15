@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
 using ClassicUO.Game.Data;
@@ -81,8 +82,8 @@ namespace ClassicUO.Game.UI.Gumps
             AddButton("중심 위치 설정", 166, 75, 172, 26, ButtonCenter);
             AddButton("이동 사냥", 12, 108, 158, 26, ButtonMovement);
             AddButton("시작 위치 복귀", 178, 108, 160, 26, ButtonReturn);
-            AddButton("마법 사용", 12, 141, 158, 26, ButtonMagery);
-            AddButton("마법 선택 다음", 178, 141, 160, 26, ButtonSpell);
+            AddButton("주문 사용", 12, 141, 158, 26, ButtonMagery);
+            AddButton("주문 아이콘 등록", 178, 141, 160, 26, ButtonSpell);
             AddButton("펫 관리", 12, 174, 158, 26, ButtonPets);
             AddButton("불협화음", 178, 174, 160, 26, ButtonDiscordance);
             AddButton("붕대 회복", 12, 207, 158, 26, ButtonBandage);
@@ -147,7 +148,13 @@ namespace ClassicUO.Game.UI.Gumps
                 case ButtonMovement: settings.MoveToTarget = !settings.MoveToTarget; break;
                 case ButtonReturn: settings.ReturnToStart = !settings.ReturnToStart; break;
                 case ButtonMagery: settings.UseMagery = !settings.UseMagery; break;
-                case ButtonSpell: CycleSpell(settings); break;
+                case ButtonSpell:
+                {
+                    AutoHuntSpellPickerGump spellPicker = UIManager.GetGump<AutoHuntSpellPickerGump>();
+                    if (spellPicker == null) UIManager.Add(new AutoHuntSpellPickerGump(World, null, 0, false));
+                    else spellPicker.BringOnTop();
+                    break;
+                }
                 case ButtonPets:
                 {
                     World.AutoHuntManager.RefreshPetRoster();
@@ -256,8 +263,9 @@ namespace ClassicUO.Game.UI.Gumps
             ApplyCompactMode();
 
             AutoHuntSettings settings = World.AutoHuntManager.Settings;
-            SpellDefinition spell = SpellDefinition.FullIndexGetSpell(settings.SpellID);
-            _settings.Text = $"반경 {settings.Radius}타일 중심 ({settings.CenterX},{settings.CenterY}) / 이동 {OnOff(settings.MoveToTarget)} 복귀 {OnOff(settings.ReturnToStart)}\n일반 공격 {OnOff(settings.UseBasicAttack)} 근접 {OnOff(settings.UseMeleeAttack)} 원거리 {OnOff(settings.UseRangedAttack)}\n전투 거리 {settings.PreferredCombatRange}타일 유지 {OnOff(settings.MaintainCombatRange)} / 무기 기술 {OnOff(settings.UsePrimaryAbility)}\n주문 {OnOff(settings.UseMagery)}: {KoreanGameNames.Spell(spell?.Name ?? "없음")} / 펫 {OnOff(settings.UsePets)}\n바드 {OnOff(settings.UseDiscordance || settings.UsePeacemaking || settings.UseProvocation)} 붕대 {OnOff(settings.UseBandages)} 골드 {OnOff(settings.LootGold)} / 대상 목록 {OnOff(settings.UseAllowedGraphics)} ({settings.AllowedGraphics.Count}종)";
+            int registeredSpells = settings.ActionPriority.Count(rule => rule != null && rule.Action == AutoHuntActionId.AttackSpell && rule.SpellID > 0);
+            int registeredSkills = settings.ActionPriority.Count(rule => rule != null && rule.Action == AutoHuntActionId.RegisteredSkill);
+            _settings.Text = $"반경 {settings.Radius}타일 중심 ({settings.CenterX},{settings.CenterY}) / 이동 {OnOff(settings.MoveToTarget)} 복귀 {OnOff(settings.ReturnToStart)}\n일반 공격 {OnOff(settings.UseBasicAttack)} 근접 {OnOff(settings.UseMeleeAttack)} 원거리 {OnOff(settings.UseRangedAttack)}\n전투 거리 {settings.PreferredCombatRange}타일 유지 {OnOff(settings.MaintainCombatRange)} / 무기 기술 {OnOff(settings.UsePrimaryAbility)}\n주문 사용 {OnOff(settings.UseMagery)}: {registeredSpells}개 등록 / 기술 {registeredSkills}개 등록 / 펫 {OnOff(settings.UsePets)}\n바드 {OnOff(settings.UseDiscordance || settings.UsePeacemaking || settings.UseProvocation)} 붕대 {OnOff(settings.UseBandages)} 골드 {OnOff(settings.LootGold)} / 대상 목록 {OnOff(settings.UseAllowedGraphics)} ({settings.AllowedGraphics.Count}종)";
             _status.Text = World.AutoHuntManager.GetStatusText();
         }
 

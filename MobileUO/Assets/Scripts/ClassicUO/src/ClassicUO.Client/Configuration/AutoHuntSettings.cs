@@ -76,7 +76,8 @@ namespace ClassicUO.Configuration
         WeaponAbility = 7,
         Meditation = 8,
         WeaponSecondaryAbility = 9,
-        BasicAttack = 10
+        BasicAttack = 10,
+        RegisteredSkill = 11
     }
 
     internal enum AutoHuntTargetSelection
@@ -100,6 +101,7 @@ namespace ClassicUO.Configuration
         public int MinimumTargets { get; set; } = 1;
         public int CooldownMilliseconds { get; set; } = 5000;
         public int SpellID { get; set; }
+        public int SkillIndex { get; set; } = -1;
         public AutoHuntTargetSelection TargetSelection { get; set; } = AutoHuntTargetSelection.CurrentTarget;
         public bool SkipIfEffectActive { get; set; } = true;
         public bool RetryOnFailure { get; set; } = true;
@@ -107,6 +109,7 @@ namespace ClassicUO.Configuration
 
     internal sealed class AutoHuntSettings
     {
+        private const int MaxActionPriorityCount = 128;
         public AutoHuntPreset Preset { get; set; } = AutoHuntPreset.Hybrid;
         public int Radius { get; set; } = 10;
         public int CenterX { get; set; }
@@ -224,7 +227,7 @@ namespace ClassicUO.Configuration
         public bool AddNextAction()
         {
             EnsureActionPriority();
-            if (ActionPriority.Count >= 24)
+            if (ActionPriority.Count >= MaxActionPriorityCount)
             {
                 return false;
             }
@@ -238,6 +241,99 @@ namespace ClassicUO.Configuration
             }
 
             return false;
+        }
+
+        public bool AddSpellAction(int spellId, AutoHuntTargetSelection targetSelection)
+        {
+            EnsureActionPriority();
+            if (spellId <= 0 || ActionPriority.Count >= 24
+                || ActionPriority.Any(rule => rule.Action == AutoHuntActionId.AttackSpell
+                    && (rule.SpellID == spellId || rule.SpellID == 0 && SpellID == spellId)))
+            {
+                return false;
+            }
+
+            AutoHuntActionPriority rule = new AutoHuntActionPriority
+            {
+                Action = AutoHuntActionId.AttackSpell,
+                SpellID = spellId,
+                TargetSelection = targetSelection,
+                CooldownMilliseconds = 2500
+            };
+            int fallbackSpellIndex = ActionPriority.FindIndex(item => item.Action == AutoHuntActionId.AttackSpell && item.SpellID == 0);
+            if (fallbackSpellIndex >= 0)
+            {
+                ActionPriority.Insert(fallbackSpellIndex, rule);
+            }
+            else
+            {
+                InsertBeforeBasicAttack(rule);
+            }
+            return true;
+        }
+
+        public bool SetSpellAction(string ruleId, int spellId, AutoHuntTargetSelection targetSelection)
+        {
+            EnsureActionPriority();
+            AutoHuntActionPriority rule = ActionPriority.FirstOrDefault(item =>
+                item.RuleId == ruleId && item.Action == AutoHuntActionId.AttackSpell);
+            if (rule == null || spellId <= 0
+                || ActionPriority.Any(item => item != rule && item.Action == AutoHuntActionId.AttackSpell
+                    && (item.SpellID == spellId || item.SpellID == 0 && SpellID == spellId)))
+            {
+                return false;
+            }
+
+            rule.SpellID = spellId;
+            rule.TargetSelection = targetSelection;
+            return true;
+        }
+
+        public bool AddRegisteredSkillAction(int skillIndex)
+        {
+            EnsureActionPriority();
+            if (skillIndex < 0 || ActionPriority.Count >= 24
+                || ActionPriority.Any(rule => rule.Action == AutoHuntActionId.RegisteredSkill && rule.SkillIndex == skillIndex))
+            {
+                return false;
+            }
+
+            InsertBeforeBasicAttack(new AutoHuntActionPriority
+            {
+                Action = AutoHuntActionId.RegisteredSkill,
+                SkillIndex = skillIndex,
+                TargetSelection = AutoHuntTargetSelection.CurrentTarget,
+                CooldownMilliseconds = 5000
+            });
+            return true;
+        }
+
+        public bool SetRegisteredSkillAction(string ruleId, int skillIndex)
+        {
+            EnsureActionPriority();
+            AutoHuntActionPriority rule = ActionPriority.FirstOrDefault(item =>
+                item.RuleId == ruleId && item.Action == AutoHuntActionId.RegisteredSkill);
+            if (rule == null || skillIndex < 0
+                || ActionPriority.Any(item => item != rule && item.Action == AutoHuntActionId.RegisteredSkill && item.SkillIndex == skillIndex))
+            {
+                return false;
+            }
+
+            rule.SkillIndex = skillIndex;
+            return true;
+        }
+
+        private void InsertBeforeBasicAttack(AutoHuntActionPriority rule)
+        {
+            int basicAttackIndex = ActionPriority.FindIndex(item => item.Action == AutoHuntActionId.BasicAttack);
+            if (basicAttackIndex < 0)
+            {
+                ActionPriority.Add(rule);
+            }
+            else
+            {
+                ActionPriority.Insert(basicAttackIndex, rule);
+            }
         }
 
         public void RestoreDefaultActionPriority()

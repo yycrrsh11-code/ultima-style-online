@@ -32,6 +32,9 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
         cls.runner = (ROOT / "MobileUO/Assets/Scripts/ClientRunner.cs").read_text(encoding="utf-8-sig")
         cls.menu = (ROOT / "MobileUO/Assets/Scripts/MenuPresenter.cs").read_text(encoding="utf-8-sig")
         cls.profile = source("Configuration/Profile.cs")
+        cls.topbar = source("Game/UI/Gumps/TopBarGump.cs")
+        cls.spell_picker = source("Game/UI/Gumps/AutoHuntSpellPickerGump.cs")
+        cls.skill_picker = source("Game/UI/Gumps/AutoHuntSkillPickerGump.cs")
 
     def test_character_profile_serializes_auto_hunt_settings(self):
         self.assertIn("AutoHuntSettings AutoHunt", self.profile)
@@ -147,10 +150,11 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
         self.assertIn("AutoHuntManager?.Pause(\"앱이 백그라운드로 전환되었습니다\")", self.runner)
 
     def test_menu_opens_real_gump_and_controls_call_manager(self):
-        self.assertIn('autoHuntMenuEntry.text = "자동사냥"', self.menu)
-        self.assertIn("button.onClick.AddListener(clientRunner.OpenAutoHunt)", self.menu)
+        self.assertIn("Buttons.AutoHunt", self.topbar)
+        self.assertIn("new AutoHuntGump(World)", self.topbar)
+        self.assertIn("public void OpenAutoHunt()", self.runner)
         self.assertIn("UIManager.Add(new AutoHuntGump(world))", self.runner)
-        for call in ("World.AutoHuntManager.Start()", "World.AutoHuntManager.Pause", "World.AutoHuntManager.Stop", "CycleSpell(settings)"):
+        for call in ("World.AutoHuntManager.Start()", "World.AutoHuntManager.Pause", "World.AutoHuntManager.Stop", "new AutoHuntSpellPickerGump(World, null, 0, false)"):
             self.assertIn(call, self.gump)
 
     def test_running_hunt_switches_to_compact_status_with_stop_control(self):
@@ -413,6 +417,22 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
         self.assertIn("ReadAutoHuntSessionResult", self.packet_handlers)
         self.assertIn("0x7F0F", self.outgoing)
         self.assertIn("0x7F11", self.outgoing)
+
+    def test_spell_picker_lists_real_book_icons_and_all_registerable_known_spells(self):
+        self.assertIn("spell.GumpIconID", self.spell_picker)
+        self.assertIn("CanSelectSpell(spellId)", self.spell_picker)
+        self.assertIn("settings.AddSpellAction(spell.ID, target)", self.spell_picker)
+        self.assertIn("ActionPriority.Count >= MaxActionPriorityCount", self.settings)
+
+    def test_trained_clickable_skills_register_and_use_native_server_skill_action(self):
+        self.assertIn("skill.IsClickable && skill.BaseFixed > 0", self.skill_picker)
+        self.assertIn("settings.AddRegisteredSkillAction(skill.Index)", self.skill_picker)
+        self.assertIn("settings.SetRegisteredSkillAction(_ruleId, skill.Index)", self.skill_picker)
+        self.assertIn("GameActions.UseSkill(skill.Index)", self.manager)
+        self.assertIn("AutoHuntActionId.RegisteredSkill", self.manager)
+        self.assertIn('return rule.Action + ":skill:" + rule.SkillIndex;', self.manager)
+        self.assertIn("CancelPendingRegisteredSkillTarget()", self.manager)
+        self.assertIn("아이템·지면 대상은 안전상 자동 지정하지 않습니다", self.skill_picker)
 
 if __name__ == "__main__":
     unittest.main()

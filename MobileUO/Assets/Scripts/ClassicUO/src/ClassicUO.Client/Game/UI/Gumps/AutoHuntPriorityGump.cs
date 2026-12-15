@@ -15,6 +15,9 @@ namespace ClassicUO.Game.UI.Gumps
         private const int NextPage = 91;
         private const int AddAction = 92;
         private const int RestoreDefaults = 93;
+        private const int AddSpells = 94;
+        private const int AddSkills = 95;
+        private const int Skill = 10;
         private readonly int _page;
         private readonly Label _heading;
 
@@ -26,7 +29,7 @@ namespace ClassicUO.Game.UI.Gumps
             CanCloseWithRightClick = true;
             CanCloseWithEsc = true;
             Width = 370;
-            Height = 350;
+            Height = 380;
             X = 24;
             Y = 45;
             _page = Math.Max(0, page);
@@ -40,7 +43,12 @@ namespace ClassicUO.Game.UI.Gumps
                 int index = first + row;
                 AutoHuntActionPriority rule = actions[index];
                 int y = 42 + row * 63;
-                AddLabel((index + 1) + ". " + ActionText(rule.Action), 12, y);
+                string detail = rule.Action == AutoHuntActionId.AttackSpell
+                    ? ": " + World.AutoHuntManager.GetActionSpellText(rule)
+                    : rule.Action == AutoHuntActionId.RegisteredSkill
+                        ? ": " + World.AutoHuntManager.GetActionSkillText(rule)
+                        : string.Empty;
+                AddLabel((index + 1) + ". " + ActionText(rule.Action) + detail, 12, y);
                 AddButton(rule.Enabled ? "사용" : "끔", 12, y + 22, 64, 26, RowButton(index, 0));
                 AddButton("↑", 80, y + 22, 38, 26, RowButton(index, 1));
                 AddButton("↓", 122, y + 22, 38, 26, RowButton(index, 2));
@@ -53,6 +61,8 @@ namespace ClassicUO.Game.UI.Gumps
             AddButton("다음", 88, 306, 70, 26, NextPage);
             AddButton("행동 추가", 164, 306, 84, 26, AddAction);
             AddButton("기본 복원", 254, 306, 92, 26, RestoreDefaults);
+            AddButton("주문 아이콘 등록", 12, 338, 158, 26, AddSpells);
+            AddButton("숙련 기술 등록", 178, 338, 160, 26, AddSkills);
             SetInScreen();
         }
 
@@ -79,6 +89,20 @@ namespace ClassicUO.Game.UI.Gumps
             {
                 settings.RestoreDefaultActionPriority();
                 ReplaceWith(0);
+                return;
+            }
+
+            if (buttonID == AddSpells)
+            {
+                Dispose();
+                UIManager.Add(new AutoHuntSpellPickerGump(World, null, _page, true));
+                return;
+            }
+
+            if (buttonID == AddSkills)
+            {
+                Dispose();
+                UIManager.Add(new AutoHuntSkillPickerGump(World, null, _page));
                 return;
             }
 
@@ -162,6 +186,7 @@ namespace ClassicUO.Game.UI.Gumps
                 case AutoHuntActionId.WeaponSecondaryAbility: return "보조 무기 기술";
                 case AutoHuntActionId.Meditation: return "명상";
                 case AutoHuntActionId.BasicAttack: return "일반 공격";
+                case AutoHuntActionId.RegisteredSkill: return "수련 기술";
                 default: return action.ToString();
             }
         }
@@ -178,6 +203,7 @@ namespace ClassicUO.Game.UI.Gumps
         private const int Target = 7;
         private const int Spell = 8;
         private const int Back = 9;
+        private const int Skill = 10;
         private readonly int _index;
         private readonly int _page;
         private readonly Label _values;
@@ -213,6 +239,11 @@ namespace ClassicUO.Game.UI.Gumps
                 AddButton("주문 선택 변경", 12, backY, 326, 28, Spell);
                 backY += 34;
             }
+            if (World.AutoHuntManager.CanCycleActionSkill(index))
+            {
+                AddButton("수련 기술 선택", 12, backY, 326, 28, Skill);
+                backY += 34;
+            }
             AddButton("우선순위로 돌아가기", 12, backY, 326, 28, Back);
             UpdateValues();
             SetInScreen();
@@ -233,7 +264,14 @@ namespace ClassicUO.Game.UI.Gumps
                 case SkipEffect: rule.SkipIfEffectActive = !rule.SkipIfEffectActive; break;
                 case Retry: rule.RetryOnFailure = !rule.RetryOnFailure; break;
                 case Target: World.AutoHuntManager.CycleActionTarget(_index); break;
-                case Spell: World.AutoHuntManager.CycleActionSpell(_index); break;
+                case Spell:
+                    Dispose();
+                    UIManager.Add(new AutoHuntSpellPickerGump(World, rule.RuleId, _page, true));
+                    return;
+                case Skill:
+                    Dispose();
+                    UIManager.Add(new AutoHuntSkillPickerGump(World, rule.RuleId, _page));
+                    return;
                 case Back:
                     Dispose();
                     UIManager.Add(new AutoHuntPriorityGump(World, _page));
@@ -246,7 +284,10 @@ namespace ClassicUO.Game.UI.Gumps
         {
             AutoHuntSettings settings = World.AutoHuntManager.Settings;
             AutoHuntActionPriority rule = settings.ActionPriority[_index];
-            _values.Text = AutoHuntPriorityGump.ActionText(rule.Action) + "\n주문 " + World.AutoHuntManager.GetActionSpellText(rule)
+            string selected = rule.Action == AutoHuntActionId.RegisteredSkill
+                ? "기술 " + World.AutoHuntManager.GetActionSkillText(rule)
+                : "주문 " + World.AutoHuntManager.GetActionSpellText(rule);
+            _values.Text = AutoHuntPriorityGump.ActionText(rule.Action) + "\n" + selected
                 + " / 대상 " + World.AutoHuntManager.GetActionTargetText(rule)
                 + "\n최소 마나 " + rule.MinimumMana + "% / 체력 " + rule.HealthAtOrBelow + "% 이하\n최소 대상 "
                 + rule.MinimumTargets + "마리 / 재사용 " + (rule.CooldownMilliseconds / 1000.0).ToString("0.0")
