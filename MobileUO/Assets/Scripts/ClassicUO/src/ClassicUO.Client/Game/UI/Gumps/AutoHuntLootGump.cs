@@ -34,11 +34,14 @@ namespace ClassicUO.Game.UI.Gumps
         private static readonly AutoHuntLootAttribute[] Attributes = Enum.GetValues(typeof(AutoHuntLootAttribute)).Cast<AutoHuntLootAttribute>().ToArray();
         private readonly int _tab;
         private readonly int _page;
+        private readonly Profile _ownerProfile;
+        protected override bool HasExplicitCloseButton => true;
 
         public AutoHuntLootGump(World world) : this(world, 0, 0) { }
 
         private AutoHuntLootGump(World world, int tab, int page) : base(world, 0, 0)
         {
+            _ownerProfile = ProfileManager.CurrentProfile;
             CanMove = true;
             CanCloseWithRightClick = true;
             CanCloseWithEsc = true;
@@ -47,7 +50,8 @@ namespace ClassicUO.Game.UI.Gumps
             X = 24;
             Y = 45;
             _tab = Math.Max(0, Math.Min(2, tab));
-            _page = Math.Max(0, page);
+            int count = _tab == 0 ? Categories.Length : _tab == 1 ? Attributes.Length : World.AutoHuntManager.LootHistory.Count;
+            _page = Math.Max(0, Math.Min(page, Math.Max(0, (count - 1) / PageSize)));
             Add(new ResizePic(0x0BB8) { Width = Width, Height = Height });
             Add(new Label("자동사냥 전리품 설정", true, 0x0481, 330, 1) { X = 14, Y = 10 });
             AddButton("종류", 12, 36, 86, 26, ItemsTab);
@@ -95,6 +99,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         public override void OnButtonClick(int buttonID)
         {
+            if (IsDisposed || _ownerProfile == null || _ownerProfile != ProfileManager.CurrentProfile) { Dispose(); return; }
             AutoHuntSettings settings = World.AutoHuntManager.Settings;
             if (buttonID == ItemsTab || buttonID == AttributesTab)
             {
@@ -122,7 +127,7 @@ namespace ClassicUO.Game.UI.Gumps
                 return;
             }
 
-            if (buttonID >= 100 && buttonID < 200)
+            if (_tab == 0 && buttonID >= 100 && buttonID < 100 + PageSize)
             {
                 int index = _page * PageSize + buttonID - 100;
                 if (index >= 0 && index < Categories.Length)
@@ -134,16 +139,16 @@ namespace ClassicUO.Game.UI.Gumps
                 return;
             }
 
-            if (buttonID >= 200 && buttonID < 300)
+            if (_tab == 1 && buttonID >= 200 && buttonID < 200 + PageSize)
             {
                 int index = _page * PageSize + buttonID - 200;
                 if (index >= 0 && index < Attributes.Length)
                 {
                     AutoHuntLootAttribute attribute = Attributes[index];
                     if (settings.MinimumAttributes == null) settings.MinimumAttributes = new List<AutoHuntLootAttributeRule>();
-                    AutoHuntLootAttributeRule rule = settings.MinimumAttributes.FirstOrDefault(item => item.Attribute == attribute);
+                    AutoHuntLootAttributeRule rule = settings.MinimumAttributes.FirstOrDefault(item => item != null && item.Attribute == attribute);
                     int nextValue = NextThreshold(rule?.Minimum ?? 0);
-                    settings.MinimumAttributes.RemoveAll(item => item.Attribute == attribute);
+                    settings.MinimumAttributes.RemoveAll(item => item != null && item.Attribute == attribute);
                     if (nextValue > 0) settings.MinimumAttributes.Add(new AutoHuntLootAttributeRule { Attribute = attribute, Minimum = nextValue });
                     Replace(_tab, _page);
                 }
@@ -203,7 +208,7 @@ namespace ClassicUO.Game.UI.Gumps
             for (int i = 0; i < PageSize && first + i < Attributes.Length; i++)
             {
                 AutoHuntLootAttribute attribute = Attributes[first + i];
-                int value = settings.MinimumAttributes?.FirstOrDefault(item => item.Attribute == attribute)?.Minimum ?? 0;
+                int value = settings.MinimumAttributes?.FirstOrDefault(item => item != null && item.Attribute == attribute)?.Minimum ?? 0;
                 AddButton((value > 0 ? "✓  " : "□  ") + AttributeText(attribute) + " ≥ " + value, 12, 68 + i * 28, 326, 24, 200 + i);
             }
         }
@@ -223,6 +228,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         private void Replace(int tab, int page)
         {
+            ProfileManager.SaveAutomationSettingsIfChanged(immediate: true);
             Dispose();
             UIManager.Add(new AutoHuntLootGump(World, tab, page));
         }
@@ -231,7 +237,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         private void AddButton(string text, int x, int y, int width, int height, int id)
         {
-            Add(new NiceButton(x, y, width, height, ButtonAction.Activate, text, hue: 0x0481, font: 1) { ButtonParameter = id });
+            Add(new NiceButton(x, y, width, height, ButtonAction.Activate, text, hue: 0x0481, font: 1) { ButtonParameter = id, IsSelectable = false, RequireReleaseInside = true });
         }
 
         private static string CategoryText(AutoHuntLootCategory category)

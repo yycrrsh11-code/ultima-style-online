@@ -20,6 +20,8 @@ namespace ClassicUO.Game.UI.Gumps
         private const int Skill = 10;
         private readonly int _page;
         private readonly Label _heading;
+        private readonly Profile _ownerProfile;
+        private readonly Dictionary<int, string> _visibleRuleIds = new Dictionary<int, string>();
 
         public AutoHuntPriorityGump(World world) : this(world, 0) { }
 
@@ -32,7 +34,9 @@ namespace ClassicUO.Game.UI.Gumps
             Height = 380;
             X = 24;
             Y = 45;
-            _page = Math.Max(0, page);
+            _ownerProfile = ProfileManager.CurrentProfile;
+            int count = World.AutoHuntManager.Settings.ActionPriority.Count;
+            _page = Math.Max(0, Math.Min(page, Math.Max(0, (count - 1) / PageSize)));
             Add(new ResizePic(0x0BB8) { Width = Width, Height = Height });
             _heading = AddLabel("행동 우선순위 " + (_page + 1), 14, 10);
 
@@ -42,6 +46,7 @@ namespace ClassicUO.Game.UI.Gumps
             {
                 int index = first + row;
                 AutoHuntActionPriority rule = actions[index];
+                _visibleRuleIds[index] = rule.RuleId;
                 int y = 42 + row * 63;
                 string detail = rule.Action == AutoHuntActionId.AttackSpell
                     ? ": " + World.AutoHuntManager.GetActionSpellText(rule)
@@ -68,6 +73,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         public override void OnButtonClick(int buttonID)
         {
+            if (IsDisposed || _ownerProfile == null || _ownerProfile != ProfileManager.CurrentProfile) { Dispose(); return; }
             AutoHuntSettings settings = World.AutoHuntManager.Settings;
             settings.EnsureActionPriority();
             if (buttonID == PreviousPage || buttonID == NextPage)
@@ -112,12 +118,11 @@ namespace ClassicUO.Game.UI.Gumps
             }
 
             int encoded = buttonID - 100;
-            int index = encoded / 10;
+            int displayedIndex = encoded / 10;
             int action = encoded % 10;
-            if (index < 0 || index >= settings.ActionPriority.Count)
-            {
-                return;
-            }
+            if (!_visibleRuleIds.TryGetValue(displayedIndex, out string ruleId)) return;
+            int index = settings.ActionPriority.FindIndex(item => item.RuleId == ruleId);
+            if (index < 0) { ReplaceWith(_page); return; }
 
             if (action == 0)
             {
@@ -151,6 +156,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         private void ReplaceWith(int page)
         {
+            ProfileManager.SaveAutomationSettingsIfChanged(immediate: true);
             Dispose();
             UIManager.Add(new AutoHuntPriorityGump(World, page));
         }
@@ -166,7 +172,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         private NiceButton AddButton(string text, int x, int y, int width, int height, int id)
         {
-            var button = new NiceButton(x, y, width, height, ButtonAction.Activate, text, hue: 0x0481, font: 1) { ButtonParameter = id };
+            var button = new NiceButton(x, y, width, height, ButtonAction.Activate, text, hue: 0x0481, font: 1) { ButtonParameter = id, IsSelectable = false, RequireReleaseInside = true };
             Add(button);
             return button;
         }
@@ -204,14 +210,19 @@ namespace ClassicUO.Game.UI.Gumps
         private const int Spell = 8;
         private const int Back = 9;
         private const int Skill = 10;
-        private readonly int _index;
+        private int _index;
         private readonly int _page;
+        private readonly Profile _ownerProfile;
+        private readonly string _ruleId;
         private readonly Label _values;
 
         public AutoHuntActionConditionsGump(World world, int index, int page) : base(world, 0, 0)
         {
+            _ownerProfile = ProfileManager.CurrentProfile;
             _index = index;
             _page = page;
+            var rules = World.AutoHuntManager.Settings.ActionPriority;
+            _ruleId = index >= 0 && index < rules.Count ? rules[index].RuleId : null;
             CanMove = true;
             CanCloseWithRightClick = true;
             CanCloseWithEsc = true;
@@ -255,9 +266,16 @@ namespace ClassicUO.Game.UI.Gumps
 
         public override void OnButtonClick(int buttonID)
         {
+            if (IsDisposed || _ownerProfile == null || _ownerProfile != ProfileManager.CurrentProfile) { Dispose(); return; }
             AutoHuntSettings settings = World.AutoHuntManager.Settings;
             settings.EnsureActionPriority();
-            if (_index < 0 || _index >= settings.ActionPriority.Count) return;
+            _index = settings.ActionPriority.FindIndex(item => item.RuleId == _ruleId);
+            if (_index < 0)
+            {
+                Dispose();
+                UIManager.Add(new AutoHuntPriorityGump(World, _page));
+                return;
+            }
             AutoHuntActionPriority rule = settings.ActionPriority[_index];
             switch (buttonID)
             {
@@ -282,11 +300,13 @@ namespace ClassicUO.Game.UI.Gumps
                     return;
             }
             UpdateValues();
+            ProfileManager.SaveAutomationSettingsIfChanged(immediate: true);
         }
 
         private void UpdateValues()
         {
             AutoHuntSettings settings = World.AutoHuntManager.Settings;
+            if (_index < 0 || _index >= settings.ActionPriority.Count) { _values.Text = "행동이 삭제되었습니다"; return; }
             AutoHuntActionPriority rule = settings.ActionPriority[_index];
             string selected = rule.Action == AutoHuntActionId.RegisteredSkill
                 ? "기술 " + World.AutoHuntManager.GetActionSkillText(rule)
@@ -307,7 +327,7 @@ namespace ClassicUO.Game.UI.Gumps
         private Label Add(Label control) { base.Add(control); return control; }
         private void AddButton(string text, int x, int y, int width, int height, int id)
         {
-            Add(new NiceButton(x, y, width, height, ButtonAction.Activate, text, hue: 0x0481, font: 1) { ButtonParameter = id });
+            Add(new NiceButton(x, y, width, height, ButtonAction.Activate, text, hue: 0x0481, font: 1) { ButtonParameter = id, IsSelectable = false, RequireReleaseInside = true });
         }
         private static string OnOff(bool value) => value ? "켜짐" : "꺼짐";
     }

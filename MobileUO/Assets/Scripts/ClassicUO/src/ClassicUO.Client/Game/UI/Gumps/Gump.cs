@@ -338,7 +338,13 @@ namespace ClassicUO.Game.UI.Gumps
 
             Location = position;
             if (_mobileVirtueControls != null && UnityEngine.Application.isMobilePlatform)
+            {
                 SetInScreen();
+                var topBar = UIManager.GetGump<TopBarGump>();
+                if (topBar != null && Bounds.Intersects(topBar.Bounds)
+                    && topBar.Y + topBar.Height + 4 + Height <= Client.Game.Window.ClientBounds.Height)
+                    Y = topBar.Y + topBar.Height + 4;
+            }
         }
 
         public override bool Draw(UltimaBatcher2D batcher, int x, int y)

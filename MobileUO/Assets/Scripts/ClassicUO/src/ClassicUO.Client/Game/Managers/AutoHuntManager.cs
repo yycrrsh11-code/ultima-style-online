@@ -210,6 +210,9 @@ namespace ClassicUO.Game.Managers
 
                 if (settings.AlwaysLootGraphics == null) settings.AlwaysLootGraphics = new HashSet<ushort>();
                 if (settings.NeverLootGraphics == null) settings.NeverLootGraphics = new HashSet<ushort>();
+                if (settings.MinimumAttributes == null) settings.MinimumAttributes = new List<AutoHuntLootAttributeRule>();
+                settings.MinimumAttributes.RemoveAll(rule => rule == null || !Enum.IsDefined(typeof(AutoHuntLootAttribute), rule.Attribute) || rule.Minimum <= 0);
+                settings.LootConditionsRequired = Clamp(settings.LootConditionsRequired, 1, Math.Max(1, settings.MinimumAttributes.Count));
 
                 settings.EnsureActionPriority();
 
@@ -276,6 +279,8 @@ namespace ClassicUO.Game.Managers
         }
 
         private bool _petRosterReceived;
+        private long _lastPetRosterAt;
+        public bool IsPetRosterFresh => _petRosterReceived && Now - _lastPetRosterAt <= 10000 && NetClient.Socket.IsConnected;
 
         private static long Now => DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
 
@@ -317,7 +322,7 @@ namespace ClassicUO.Game.Managers
 
             AutoHuntSettings settings = Settings;
             settings.Radius = Clamp(settings.Radius, 5, 18);
-            if (settings.UsePets && settings.Preset == AutoHuntPreset.Tamer && !_petRosterReceived)
+            if (settings.UsePets && settings.Preset == AutoHuntPreset.Tamer && !IsPetRosterFresh)
             {
                 RefreshPetRoster();
                 _lastReason = "서버에서 펫 목록을 확인한 뒤 다시 시작하세요";
@@ -469,7 +474,7 @@ namespace ClassicUO.Game.Managers
 
         public void ReceivePetRoster(IReadOnlyList<AutoHuntPetSnapshot> pets)
         {
-            if (pets == null)
+            if (pets == null || !_world.InGame || _world.Player == null || !NetClient.Socket.IsConnected)
             {
                 return;
             }
@@ -491,6 +496,7 @@ namespace ClassicUO.Game.Managers
             // ordering prevents rows from jumping between otherwise identical rosters.
             _petRoster.Sort((a, b) => a.Serial.CompareTo(b.Serial));
             _petRosterReceived = true;
+            _lastPetRosterAt = Now;
             if (!settings.PetSelectionConfigured && _petRoster.Count != 0)
             {
                 settings.SelectedPetSerials.Clear();
@@ -707,9 +713,9 @@ namespace ClassicUO.Game.Managers
 
         public void TogglePetSelection(uint serial)
         {
-            if (!IsOwnedPetSerial(serial))
+            if (!IsPetRosterFresh || !IsOwnedPetSerial(serial))
             {
-                _lastReason = "서버 소유 목록에서 펫을 찾을 수 없습니다";
+                _lastReason = "최신 서버 소유 목록에서 펫을 찾지 못했습니다";
                 return;
             }
 
@@ -731,7 +737,7 @@ namespace ClassicUO.Game.Managers
 
         private void SendPetOrderNow(uint serial, AutoHuntPetOrder order)
         {
-            if (!_petRoster.Any(pet => pet.Serial == serial && pet.IsCommandable && !pet.IsDead)
+            if (!IsPetRosterFresh || !_petRoster.Any(pet => pet.Serial == serial && pet.IsCommandable && !pet.IsDead)
                 || !NetClient.Socket.IsConnected)
             {
                 _lastReason = "현재 조작할 수 있는 소유 펫이 아닙니다";
@@ -1333,6 +1339,10 @@ namespace ClassicUO.Game.Managers
                 _manualPetOrders.Clear();
                 _awaitingServerStop = false;
                 _stoppingSessionToken = 0;
+                _petRoster.Clear();
+                _petRosterReceived = false;
+                _lastPetRosterAt = 0;
+                _nextPetRosterRequest = 0;
             }
             else
             {
@@ -1413,6 +1423,12 @@ namespace ClassicUO.Game.Managers
                 NetClient.Socket.Send_AutoHuntSessionRequest(2, (byte)Settings.Radius, _serverSessionToken);
             }
             if (State == AutoHuntState.Paused) return;
+            // Safety checks cannot wait for an instrument, bard result or cursor.
+            if (_world.Player.HitsMax > 0 && Percent(_world.Player.Hits, _world.Player.HitsMax) <= Settings.StopAtPercent)
+            {
+                Stop("체력이 위험 기준 이하입니다");
+                return;
+            }
             if (tick < _nextTick)
             {
                 return;
@@ -1433,6 +1449,11 @@ namespace ClassicUO.Game.Managers
 
             if (Settings.UsePets)
             {
+                if (Settings.SelectedPetSerials.Count > 0 && !IsPetRosterFresh && tick - _startedAt > 10000)
+                {
+                    Stop("펫 소유 및 체력 정보 갱신이 지연되어 안전 중단했습니다");
+                    return;
+                }
                 if (!_petRosterReceived || tick >= _nextPetRosterRequest)
                 {
                     RefreshPetRoster();
@@ -1475,12 +1496,6 @@ namespace ClassicUO.Game.Managers
                 {
                     return;
                 }
-            }
-
-            if (Settings.StopAtPercent > 0 && Percent(_world.Player.Hits, _world.Player.HitsMax) <= Settings.StopAtPercent)
-            {
-                Stop("체력이 위험 기준 이하입니다");
-                return;
             }
 
             // Process all owned cursor types once setup is complete, including
@@ -2117,7 +2132,7 @@ namespace ClassicUO.Game.Managers
                 return false;
             }
 
-            Skill skill = _world.Player.Skills.FirstOrDefault(item => item.Index == rule.SkillIndex);
+            Skill skill = _world.Player?.Skills?.FirstOrDefault(item => item != null && item.Index == rule.SkillIndex);
             if (skill == null || !CanRegisterSkill(rule.SkillIndex))
             {
                 return false;
@@ -2931,7 +2946,7 @@ namespace ClassicUO.Game.Managers
                 return false;
             }
 
-            Skill skill = _world.Player.Skills.FirstOrDefault(item => item.Index == skillIndex);
+            Skill skill = _world.Player?.Skills?.FirstOrDefault(item => item != null && item.Index == skillIndex);
             if (skill == null || !skill.IsClickable || skill.BaseFixed <= 0)
             {
                 return false;
@@ -3008,7 +3023,7 @@ namespace ClassicUO.Game.Managers
 
         private int BardRange(string english, string korean)
         {
-            Skill skill = _world.Player.Skills.FirstOrDefault(item => item.Name == english || item.Name == korean || KoreanGameNames.Skill(item.Name) == korean);
+            Skill skill = _world.Player?.Skills?.FirstOrDefault(item => item != null && (item.Name == english || item.Name == korean || KoreanGameNames.Skill(item.Name) == korean));
             return skill == null ? 10 : 8 + (int)(skill.Value / 15);
         }
 
@@ -4416,7 +4431,7 @@ namespace ClassicUO.Game.Managers
 
         private int FindSkill(string english, string korean)
         {
-            Skill skill = _world.Player.Skills.FirstOrDefault(item => item.Name == english || item.Name == korean || KoreanGameNames.Skill(item.Name) == korean);
+            Skill skill = _world.Player?.Skills?.FirstOrDefault(item => item != null && (item.Name == english || item.Name == korean || KoreanGameNames.Skill(item.Name) == korean));
             return skill != null && skill.IsClickable ? skill.Index : -1;
         }
 

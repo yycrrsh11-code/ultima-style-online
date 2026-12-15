@@ -19,7 +19,10 @@ namespace ClassicUO.Game.UI.Gumps
         private readonly int _page;
         private readonly int _returnPage;
         private readonly string _ruleId;
+        protected override bool HasExplicitCloseButton => true;
         private readonly Label _status;
+        private readonly Profile _ownerProfile;
+        private readonly List<int> _visibleSkillIds = new List<int>(PageSize);
 
         public AutoHuntSkillPickerGump(World world, string ruleId, int returnPage) : this(world, ruleId, returnPage, 0)
         {
@@ -27,9 +30,9 @@ namespace ClassicUO.Game.UI.Gumps
 
         private AutoHuntSkillPickerGump(World world, string ruleId, int returnPage, int page) : base(world, 0, 0)
         {
+            _ownerProfile = ProfileManager.CurrentProfile;
             _ruleId = ruleId;
             _returnPage = Math.Max(0, returnPage);
-            _page = Math.Max(0, page);
             CanMove = true;
             CanCloseWithRightClick = true;
             CanCloseWithEsc = true;
@@ -42,10 +45,12 @@ namespace ClassicUO.Game.UI.Gumps
 
             List<Skill> skills = GetAvailableSkills();
             int pages = Math.Max(1, (skills.Count + PageSize - 1) / PageSize);
-            int currentPage = Math.Min(_page, pages - 1);
+            _page = Math.Max(0, Math.Min(page, pages - 1));
+            int currentPage = _page;
             for (int row = 0; row < PageSize && currentPage * PageSize + row < skills.Count; row++)
             {
                 Skill skill = skills[currentPage * PageSize + row];
+                _visibleSkillIds.Add(skill.Index);
                 int y = 42 + row * 36;
                 Add(new Label(KoreanGameNames.Skill(skill.Name) + "  숙련 " + skill.Base.ToString("0.0"), true, 0x0481, 225, 1)
                 {
@@ -71,10 +76,11 @@ namespace ClassicUO.Game.UI.Gumps
 
         public override void OnButtonClick(int buttonID)
         {
-            List<Skill> skills = GetAvailableSkills();
-            int pages = Math.Max(1, (skills.Count + PageSize - 1) / PageSize);
+            if (IsDisposed || _ownerProfile == null || _ownerProfile != ProfileManager.CurrentProfile) { Dispose(); return; }
             if (buttonID == PreviousPage || buttonID == NextPage)
             {
+                List<Skill> skills = GetAvailableSkills();
+                int pages = Math.Max(1, (skills.Count + PageSize - 1) / PageSize);
                 int page = buttonID == PreviousPage ? Math.Max(0, _page - 1) : Math.Min(pages - 1, _page + 1);
                 ReplaceWith(page);
                 return;
@@ -87,30 +93,31 @@ namespace ClassicUO.Game.UI.Gumps
             }
 
             int row = buttonID - SelectBase;
-            int selectedIndex = _page * PageSize + row;
-            if (row < 0 || row >= PageSize || selectedIndex < 0 || selectedIndex >= skills.Count)
+            if (row < 0 || row >= _visibleSkillIds.Count) return;
+            int skillId = _visibleSkillIds[row];
+            if (!World.AutoHuntManager.CanRegisterSkill(skillId))
             {
+                _status.Text = "기술 상태가 변경되었습니다. 다시 선택하세요";
                 return;
             }
-
-            Skill skill = skills[selectedIndex];
             AutoHuntSettings settings = World.AutoHuntManager.Settings;
             bool updated = string.IsNullOrEmpty(_ruleId)
-                ? settings.AddRegisteredSkillAction(skill.Index)
-                : settings.SetRegisteredSkillAction(_ruleId, skill.Index);
+                ? settings.AddRegisteredSkillAction(skillId)
+                : settings.SetRegisteredSkillAction(_ruleId, skillId);
             if (!updated)
             {
                 _status.Text = "이미 등록된 기술이거나 등록 가능한 슬롯이 없습니다";
                 return;
             }
 
+            ProfileManager.SaveAutomationSettingsIfChanged(immediate: true);
             Dispose();
             UIManager.Add(new AutoHuntPriorityGump(World, _returnPage));
         }
 
         private List<Skill> GetAvailableSkills()
         {
-            return World.Player == null
+            return World.Player?.Skills == null
                 ? new List<Skill>()
                 : World.Player.Skills
                     .Where(skill => skill != null && skill.IsClickable && skill.BaseFixed > 0
@@ -127,7 +134,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         private void AddButton(string text, int x, int y, int width, int height, int id)
         {
-            Add(new NiceButton(x, y, width, height, ButtonAction.Activate, text, hue: 0x0481, font: 1) { ButtonParameter = id });
+            Add(new NiceButton(x, y, width, height, ButtonAction.Activate, text, hue: 0x0481, font: 1) { ButtonParameter = id, IsSelectable = false, RequireReleaseInside = true });
         }
     }
 }

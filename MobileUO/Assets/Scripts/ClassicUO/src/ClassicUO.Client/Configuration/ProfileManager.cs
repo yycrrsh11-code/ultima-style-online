@@ -56,6 +56,9 @@ namespace ClassicUO.Configuration
                     CurrentProfile.AutoHunt.SelectedPetSerials?.Clear();
                     CurrentProfile.AutoHunt.PetSelectionConfigured = false;
                     CurrentProfile.AutoHunt.HasCenter = false;
+                    CurrentProfile.AutoHunt.CenterMap = -1;
+                    CurrentProfile.AutoHunt.InstrumentSerial = 0;
+                    CurrentProfile.AutoHunt.BackupInstrumentSerial = 0;
                 }
                 CurrentProfile.MobileQuickSlots = new int[8];
                 CurrentProfile.MobileQuickSlotsX = CurrentProfile.MobileQuickSlotsY = -1;
@@ -105,6 +108,14 @@ namespace ClassicUO.Configuration
                 throw new InvalidDataException();
             }
 
+            if (profile.AutoHunt == null) profile.AutoHunt = new AutoHuntSettings();
+            if (profile.MobileQuickSlots == null || profile.MobileQuickSlots.Length != 8)
+            {
+                var slots = new int[8];
+                if (profile.MobileQuickSlots != null)
+                    Array.Copy(profile.MobileQuickSlots, slots, Math.Min(8, profile.MobileQuickSlots.Length));
+                profile.MobileQuickSlots = slots;
+            }
             if (profile.WindowClientBounds.X < 600)
             {
                 profile.WindowClientBounds = new Point(600, profile.WindowClientBounds.Y);

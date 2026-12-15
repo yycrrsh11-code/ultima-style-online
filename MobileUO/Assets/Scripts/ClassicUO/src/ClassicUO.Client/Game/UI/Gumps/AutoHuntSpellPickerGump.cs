@@ -164,6 +164,7 @@ namespace ClassicUO.Game.UI.Gumps
         private const int SlotCount = 8;
         private readonly Label _notice;
         private bool _editing;
+        private long _nextUseAt;
         private readonly Profile _ownerProfile;
         internal bool IsEditing => _editing;
         private readonly NiceButton _edit;
@@ -301,6 +302,8 @@ namespace ClassicUO.Game.UI.Gumps
                 _notice.Text = "현재 대상 지정을 먼저 완료하세요";
                 return;
             }
+            long now = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
+            if (now < _nextUseAt) return;
             if (code > 0)
             {
                 SpellDefinition spell = SpellDefinition.FullIndexGetSpell(code);
@@ -327,6 +330,7 @@ namespace ClassicUO.Game.UI.Gumps
                 }
                 GameActions.UseSkill((int)index);
             }
+            _nextUseAt = now + 350;
             _notice.Text = "사용 요청: " + NameOf(World, code);
         }
 

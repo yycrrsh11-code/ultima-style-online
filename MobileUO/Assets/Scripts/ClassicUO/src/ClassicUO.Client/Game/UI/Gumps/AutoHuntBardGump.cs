@@ -25,9 +25,11 @@ namespace ClassicUO.Game.UI.Gumps
         private const int PriorityButtonId = 20;
 
         private readonly Label _summary;
+        private readonly Profile _ownerProfile;
 
         public AutoHuntBardGump(World world) : base(world, 0, 0)
         {
+            _ownerProfile = ProfileManager.CurrentProfile;
             CanMove = true;
             CanCloseWithRightClick = true;
             CanCloseWithEsc = true;
@@ -62,6 +64,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         public override void OnButtonClick(int buttonID)
         {
+            if (IsDisposed || _ownerProfile == null || _ownerProfile != ProfileManager.CurrentProfile) { Dispose(); return; }
             AutoHuntSettings settings = World.AutoHuntManager.Settings;
             switch (buttonID)
             {
@@ -88,6 +91,7 @@ namespace ClassicUO.Game.UI.Gumps
             }
 
             UpdateSummary();
+            ProfileManager.SaveAutomationSettingsIfChanged(immediate: true);
         }
 
         private void UpdateSummary()
@@ -98,7 +102,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         private NiceButton AddButton(string text, int x, int y, int width, int height, int id)
         {
-            var button = new NiceButton(x, y, width, height, ButtonAction.Activate, text, hue: 0x0481, font: 1) { ButtonParameter = id };
+            var button = new NiceButton(x, y, width, height, ButtonAction.Activate, text, hue: 0x0481, font: 1) { ButtonParameter = id, IsSelectable = false, RequireReleaseInside = true };
             Add(button);
             return button;
         }

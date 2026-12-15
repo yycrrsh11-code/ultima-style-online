@@ -312,12 +312,16 @@ namespace ClassicUO.Game.UI.Gumps
                 _petHealthBars[row].Hue = danger ? (ushort)0x0028 : pet.IsPoisoned ? (ushort)0x0044 : (ushort)0x005A;
                 _petHealthBars[row].IsVisible = knownHealth && percent > 0;
                 SetText(_petSelectButtons[row].TextLabel, selected ? "선택 해제" : "선택");
-                _petAttackButtons[row].IsEnabled = pet.IsCommandable && !pet.IsDead;
-                _petFollowButtons[row].IsEnabled = pet.IsCommandable && !pet.IsDead;
-                _petReturnButtons[row].IsEnabled = pet.IsCommandable && !pet.IsDead;
+                _petSelectButtons[row].IsEnabled = manager.IsPetRosterFresh;
+                bool commandable = manager.IsPetRosterFresh && pet.IsCommandable && !pet.IsDead;
+                _petAttackButtons[row].IsEnabled = commandable;
+                _petFollowButtons[row].IsEnabled = commandable;
+                _petReturnButtons[row].IsEnabled = commandable;
             }
 
-            SetText(_pets, manager.PetRoster.Count == 0
+            SetText(_pets, !manager.IsPetRosterFresh && manager.PetRoster.Count > 0
+                ? "펫 정보 갱신 지연: 최신 목록 대기 중"
+                : manager.PetRoster.Count == 0
                 ? manager.HasPetRoster ? "현재 범위에 확인된 소유 펫이 없습니다" : "서버에서 소유 펫 목록을 확인하는 중입니다"
                 : $"선택 {selectedCount}/{manager.PetRoster.Count} · 본체 회복 {settings.HealAtPercent}% / 위험 {settings.StopAtPercent}%");
 
