@@ -329,6 +329,7 @@ public class ClientRunner : MonoBehaviour
 		{
 			Client.Game?.UO?.World?.AutoHuntManager?.Pause("앱이 백그라운드로 전환되었습니다");
 			Client.Game?.ResetMobileInputAfterPause();
+			ProfileManager.SaveAutomationSettingsIfChanged(immediate: true);
 		}
 	}
 

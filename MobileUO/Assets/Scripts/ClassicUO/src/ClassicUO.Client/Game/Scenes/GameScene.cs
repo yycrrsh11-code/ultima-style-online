@@ -775,6 +775,7 @@ namespace ClassicUO.Game.Scenes
 
             _world.Update();
             _world.AutoHuntManager.Update();
+            ProfileManager.SaveAutomationSettingsIfChanged();
             _animatedStaticsManager.Process();
             _world.BoatMovingManager.Update();
             _world.Player.Pathfinder.ProcessAutoWalk();

@@ -252,15 +252,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         internal static void SaveSettings()
         {
-            try
-            {
-                if (!string.IsNullOrEmpty(ProfileManager.ProfilePath))
-                    ProfileManager.CurrentProfile.SaveAs(ProfileManager.ProfilePath, "profile.json");
-            }
-            catch (Exception ex)
-            {
-                ClassicUO.Utility.Logging.Log.Error("Quick slot save failed: " + ex.Message);
-            }
+            ProfileManager.SaveAutomationSettingsIfChanged(immediate: true);
         }
 
         public override void OnButtonClick(int id)
