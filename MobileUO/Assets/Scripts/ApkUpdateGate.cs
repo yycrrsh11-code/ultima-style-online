@@ -16,10 +16,11 @@ public sealed class ApkUpdateGate : MonoBehaviour
     private const long MaxApk = 1073741824L;
     private const int ApkChunkBytes = 4 * 1024 * 1024;
     private const int MaxChunkFailures = 3;
+    private const float IdleTimeoutSeconds = 35f;
     private const long StorageReserve = 64L * 1024 * 1024;
     private string VerifiedIdentityPath => apkPath + ".identity";
     private string PartialPath => apkPath + ".resume-" + release.sha256.ToLowerInvariant() + ".part";
-    private string ChunkPath => apkPath + ".resume.chunk";
+    private string ChunkPath => apkPath + ".resume-" + release.sha256.ToLowerInvariant() + ".chunk";
     private static bool checkedThisLaunch;
     private Action continuation;
     private Manifest release;
@@ -157,12 +158,30 @@ public sealed class ApkUpdateGate : MonoBehaviour
             string partial = PartialPath;
             foreach (string old in Directory.GetFiles(Path.GetDirectoryName(apkPath), Path.GetFileName(apkPath) + ".resume-*.part"))
                 if (!string.Equals(old, partial, StringComparison.Ordinal)) File.Delete(old);
-            if (File.Exists(ChunkPath)) File.Delete(ChunkPath);
+            foreach (string old in Directory.GetFiles(Path.GetDirectoryName(apkPath), Path.GetFileName(apkPath) + ".resume-*.chunk"))
+                if (!string.Equals(old, ChunkPath, StringComparison.Ordinal)) File.Delete(old);
+            // A crash between receiving a complete 200 response and moving it
+            // must not discard the full candidate. It still needs SHA verification.
+            if (File.Exists(ChunkPath))
+            {
+                if (new FileInfo(ChunkPath).Length == release.sizeBytes
+                    && (!File.Exists(partial) || new FileInfo(partial).Length != release.sizeBytes))
+                {
+                    if (File.Exists(partial)) File.Delete(partial);
+                    File.Move(ChunkPath, partial);
+                }
+                else File.Delete(ChunkPath);
+            }
             if (HasMatchingVerifiedFile())
             {
-                // Re-hash the previously verified APK before offering installation again.
-                if (File.Exists(partial)) File.Delete(partial);
-                File.Move(apkPath, partial);
+                // Re-hash a complete candidate, even if a crash interrupted
+                // writing its identity marker. Prefer an existing complete partial.
+                if (!File.Exists(partial) || new FileInfo(partial).Length != release.sizeBytes)
+                {
+                    if (File.Exists(partial)) File.Delete(partial);
+                    File.Move(apkPath, partial);
+                }
+                else File.Delete(apkPath);
                 if (File.Exists(VerifiedIdentityPath)) File.Delete(VerifiedIdentityPath);
             }
             else DeleteFile();
@@ -240,8 +259,15 @@ public sealed class ApkUpdateGate : MonoBehaviour
                 UnityWebRequestAsyncOperation operation;
                 try { operation = req.SendWebRequest(); }
                 catch (Exception ex) { active = null; Fail("다운로드 요청 실패", ex); yield break; }
+                ulong lastBytes = 0;
+                float lastProgressAt = Time.realtimeSinceStartup;
                 while (!operation.isDone)
                 {
+                    if (req.downloadedBytes != lastBytes)
+                    {
+                        lastBytes = req.downloadedBytes;
+                        lastProgressAt = Time.realtimeSinceStartup;
+                    }
                     if (req.responseCode == 200 && !checkedFullResponseSpace)
                     {
                         checkedFullResponseSpace = true;
@@ -258,7 +284,8 @@ public sealed class ApkUpdateGate : MonoBehaviour
                             insufficientSpace = true;
                         }
                     }
-                    if (finished || insufficientSpace || req.downloadedBytes > (ulong)release.sizeBytes
+                    if (finished || insufficientSpace || Time.realtimeSinceStartup - lastProgressAt >= IdleTimeoutSeconds
+                        || req.downloadedBytes > (ulong)release.sizeBytes
                         || (req.responseCode == 206 && req.downloadedBytes > (ulong)count))
                     {
                         req.Abort();
@@ -368,7 +395,8 @@ public sealed class ApkUpdateGate : MonoBehaviour
             File.Move(partial, apkPath);
             string result = Native("verifyArchive", release.versionCode);
             if (result != "ok") { Fail("패키지 또는 서명이 일치하지 않습니다. 설치하지 않았습니다."); yield break; }
-            File.WriteAllText(VerifiedIdentityPath, release.sha256.ToLowerInvariant());
+            try { File.WriteAllText(VerifiedIdentityPath, release.sha256.ToLowerInvariant()); }
+            catch (Exception ex) { Debug.LogWarning("APK identity marker: " + ex.Message); }
         }
         catch (Exception ex) { Fail("APK 확인 실패", ex); yield break; }
         stage = "ready";
@@ -405,7 +433,8 @@ public sealed class ApkUpdateGate : MonoBehaviour
     {
         if (ex != null) Debug.LogWarning("APK update: " + ex.Message);
         DeleteFile();
-        CleanupChunk();
+        // Do not discard a full response if saving it failed. StartDownload
+        // will recover a complete candidate and delete incomplete chunks.
         stage = "offer";
         message = reason;
     }
@@ -423,9 +452,11 @@ public sealed class ApkUpdateGate : MonoBehaviour
 
     private bool HasMatchingVerifiedFile()
     {
-        return File.Exists(apkPath) && File.Exists(VerifiedIdentityPath)
-            && new FileInfo(apkPath).Length == release.sizeBytes
-            && string.Equals(File.ReadAllText(VerifiedIdentityPath).Trim(), release.sha256, StringComparison.OrdinalIgnoreCase);
+        // A missing marker is possible after a crash; the file is only a
+        // candidate, never installed until both the hash and signature pass.
+        return File.Exists(apkPath) && new FileInfo(apkPath).Length == release.sizeBytes
+            && (!File.Exists(VerifiedIdentityPath)
+                || string.Equals(File.ReadAllText(VerifiedIdentityPath).Trim(), release.sha256, StringComparison.OrdinalIgnoreCase));
     }
 
     private void CleanupChunk()
@@ -442,6 +473,8 @@ public sealed class ApkUpdateGate : MonoBehaviour
         try
         {
             foreach (string old in Directory.GetFiles(Path.GetDirectoryName(apkPath), Path.GetFileName(apkPath) + ".resume-*.part"))
+                File.Delete(old);
+            foreach (string old in Directory.GetFiles(Path.GetDirectoryName(apkPath), Path.GetFileName(apkPath) + ".resume-*.chunk"))
                 File.Delete(old);
         }
         catch (Exception ex) { Debug.LogWarning("APK partial cleanup: " + ex.Message); }
