@@ -1,6 +1,7 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 
 using System.Collections.Generic;
+using System.Linq;
 using ClassicUO.Configuration;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
@@ -193,37 +194,58 @@ namespace ClassicUO.Game.UI.Gumps
             ProfileManager.CurrentProfile.TopbarGumpPosition = Location;
         }
 
+        private bool CloseLocalMenu<T>(uint? serial = null) where T : Gump
+        {
+            T gump = UIManager.GetGump<T>(serial);
+            if (gump == null || !gump.CanCloseWithRightClick) return false;
+            gump.Dispose();
+            return true;
+        }
+
+        private bool CloseServerMenu(params string[] titles)
+        {
+            // Match only our own known server window titles, not unrelated NPC dialogs.
+            Gump[] matches = UIManager.Gumps.Where(g => !g.IsDisposed && g.IsFromServer &&
+                g.ServerSerial != 0 && g.CanCloseWithRightClick &&
+                g.Children.OfType<Label>().Any(label => titles.Contains(label.Text))).ToArray();
+            foreach (Gump gump in matches) gump.OnButtonClick(0);
+            return matches.Length != 0;
+        }
+
         public override void OnButtonClick(int buttonID)
         {
             switch ((Buttons)buttonID)
             {
                 case Buttons.Map:
-                    GameActions.OpenMiniMap(World);
+                    if (!CloseLocalMenu<MiniMapGump>()) GameActions.OpenMiniMap(World);
 
                     break;
 
                 case Buttons.Paperdoll:
-                    GameActions.OpenPaperdoll(World, World.Player);
+                    if (!CloseLocalMenu<PaperDollGump>(World.Player.Serial)) GameActions.OpenPaperdoll(World, World.Player);
 
                     break;
 
                 case Buttons.Inventory:
-                    GameActions.OpenBackpack(World);
-
+                {
+                    Item backpack = World.Player?.FindItemByLayer(Layer.Backpack);
+                    if (backpack != null && !CloseLocalMenu<ContainerGump>(backpack.Serial))
+                        GameActions.OpenBackpack(World);
                     break;
+                }
 
                 case Buttons.Journal:
-                    GameActions.OpenJournal(World);
+                    if (!CloseLocalMenu<JournalGump>() && !CloseLocalMenu<ResizableJournal>()) GameActions.OpenJournal(World);
 
                     break;
 
                 case Buttons.Chat:
-                    GameActions.OpenChat(World);
+                    if (!CloseLocalMenu<ChatGump>() && !CloseLocalMenu<ChatGumpChooseName>()) GameActions.OpenChat(World);
 
                     break;
 
                 case Buttons.Travel:
-                    GameActions.Say("[DungeonTravel");
+                    if (!CloseServerMenu("순간이동", "순간이동 확인")) GameActions.Say("[DungeonTravel");
                     break;
 
                 case Buttons.AutoHunt:
@@ -235,14 +257,14 @@ namespace ClassicUO.Game.UI.Gumps
                     }
                     else
                     {
-                        autoHuntGump.BringOnTop();
+                        autoHuntGump.Dispose();
                     }
 
                     break;
                 }
 
                 case Buttons.AutoTraining:
-                    GameActions.Say("[AutoTraining");
+                    if (!CloseServerMenu("마을 자동수련")) GameActions.Say("[AutoTraining");
                     break;
 
                 case Buttons.Help:
@@ -251,7 +273,7 @@ namespace ClassicUO.Game.UI.Gumps
                     break;
 
                 case Buttons.WorldMap:
-                    GameActions.OpenWorldMap(World);
+                    if (!CloseLocalMenu<WorldMapGump>()) GameActions.OpenWorldMap(World);
 
                     break;
             }
