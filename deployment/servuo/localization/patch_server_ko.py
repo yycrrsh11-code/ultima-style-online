@@ -24,7 +24,12 @@ CHANGES = json.loads(r'''{
     [
       "from.SendLocalizedMessage(1155856, amount.ToString(\"N0\", System.Globalization.CultureInfo.GetCultureInfo(\"en-US\")));",
       "from.SendMessage(\"은행에서 {0} 골드가 출금되었습니다.\", amount.ToString(\"N0\", System.Globalization.CultureInfo.GetCultureInfo(\"en-US\")));",
-      2
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1155856, requestedAmount.ToString(\"N0\", System.Globalization.CultureInfo.GetCultureInfo(\"en-US\")));",
+      "from.SendMessage(\"은행에서 {0} 골드가 출금되었습니다.\", requestedAmount.ToString(\"N0\", System.Globalization.CultureInfo.GetCultureInfo(\"en-US\")));",
+      1
     ],
     [
       "from.SendLocalizedMessage(1042763, amount.ToString(\"N0\", System.Globalization.CultureInfo.GetCultureInfo(\"en-US\")));",
@@ -1996,10 +2001,14 @@ def main():
     for rel, edits in CHANGES.items():
         path = args.root / rel
         raw = path.read_bytes()
-        source = raw.decode("utf-8")
-        updated = transform(source, edits)
-        assert transform(updated, edits) == updated
-        plans.append((path, raw, updated.encode("utf-8")))
+        source = raw.decode("utf-8").replace("\r\n", "\n")
+        try:
+            updated = transform(source, edits)
+            assert transform(updated, edits) == updated
+        except (ValueError, AssertionError) as exc:
+            raise ValueError(f"{rel}: {exc}") from exc
+        encoded = updated.replace("\n", "\r\n") if b"\r\n" in raw else updated
+        plans.append((path, raw, encoded.encode("utf-8")))
         print(rel + ": " + ("already translated" if source == updated else "ready"))
     if args.apply:
         for path, raw, updated in plans:
