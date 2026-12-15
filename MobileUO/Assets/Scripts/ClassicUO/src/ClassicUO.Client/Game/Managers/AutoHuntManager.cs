@@ -298,10 +298,7 @@ namespace ClassicUO.Game.Managers
                 return false;
             }
 
-            if (!settings.HasCenter || settings.CenterMap != _world.MapIndex)
-            {
-                SetCenterToPlayer();
-            }
+            SetCenterToPlayer();
 
             _startX = _world.Player.X;
             _startY = _world.Player.Y;
