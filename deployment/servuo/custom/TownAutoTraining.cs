@@ -347,7 +347,7 @@ namespace Server.Custom
 
         public override void OnResponse(NetState sender, RelayInfo info)
         {
-            if (sender.Mobile != _owner || _owner.Deleted)
+            if (sender.Mobile != _owner || _owner.Deleted || info.ButtonID == 0)
             {
                 return;
             }
