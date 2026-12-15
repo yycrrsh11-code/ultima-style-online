@@ -16,7 +16,13 @@ import java.util.HashSet;
 public final class UpdateBridge {
     private static final String PACKAGE = "com.yycrrsh11.ultimastyleonline";
     static final String FILE = "ultima-verified-update.apk";
-    static File file(android.content.Context context) { return new File(context.getCacheDir(), FILE); }
+    static File file(android.content.Context context) {
+        // App-private files survive normal Android cache eviction.
+        File directory = new File(context.getFilesDir(), "apk-updates");
+        if (!directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory())
+            throw new IllegalStateException("Cannot create update directory");
+        return new File(directory, FILE);
+    }
     private static long code(PackageInfo p) {
         return Build.VERSION.SDK_INT >= 28 ? p.getLongVersionCode() : p.versionCode;
     }
@@ -31,7 +37,7 @@ public final class UpdateBridge {
         return Long.toString(code(activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0)));
     }
     public static String cachePath(Activity activity) { return file(activity).getAbsolutePath(); }
-    public static String freeBytes(Activity activity) { return Long.toString(activity.getCacheDir().getUsableSpace()); }
+    public static String freeBytes(Activity activity) { return Long.toString(file(activity).getParentFile().getUsableSpace()); }
     public static String verifyArchive(Activity activity, long expectedCode) {
         try {
             if (!PACKAGE.equals(activity.getPackageName())) return "package";

@@ -15,6 +15,9 @@ public sealed class ApkUpdateGate : MonoBehaviour
     private const string Asset = "UltimaStyleOnline.apk";
     private const long MaxApk = 1073741824L;
     private const int ApkChunkBytes = 4 * 1024 * 1024;
+    private const int MaxChunkFailures = 3;
+    private const long StorageReserve = 64L * 1024 * 1024;
+    private string VerifiedIdentityPath => apkPath + ".identity";
     private string PartialPath => apkPath + ".resume-" + release.sha256.ToLowerInvariant() + ".part";
     private string ChunkPath => apkPath + ".resume.chunk";
     private static bool checkedThisLaunch;
@@ -77,7 +80,6 @@ public sealed class ApkUpdateGate : MonoBehaviour
             installedCode = long.Parse(Native("installedVersion"));
             apkPath = Native("cachePath");
             if (string.IsNullOrEmpty(apkPath)) throw new IOException("No cache path");
-            DeleteFile();
         }
         catch (Exception ex)
         {
@@ -112,13 +114,27 @@ public sealed class ApkUpdateGate : MonoBehaviour
             try { release = JsonUtility.FromJson<Manifest>(req.downloadHandler.text); }
             catch (Exception ex) { Debug.LogWarning("Invalid update manifest: " + ex.Message); }
         }
-        if (!Valid(release) || release.versionCode <= installedCode)
+        if (!Valid(release))
         {
+            Finish();
+            yield break;
+        }
+        if (release.versionCode <= installedCode)
+        {
+            CleanupInstalledUpdate();
             Finish();
             yield break;
         }
         stage = "offer";
         message = "새 버전 " + release.versionName + " / " + (release.sizeBytes / 1048576.0).ToString("0.0") + " MB";
+        try
+        {
+            long saved = File.Exists(PartialPath) ? new FileInfo(PartialPath).Length : 0;
+            if (HasMatchingVerifiedFile()) saved = release.sizeBytes;
+            if (saved > 0 && saved <= release.sizeBytes)
+                message += "\n저장된 다운로드: " + (100.0 * saved / release.sizeBytes).ToString("0.0") + "%";
+        }
+        catch (Exception ex) { Debug.LogWarning("APK progress lookup: " + ex.Message); }
     }
 
     private static bool Valid(Manifest m)
@@ -142,6 +158,14 @@ public sealed class ApkUpdateGate : MonoBehaviour
             foreach (string old in Directory.GetFiles(Path.GetDirectoryName(apkPath), Path.GetFileName(apkPath) + ".resume-*.part"))
                 if (!string.Equals(old, partial, StringComparison.Ordinal)) File.Delete(old);
             if (File.Exists(ChunkPath)) File.Delete(ChunkPath);
+            if (HasMatchingVerifiedFile())
+            {
+                // Re-hash the previously verified APK before offering installation again.
+                if (File.Exists(partial)) File.Delete(partial);
+                File.Move(apkPath, partial);
+                if (File.Exists(VerifiedIdentityPath)) File.Delete(VerifiedIdentityPath);
+            }
+            else DeleteFile();
             long offset = 0;
             if (File.Exists(partial))
             {
@@ -154,17 +178,16 @@ public sealed class ApkUpdateGate : MonoBehaviour
                         output.SetLength(offset);
             }
             long remaining = release.sizeBytes - offset;
-            if (long.Parse(Native("freeBytes")) < remaining + Math.Min(remaining, ApkChunkBytes) + 64L * 1024 * 1024)
+            if (remaining > 0 && long.Parse(Native("freeBytes")) < remaining + Math.Min(remaining, ApkChunkBytes) + StorageReserve)
             {
                 stage = "offer";
                 message = "저장 공간이 부족합니다. 공간을 확보한 후 다시 시도해 주세요.";
                 return;
             }
-            DeleteFile();
+            progress = Mathf.Clamp01((float)((double)offset / release.sizeBytes));
         }
         catch (Exception ex) { Fail("다운로드 준비 실패", ex); return; }
         stage = "download";
-        progress = File.Exists(PartialPath) ? Mathf.Clamp01((float)((double)new FileInfo(PartialPath).Length / release.sizeBytes)) : 0;
         StartCoroutine(Download());
     }
 
@@ -173,13 +196,21 @@ public sealed class ApkUpdateGate : MonoBehaviour
         string partial = PartialPath;
         string chunk = ChunkPath;
         string url = ReleaseRoot + "download/" + release.tag + "/" + Asset;
+        int failures = 0;
         while (!finished)
         {
-            long offset = File.Exists(partial) ? new FileInfo(partial).Length : 0;
+            long offset;
+            try { offset = File.Exists(partial) ? new FileInfo(partial).Length : 0; }
+            catch (Exception ex) { Fail("저장된 다운로드 확인 실패", ex); yield break; }
             if (offset == release.sizeBytes) break;
+            if (offset < 0 || offset > release.sizeBytes)
+            {
+                Fail("저장된 다운로드 크기가 잘못되었습니다. 다시 시도해 주세요.");
+                yield break;
+            }
             long end = Math.Min(release.sizeBytes - 1, offset + ApkChunkBytes - 1);
             long count = end - offset + 1;
-            UnityWebRequest req;
+            UnityWebRequest req = null;
             try
             {
                 if (File.Exists(chunk)) File.Delete(chunk);
@@ -189,17 +220,46 @@ public sealed class ApkUpdateGate : MonoBehaviour
                 req.timeout = 1200;
                 req.redirectLimit = 5;
             }
-            catch (Exception ex) { Fail("다운로드 준비 실패", ex); yield break; }
+            catch (Exception ex)
+            {
+                req?.Dispose();
+                Fail("다운로드 준비 실패", ex);
+                yield break;
+            }
 
             bool validChunk = false;
             bool completeResponse = false;
+            bool insufficientSpace = false;
+            bool checkedFullResponseSpace = false;
+            string responseRange = null;
+            long responseCode = 0;
+            bool requestSucceeded = false;
             using (req)
             {
                 active = req;
-                var operation = req.SendWebRequest();
+                UnityWebRequestAsyncOperation operation;
+                try { operation = req.SendWebRequest(); }
+                catch (Exception ex) { active = null; Fail("다운로드 요청 실패", ex); yield break; }
                 while (!operation.isDone)
                 {
-                    if (finished || req.downloadedBytes > (ulong)release.sizeBytes)
+                    if (req.responseCode == 200 && !checkedFullResponseSpace)
+                    {
+                        checkedFullResponseSpace = true;
+                        // Range may be ignored after a redirect. A full response
+                        // needs space for the full APK in addition to saved chunks.
+                        try
+                        {
+                            long bytesLeft = Math.Max(0L, release.sizeBytes - (long)req.downloadedBytes);
+                            insufficientSpace = long.Parse(Native("freeBytes")) < bytesLeft + StorageReserve;
+                        }
+                        catch (Exception ex)
+                        {
+                            Debug.LogWarning("APK free space check: " + ex.Message);
+                            insufficientSpace = true;
+                        }
+                    }
+                    if (finished || insufficientSpace || req.downloadedBytes > (ulong)release.sizeBytes
+                        || (req.responseCode == 206 && req.downloadedBytes > (ulong)count))
                     {
                         req.Abort();
                         break;
@@ -211,22 +271,42 @@ public sealed class ApkUpdateGate : MonoBehaviour
                 }
                 active = null;
                 if (finished) yield break;
-                if (req.result == UnityWebRequest.Result.Success && File.Exists(chunk))
+                requestSucceeded = req.result == UnityWebRequest.Result.Success;
+                responseCode = req.responseCode;
+                responseRange = req.GetResponseHeader("Content-Range");
+            }
+
+            try
+            {
+                // Read the temporary file only after the download handler is disposed.
+                if (requestSucceeded && !insufficientSpace && File.Exists(chunk))
                 {
                     long length = new FileInfo(chunk).Length;
                     string expectedRange = "bytes " + offset + "-" + end + "/" + release.sizeBytes;
-                    validChunk = req.responseCode == 206 && length == count
-                        && string.Equals(req.GetResponseHeader("Content-Range"), expectedRange, StringComparison.Ordinal);
-                    // Some release/CDN servers ignore Range. A complete 200
-                    // response can still be verified, but must never be appended.
-                    completeResponse = req.responseCode == 200 && length == release.sizeBytes;
+                    validChunk = responseCode == 206 && length == count
+                        && string.Equals(responseRange, expectedRange, StringComparison.OrdinalIgnoreCase);
+                    completeResponse = responseCode == 200 && length == release.sizeBytes;
                 }
             }
+            catch (Exception ex) { Fail("다운로드 파일 확인 실패", ex); yield break; }
 
             if (!validChunk && !completeResponse)
             {
-                Fail("다운로드가 중단되었습니다. 다시 누르면 받은 부분부터 이어받습니다.");
-                yield break;
+                CleanupChunk();
+                if (insufficientSpace)
+                {
+                    Fail("서버가 전체 파일 전송을 요청했습니다. 저장 공간을 확보해 주세요. 기존 다운로드는 보존했습니다.");
+                    yield break;
+                }
+                if (++failures >= MaxChunkFailures)
+                {
+                    Fail("다운로드가 중단되었습니다. 다시 누르면 저장된 부분부터 이어받습니다.");
+                    yield break;
+                }
+                progress = Mathf.Clamp01((float)((double)offset / release.sizeBytes));
+                message = "연결 재시도 중 (" + failures + "/" + MaxChunkFailures + ")";
+                yield return new WaitForSecondsRealtime(failures * 2);
+                continue;
             }
             try
             {
@@ -243,13 +323,14 @@ public sealed class ApkUpdateGate : MonoBehaviour
                         if (output.Length != offset) throw new IOException("Partial size changed");
                         output.Position = offset;
                         input.CopyTo(output);
-                        output.Flush();
+                        output.Flush(true);
                     }
                     File.Delete(chunk);
                 }
             }
             catch (Exception ex) { Fail("다운로드 저장 실패. 다시 시도해 주세요.", ex); yield break; }
-            progress = Mathf.Clamp01((float)((double)new FileInfo(partial).Length / release.sizeBytes));
+            failures = 0;
+            progress = Mathf.Clamp01((float)((double)(completeResponse ? release.sizeBytes : offset + count) / release.sizeBytes));
         }
         if (finished) yield break;
 
@@ -287,6 +368,7 @@ public sealed class ApkUpdateGate : MonoBehaviour
             File.Move(partial, apkPath);
             string result = Native("verifyArchive", release.versionCode);
             if (result != "ok") { Fail("패키지 또는 서명이 일치하지 않습니다. 설치하지 않았습니다."); yield break; }
+            File.WriteAllText(VerifiedIdentityPath, release.sha256.ToLowerInvariant());
         }
         catch (Exception ex) { Fail("APK 확인 실패", ex); yield break; }
         stage = "ready";
@@ -304,15 +386,26 @@ public sealed class ApkUpdateGate : MonoBehaviour
                 stage = "installer";
                 message = "Android 설치 화면에서 확인하세요. 취소했다면 다시 설치할 수 있습니다.";
             }
-            else Fail("설치 요청이 거부되었습니다.");
+            else if (result == "invalid") Fail("설치 파일 검증 실패. 다시 다운로드해 주세요.");
+            else
+            {
+                stage = "ready";
+                message = "설치 요청이 거부되었습니다. 설치 버튼으로 다시 시도할 수 있습니다.";
+            }
         }
-        catch (Exception ex) { Fail("설치 요청 실패", ex); }
+        catch (Exception ex)
+        {
+            Debug.LogWarning("APK install: " + ex.Message);
+            stage = "ready";
+            message = "설치 요청 실패. 다시 시도해 주세요.";
+        }
     }
 
     private void Fail(string reason, Exception ex = null)
     {
         if (ex != null) Debug.LogWarning("APK update: " + ex.Message);
         DeleteFile();
+        CleanupChunk();
         stage = "offer";
         message = reason;
     }
@@ -320,17 +413,56 @@ public sealed class ApkUpdateGate : MonoBehaviour
     private void DeleteFile()
     {
         if (string.IsNullOrEmpty(apkPath)) return;
-        try { if (File.Exists(apkPath)) File.Delete(apkPath); }
-        catch (Exception ex) { Debug.LogWarning("APK cache cleanup: " + ex.Message); }
+        try
+        {
+            if (File.Exists(apkPath)) File.Delete(apkPath);
+            if (File.Exists(VerifiedIdentityPath)) File.Delete(VerifiedIdentityPath);
+        }
+        catch (Exception ex) { Debug.LogWarning("APK cleanup: " + ex.Message); }
+    }
+
+    private bool HasMatchingVerifiedFile()
+    {
+        return File.Exists(apkPath) && File.Exists(VerifiedIdentityPath)
+            && new FileInfo(apkPath).Length == release.sizeBytes
+            && string.Equals(File.ReadAllText(VerifiedIdentityPath).Trim(), release.sha256, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void CleanupChunk()
+    {
+        if (string.IsNullOrEmpty(apkPath)) return;
+        try { if (File.Exists(ChunkPath)) File.Delete(ChunkPath); }
+        catch (Exception ex) { Debug.LogWarning("APK chunk cleanup: " + ex.Message); }
+    }
+
+    private void CleanupInstalledUpdate()
+    {
+        DeleteFile();
+        CleanupChunk();
+        try
+        {
+            foreach (string old in Directory.GetFiles(Path.GetDirectoryName(apkPath), Path.GetFileName(apkPath) + ".resume-*.part"))
+                File.Delete(old);
+        }
+        catch (Exception ex) { Debug.LogWarning("APK partial cleanup: " + ex.Message); }
+    }
+
+    private void AbortActive()
+    {
+        var req = active;
+        active = null;
+        if (req == null) return;
+        try { req.Abort(); }
+        catch (Exception ex) { Debug.LogWarning("APK abort: " + ex.Message); }
     }
 
     private void Finish()
     {
         if (finished) return;
         finished = true;
-        if (active != null) active.Abort();
-        // The installer may still be reading this file. Clean it at the next launch instead.
-        if (stage != "installer" && stage != "ready") DeleteFile();
+        AbortActive();
+        // Preserve verified files and committed partials across skipped updates
+        // and restarts. Only the current temporary chunk may be lost.
         var next = continuation;
         continuation = null;
         Destroy(gameObject);
@@ -339,7 +471,7 @@ public sealed class ApkUpdateGate : MonoBehaviour
 
     private void OnDestroy()
     {
-        if (active != null) active.Abort();
+        AbortActive();
     }
 
     private void OnGUI()
