@@ -276,3 +276,12 @@ Android에서 최초 로그인/캐릭터 선택/월드 진입, 캐릭터 변경 
 - Remote-source checks passed: the constant and all uses are consistent, and the helper has one definition with four call sites. C# compile and Unity Cloud rebuild remain unverified; neither was run in this triage.
 - Before any replay, inspect the full first error block from build #3 (diagnostic code, file, line, and surrounding message) to resolve any remaining compiler failures.
 - Fix commits: `57ad991bfd9bc8bd46c1502dd87058e94e783b6c`, `f4ddd25d66502655c46f8635629537fe263d1dbb`.
+
+## 자동사냥 소스 재검수 (2026-12-14)
+
+- 기준: `unity-client` 최신 소스와 `servuo-production@f22becf`의 `AutoHuntPets.cs`. 모바일 메뉴 클릭 → `ClientRunner.OpenAutoHunt` → `AutoHuntGump` → `AutoHuntManager.Start` 경로를 확인했다. `Scene.unity`의 `clientRunner` 참조도 존재한다.
+- 클라이언트의 0x7F0F 세션 시작·갱신·중단, 0x7F11 펫 명령, 0x7F13 자동 행동 봉투와 서버의 동일 subcommand·버전을 소스 대조했다. 공격·시전·대상 지정·도구 사용·전리품 이동은 `PerformAutomaticAction`/NetClient 패킷 포획 경로를 사용한다. 서버 패치의 운영 적용 여부는 확인하지 못했다. 해당 패치가 없으면 시작 승인이 5초 후 시간 초과된다.
+- 수정 1: 이전 세션의 늦은 중지 응답(토큰 0)이 새 세션의 승인 대기 상태를 지우는 경합을 제거했다. `EndServerSession`이 로컬 토큰을 이미 정리한다. 커밋 `6d0f58806ea218178ea52958ebcb283f380c91b0`.
+- 수정 2: 일시정지 상태에서도 캐릭터 사망·캐릭터 정보 소실·맵 변경을 즉시 검사하고 세션을 중단한다. 기존에는 `Paused` 조기 반환 뒤에 사망·맵 검사 코드가 있었다. 커밋 `9097777d56f9217733fb440cb92df8a6dee27e97`.
+- 클라이언트 기존 정적 검사 137개 통과, 서버 AutoHunt 패치 정적 검사 24개 통과. 두 검사는 실제 C# 컴파일·게임 플레이 테스트가 아니다. 이 작업 환경에 Unity 6000.3.8f1과 C# 컴파일러가 없어 Android 컴파일은 미검증이다. Unity Cloud 빌드는 실행하지 않았다.
+- 남은 검수: 운영 서버에 동일 프로토콜 패치가 실제 적용됐는지, ServUO/Unity C# 컴파일, Android 첫 로그인·자동사냥 시작/중지·펫/마법/바드/전리품 실동작, 장시간 세션과 재접속. 현재 결과만으로 APK 빌드 성공이나 자동사냥 실동작을 완료로 판정하지 않는다.
