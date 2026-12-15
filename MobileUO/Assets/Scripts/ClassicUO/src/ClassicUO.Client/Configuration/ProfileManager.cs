@@ -48,8 +48,11 @@ namespace ClassicUO.Configuration
             string path = FileSystemHelper.CreateFolderIfNotExists(RootPath, username, servername, charactername);
             string fileToLoad = Path.Combine(path, "profile.json");
 
+            lock (CheckpointLock)
+            {
+            Profile loaded = LoadProfileWithRecovery(fileToLoad);
             ProfilePath = path;
-            CurrentProfile = LoadProfileWithRecovery(fileToLoad);
+            CurrentProfile = loaded;
             if (CurrentProfile == null)
             {
                 CurrentProfile = NewFromDefault();
@@ -73,6 +76,7 @@ namespace ClassicUO.Configuration
             ValidateFields(CurrentProfile);
             _lastSavedAutomation = null;
             _nextAutomationCheck = 0;
+            }
 
             // MobileUO: added invoke
             ProfileLoaded?.Invoke();
@@ -170,9 +174,15 @@ namespace ClassicUO.Configuration
                 }
                 return profile;
             }
-            profile = TryReadProfile(temporary)
-                ?? TryReadProfile(Path.Combine(folder, "profile.automation.bak.new"))
-                ?? TryReadProfile(Path.Combine(folder, "profile.automation.bak"));
+            profile = TryReadProfile(temporary);
+            if (profile == null)
+            {
+                string backup = Path.Combine(folder, "profile.automation.bak");
+                string staged = backup + ".new";
+                profile = CheckpointIsAtLeastAsRecent(staged, backup)
+                    ? TryReadProfile(staged) ?? TryReadProfile(backup)
+                    : TryReadProfile(backup) ?? TryReadProfile(staged);
+            }
             if (profile != null) Log.Warn("Recovered character profile from checkpoint.");
             return profile;
         }
@@ -204,6 +214,8 @@ namespace ClassicUO.Configuration
                 // the only previous good checkpoint.
                 string backupStage = backup + ".new";
                 File.Copy(recoverySource, backupStage, true);
+                using (var durableBackup = new FileStream(backupStage, FileMode.Open, FileAccess.ReadWrite))
+                    durableBackup.Flush(true);
                 if (TryReadProfile(backupStage) == null) throw new IOException("Profile backup validation failed");
                 ReplaceCheckpoint(backupStage, backup);
             }
@@ -221,14 +233,25 @@ namespace ClassicUO.Configuration
             else
             {
                 try { File.Replace(source, destination, null); }
-                catch (PlatformNotSupportedException) { File.Copy(source, destination, true); File.Delete(source); }
+                catch (PlatformNotSupportedException) { CopyCheckpointDurably(source, destination); }
                 catch (IOException)
                 {
                     if (!File.Exists(source)) throw;
-                    File.Copy(source, destination, true);
-                    File.Delete(source);
+                    CopyCheckpointDurably(source, destination);
                 }
             }
+        }
+
+        private static void CopyCheckpointDurably(string source, string destination)
+        {
+            using (var input = File.OpenRead(source))
+            using (var output = new FileStream(destination, FileMode.Create, FileAccess.Write))
+            {
+                input.CopyTo(output);
+                output.Flush(true);
+            }
+            // Keep the complete source until the fallback copy is durable.
+            File.Delete(source);
         }
 
         private static string AutomationFingerprint(Profile profile)
@@ -242,6 +265,8 @@ namespace ClassicUO.Configuration
 
         public static void SaveAutomationSettingsIfChanged(bool immediate = false)
         {
+            lock (CheckpointLock)
+            {
             Profile profile = CurrentProfile;
             string folder = ProfilePath;
             if (profile == null || string.IsNullOrEmpty(folder))
@@ -257,7 +282,7 @@ namespace ClassicUO.Configuration
                 string fingerprint = AutomationFingerprint(profile);
                 if (string.Equals(fingerprint, _lastSavedAutomation, StringComparison.Ordinal))
                     return;
-                WriteProfileCheckpoint(profile, folder);
+                WriteProfileCheckpointCore(profile, folder);
                 _lastSavedAutomation = fingerprint;
             }
             catch (Exception ex)
@@ -265,14 +290,18 @@ namespace ClassicUO.Configuration
                 // Do not mark the settings as saved. Retry on the next checkpoint.
                 Log.Error("Automation profile save failed: " + ex.Message);
             }
+            }
         }
 
         public static void UnLoadProfile()
         {
-            CurrentProfile = null;
-            ProfilePath = null;
-            _lastSavedAutomation = null;
-            _nextAutomationCheck = 0;
+            lock (CheckpointLock)
+            {
+                CurrentProfile = null;
+                ProfilePath = null;
+                _lastSavedAutomation = null;
+                _nextAutomationCheck = 0;
+            }
         }
     }
 }

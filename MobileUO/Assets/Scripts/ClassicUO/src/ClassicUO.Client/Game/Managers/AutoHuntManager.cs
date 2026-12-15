@@ -943,7 +943,8 @@ namespace ClassicUO.Game.Managers
             activePets.UnionWith(_pendingAutomaticPetAttacks.Keys);
             activePets.UnionWith(_retreatingPets.Keys);
             foreach (AutoHuntPetSnapshot pet in _petRoster)
-                if (activePets.Contains(pet.Serial) && pet.IsCommandable && !pet.IsDead)
+                if (activePets.Contains(pet.Serial) && pet.IsCommandable && !pet.IsDead
+                    && !_manualPetOrders.Any(order => order.Key == pet.Serial && order.Value == AutoHuntPetOrder.Retreat))
                     _manualPetOrders.Enqueue(new KeyValuePair<uint, AutoHuntPetOrder>(pet.Serial, AutoHuntPetOrder.Retreat));
         }
 
@@ -1008,8 +1009,13 @@ namespace ClassicUO.Game.Managers
         public void Stop(string reason, bool returnToStart = false)
         {
             // A redundant stop callback must not discard already queued recalls.
-            if (IsActive || State == AutoHuntState.Paused)
+            if (State == AutoHuntState.Paused)
+            {
+                var recalls = _manualPetOrders.Where(order => order.Value == AutoHuntPetOrder.Retreat).ToArray();
                 _manualPetOrders.Clear();
+                foreach (var recall in recalls) _manualPetOrders.Enqueue(recall);
+            }
+            else if (IsActive) _manualPetOrders.Clear();
             ClearAutomaticAttack();
             if (!IsActive && State != AutoHuntState.Paused)
             {
