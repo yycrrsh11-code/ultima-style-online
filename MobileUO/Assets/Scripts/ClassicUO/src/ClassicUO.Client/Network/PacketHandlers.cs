@@ -3717,6 +3717,7 @@ namespace ClassicUO.Network
                 return;
             }
 
+            world.AutoHuntManager?.RecordMonsterDeath(serial, corpseSerial);
             serial |= 0x80000000;
 
             if (world.Mobiles.Remove(owner.Serial))
