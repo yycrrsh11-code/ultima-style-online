@@ -65,7 +65,6 @@ namespace Server.Mobiles
             PacketHandlers.RegisterExtended(SessionPetOrderRequestSubcommand, true, HandleSessionPetOrderRequest);
             PacketHandlers.RegisterExtended(SessionActionRequestSubcommand, true, HandleSessionActionRequest);
             EventSink.Disconnected += OnDisconnected;
-            Server.Commands.CommandSystem.Register("AutoGold", AccessLevel.Player, ToggleGoldLoot);
             Server.Commands.CommandSystem.Register("RecoverCorpse", AccessLevel.Player, RecoverOwnCorpse);
             Timer.DelayCall(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2), TickGoldLoot);
         }
@@ -78,7 +77,8 @@ namespace Server.Mobiles
                 return;
             }
 
-            GoldLootEnabled.Remove(owner.Serial);
+            AutoLootFaulted.Remove(owner.Serial);
+            LastAutoRecoveredCorpse.Remove(owner.Serial);
             lock (RateLimitLock)
             {
                 LastRequests.Remove(owner.Serial);
@@ -447,9 +447,9 @@ namespace Server.Mobiles
         }
 
 
-        // Keep the client's existing item filters. Server-only optional gold pickup
-        // uses the same native lift/drop path as manual looting and never takes PvP loot.
-        private static readonly HashSet<Serial> GoldLootEnabled = new HashSet<Serial>();
+        // Always-on gold pickup; native loot rights and backpack restrictions still apply.
+        private static readonly HashSet<Serial> AutoLootFaulted = new HashSet<Serial>();
+        private static readonly Dictionary<Serial, Serial> LastAutoRecoveredCorpse = new Dictionary<Serial, Serial>();
 
         private static bool HasMonsterLootRights(Mobile owner, Corpse corpse)
         {
@@ -471,19 +471,6 @@ namespace Server.Mobiles
                 corpse != null && !corpse.Deleted && corpse.Map == owner.Map &&
                 owner.InRange(corpse.GetWorldLocation(), 2) &&
                 owner.CanSee(corpse) && owner.InLOS(corpse);
-        }
-
-        private static void ToggleGoldLoot(Server.Commands.CommandEventArgs e)
-        {
-            Mobile owner = e.Mobile;
-            if (!(owner is PlayerMobile) || owner.NetState == null) return;
-            if (GoldLootEnabled.Remove(owner.Serial))
-                owner.SendMessage("서버 자동 골드 습득: 꺼짐");
-            else
-            {
-                GoldLootEnabled.Add(owner.Serial);
-                owner.SendMessage("서버 자동 골드 습득: 켜짐 (2칸 이내, 재접속 시 해제)");
-            }
         }
 
         private static void RecoverOwnCorpse(Server.Commands.CommandEventArgs e)
@@ -522,24 +509,67 @@ namespace Server.Mobiles
 
         private static void TickGoldLoot()
         {
-            foreach (Serial serial in new List<Serial>(GoldLootEnabled))
+            // Snapshot connected clients only; never scan every offline character.
+            foreach (NetState state in NetState.Instances)
             {
-                Mobile owner = World.FindMobile(serial);
-                if (owner == null || owner.Deleted || owner.NetState == null)
+                PlayerMobile owner = state.Mobile as PlayerMobile;
+                if (owner == null || owner.Deleted || owner.NetState != state) continue;
+                if (!owner.Alive)
                 {
-                    GoldLootEnabled.Remove(serial);
+                    LastAutoRecoveredCorpse.Remove(owner.Serial);
                     continue;
                 }
-                if (!owner.Alive || owner.Hidden || owner.Map == null || owner.Map == Map.Internal ||
-                    owner.Backpack == null || owner.Holding != null) continue;
-                try { TryCollectGold(owner); }
+                if (owner.Hidden || owner.Map == null || owner.Map == Map.Internal ||
+                    owner.Backpack == null || owner.Holding != null ||
+                    AutoLootFaulted.Contains(owner.Serial)) continue;
+                try
+                {
+                    if (TryAutoRecoverCorpse(owner)) continue;
+                    if (Core.TickCount - owner.NextActionTime >= 0)
+                        TryCollectGold(owner);
+                }
                 catch (Exception ex)
                 {
-                    GoldLootEnabled.Remove(serial);
-                    Console.WriteLine("AutoGold: disabled for {0}: {1}", serial, ex.GetType().Name);
-                    owner.SendMessage("자동 골드 습득 오류로 기능이 중지되었습니다.");
+                    AutoLootFaulted.Add(owner.Serial);
+                    Console.WriteLine("AutoLoot: paused for {0}: {1}", owner.Serial, ex.GetType().Name);
+                    owner.SendMessage("자동 습득 오류로 이번 접속 중 기능이 중지되었습니다.");
                 }
             }
+        }
+
+        private static bool TryAutoRecoverCorpse(PlayerMobile owner)
+        {
+            // Only the most recent death corpse is automatically recovered.
+            // Manual double-click or RecoverCorpse can still recover older corpses.
+            Corpse corpse = owner.Corpse as Corpse;
+            if (corpse == null || corpse.Owner != owner || !CanReachLoot(owner, corpse))
+            {
+                LastAutoRecoveredCorpse.Remove(owner.Serial);
+                return false;
+            }
+
+            // One attempt per approach, avoiding repeated container windows or
+            // repeated attempts when the backpack is full.
+            if (LastAutoRecoveredCorpse.TryGetValue(owner.Serial, out Serial previous) &&
+                previous == corpse.Serial) return false;
+
+            bool hasBelongings = false;
+            foreach (Item item in corpse.Items)
+            {
+                if (!item.Deleted && item.Movable && item.Layer != Layer.Hair &&
+                    item.Layer != Layer.FacialHair)
+                {
+                    hasBelongings = true;
+                    break;
+                }
+            }
+            if (!hasBelongings) return false;
+
+            LastAutoRecoveredCorpse[owner.Serial] = corpse.Serial;
+            // Native double-click restores equipment, observes capacity and
+            // removes the corpse waypoint. Never resurrect or teleport a player.
+            corpse.OnDoubleClick(owner);
+            return true;
         }
 
         private static void TryCollectGold(Mobile owner)
