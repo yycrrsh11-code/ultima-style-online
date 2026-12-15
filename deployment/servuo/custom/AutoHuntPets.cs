@@ -215,11 +215,11 @@ namespace Server.Mobiles
 
             lock (RateLimitLock)
             {
-                if (operation == 1 && owner.Alive && owner.Map != null && owner.Map != Map.Internal && radius >= 5 && radius <= 18)
+                if ((operation == 1 || operation == 4) && owner.Alive && owner.Map != null && owner.Map != Map.Internal && radius >= 5 && radius <= 18)
                 {
                     uint token = BitConverter.ToUInt32(Guid.NewGuid().ToByteArray(), 0);
                     if (token == 0) token = 1;
-                    Sessions[owner.Serial] = new AutoHuntSession(token, owner.Map, owner.Location, radius, now.AddSeconds(15));
+                    Sessions[owner.Serial] = new AutoHuntSession(token, owner.Map, owner.Location, radius, now.AddSeconds(15), operation == 4);
                     accepted = true;
                     responseToken = token;
                 }
@@ -537,7 +537,7 @@ namespace Server.Mobiles
             lock (RateLimitLock)
             {
                 return Sessions.TryGetValue(owner.Serial, out AutoHuntSession session)
-                    && session.ExpiresAt > DateTime.UtcNow;
+                    && session.ExpiresAt > DateTime.UtcNow && !session.ServerOwnsLoot;
             }
         }
 
@@ -1156,14 +1156,16 @@ namespace Server.Mobiles
 
         private sealed class AutoHuntSession
         {
-            public AutoHuntSession(uint token, Map map, Point3D center, byte radius, DateTime expiresAt)
+            public AutoHuntSession(uint token, Map map, Point3D center, byte radius, DateTime expiresAt, bool serverOwnsLoot)
             {
                 Token = token;
                 Map = map;
                 Center = center;
                 Radius = radius;
                 ExpiresAt = expiresAt;
+                ServerOwnsLoot = serverOwnsLoot;
             }
+            public bool ServerOwnsLoot { get; }
             public uint Token { get; }
             public Map Map { get; }
             public Point3D Center { get; }
