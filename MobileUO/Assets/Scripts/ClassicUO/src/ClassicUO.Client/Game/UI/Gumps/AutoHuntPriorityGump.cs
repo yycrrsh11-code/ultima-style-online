@@ -227,7 +227,11 @@ namespace ClassicUO.Game.UI.Gumps
             AddButton("최소 대상 수 변경", 12, 200, 326, 28, Targets);
             AddButton("재사용 간격 변경", 12, 234, 326, 28, Cooldown);
             AddButton("효과 중복 방지", 12, 268, 158, 28, SkipEffect);
-            AddButton("실패 재시도", 178, 268, 160, 28, Retry);
+            AutoHuntSettings actionSettings = World.AutoHuntManager.Settings;
+            actionSettings.EnsureActionPriority();
+            bool isRegisteredSkill = _index >= 0 && _index < actionSettings.ActionPriority.Count
+                && actionSettings.ActionPriority[_index].Action == AutoHuntActionId.RegisteredSkill;
+            AddButton(isRegisteredSkill ? "대상 오류 재시도" : "실패 재시도", 178, 268, 160, 28, Retry);
             int backY = 302;
             if (World.AutoHuntManager.CanCycleActionTarget(index))
             {
@@ -291,7 +295,7 @@ namespace ClassicUO.Game.UI.Gumps
                 + " / 대상 " + World.AutoHuntManager.GetActionTargetText(rule)
                 + "\n최소 마나 " + rule.MinimumMana + "% / 체력 " + rule.HealthAtOrBelow + "% 이하\n최소 대상 "
                 + rule.MinimumTargets + "마리 / 재사용 " + (rule.CooldownMilliseconds / 1000.0).ToString("0.0")
-                + "초\n효과 중복 방지 " + OnOff(rule.SkipIfEffectActive) + " / 실패 재시도 " + OnOff(rule.RetryOnFailure);
+                + "초\n효과 중복 방지 " + OnOff(rule.SkipIfEffectActive) + " / " + (rule.Action == AutoHuntActionId.RegisteredSkill ? "대상 오류 재시도 " : "실패 재시도 ") + OnOff(rule.RetryOnFailure);
         }
 
         private static int NextValue(int current, params int[] values)
