@@ -165,6 +165,7 @@ namespace ClassicUO.Game.UI.Gumps
         private readonly Label _notice;
         private bool _editing;
         private long _nextUseAt;
+        private static readonly System.Diagnostics.Stopwatch ShortcutClock = System.Diagnostics.Stopwatch.StartNew();
         private readonly Profile _ownerProfile;
         internal bool IsEditing => _editing;
         private readonly NiceButton _edit;
@@ -278,6 +279,7 @@ namespace ClassicUO.Game.UI.Gumps
             if (id == 20)
             {
                 _editing = !_editing;
+                if (!_editing) UIManager.GetGump<MobileQuickPickerGump>()?.Dispose();
                 _edit.TextLabel.Text = _editing ? "사용 모드" : "등록·변경";
                 _notice.Text = _editing ? "변경하거나 비울 슬롯을 선택하세요" : "등록한 마법·기술을 한 번 눌러 사용";
                 return;
@@ -302,8 +304,14 @@ namespace ClassicUO.Game.UI.Gumps
                 _notice.Text = "현재 대상 지정을 먼저 완료하세요";
                 return;
             }
-            long now = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
+            long now = ShortcutClock.ElapsedMilliseconds;
             if (now < _nextUseAt) return;
+            // A visible picker is a registration operation, not a combat input.
+            if (UIManager.GetGump<MobileQuickPickerGump>() != null)
+            {
+                _notice.Text = "단축키 등록창을 닫은 뒤 사용하세요";
+                return;
+            }
             if (code > 0)
             {
                 SpellDefinition spell = SpellDefinition.FullIndexGetSpell(code);
@@ -334,10 +342,21 @@ namespace ClassicUO.Game.UI.Gumps
             _notice.Text = "사용 요청: " + NameOf(World, code);
         }
 
+        public override void Update()
+        {
+            if (IsDisposed) return;
+            if (_ownerProfile == null || _ownerProfile != ProfileManager.CurrentProfile) { Dispose(); return; }
+            base.Update();
+        }
+
         public override void Dispose()
         {
-            if (!IsDisposed)
+            if (!IsDisposed && _ownerProfile != null && _ownerProfile == ProfileManager.CurrentProfile)
+            {
+                SavePosition();
+                SaveSettings();
                 UIManager.GetGump<MobileQuickPickerGump>()?.Dispose();
+            }
             base.Dispose();
         }
     }
@@ -419,6 +438,7 @@ namespace ClassicUO.Game.UI.Gumps
         {
             if (IsDisposed || _ownerProfile == null || _ownerProfile != ProfileManager.CurrentProfile) { Dispose(); return; }
             if (id == 6) { Dispose(); return; }
+            if (UIManager.GetGump<MobileQuickSlotsGump>() == null) { Dispose(); return; }
             if (id >= 1 && id <= 4)
             {
                 bool spells = id == 1 || id > 2 && _spells;
@@ -433,7 +453,12 @@ namespace ClassicUO.Game.UI.Gumps
             if (id != 5)
             {
                 int code = _entries[index];
-                if (code > 0 && !World.AutoHuntManager.CanSelectSpell(code)) return;
+                if (code > 0 && !World.AutoHuntManager.CanSelectSpell(code))
+                {
+                    Dispose();
+                    UIManager.Add(new MobileQuickPickerGump(World, _slot, _spells, _page));
+                    return;
+                }
                 if (code < 0)
                 {
                     long skillIndex = -(long)code - 1;
