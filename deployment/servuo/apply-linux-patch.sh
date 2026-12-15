@@ -258,6 +258,10 @@ BEGINNER_NPCS_URL="${SERVUO_BEGINNER_NPCS_URL:-https://raw.githubusercontent.com
 curl --connect-timeout 15 --max-time 120 -fsSL "$BEGINNER_NPCS_URL" -o "$SERVUO_DIR/Scripts/Custom/BeginnerServices.cs"
 test -s "$SERVUO_DIR/Scripts/Custom/BeginnerServices.cs"
 
+AUTO_TRAINING_URL="${SERVUO_AUTO_TRAINING_URL:-https://raw.githubusercontent.com/yycrrsh11-code/ultima-style-online/servuo-production/deployment/servuo/custom/TownAutoTraining.cs}"
+curl --connect-timeout 15 --max-time 120 -fsSL "$AUTO_TRAINING_URL" -o "$SERVUO_DIR/Scripts/Custom/TownAutoTraining.cs"
+test -s "$SERVUO_DIR/Scripts/Custom/TownAutoTraining.cs"
+
 
 # Apply source-level economy and Korean localization fixes to this existing checkout.
 # update.sh creates and verifies a rollback backup before invoking this script.
