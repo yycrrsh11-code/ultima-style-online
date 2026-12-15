@@ -24,6 +24,35 @@ public class MobileJoystick : MonoBehaviour, IDragHandler, IEndDragHandler, IPoi
     public Vector2 Input { get; private set; }
     
     private int pointerId = -1;
+    private CanvasGroup floatingGroup;
+    private bool floatingActive;
+    public static MobileJoystick FloatingInstance { get; private set; }
+
+    public void BeginFloating(Vector2 screenPosition)
+    {
+        if (FloatingInstance != this || !isActiveAndEnabled) return;
+        Camera camera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+        if (RectTransformUtility.ScreenPointToWorldPointInRectangle(background, screenPosition, camera, out Vector3 position))
+            background.position = position;
+        ResetPosition();
+        floatingActive = true;
+        floatingGroup.alpha = 0.40f;
+    }
+
+    public void MoveFloating(Vector2 screenPosition)
+    {
+        if (!floatingActive) return;
+        Camera camera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+        if (RectTransformUtility.ScreenPointToLocalPointInRectangle(background, screenPosition, camera, out Vector2 local))
+            ApplyDirection(local - background.rect.center);
+    }
+
+    public void EndFloating()
+    {
+        floatingActive = false;
+        ResetPosition();
+        if (floatingGroup != null) floatingGroup.alpha = 0f;
+    }
     
     public void SetSize(float size)
     {
@@ -51,7 +80,13 @@ public class MobileJoystick : MonoBehaviour, IDragHandler, IEndDragHandler, IPoi
             pointerPosition /= canvas.scaleFactor;
         }
 
+        ApplyDirection(pointerPosition);
+    }
+
+    private void ApplyDirection(Vector2 pointerPosition)
+    {
         var extent = background.rect.size * 0.5f * handleRange;
+        if (extent.x <= 0f || extent.y <= 0f) { ResetPosition(); return; }
         
         var horizontalInput = pointerPosition.x / extent.x;
         var verticalInput = pointerPosition.y / extent.y;
@@ -78,7 +113,7 @@ public class MobileJoystick : MonoBehaviour, IDragHandler, IEndDragHandler, IPoi
 
     public void OnPointerDown(PointerEventData eventData)
     {
-        if (eventData.pointerEnter != gameObject)
+        if (FloatingInstance == this || eventData.pointerEnter != gameObject)
         {
             return;
         }
@@ -106,12 +141,28 @@ public class MobileJoystick : MonoBehaviour, IDragHandler, IEndDragHandler, IPoi
     
     private void OnEnable()
     {
-        backgroundImage.raycastTarget = true;
+        if (Application.isMobilePlatform)
+        {
+            FloatingInstance = this;
+            floatingGroup = background.GetComponent<CanvasGroup>();
+            if (floatingGroup == null) floatingGroup = background.gameObject.AddComponent<CanvasGroup>();
+            floatingGroup.blocksRaycasts = false;
+            floatingGroup.interactable = false;
+            backgroundImage.raycastTarget = false;
+            EndFloating();
+        }
+        else backgroundImage.raycastTarget = true;
     }
 
     private void OnDisable()
     {
         backgroundImage.raycastTarget = false;
-        ResetPosition();
+        if (FloatingInstance == this)
+        {
+            EndFloating();
+            FloatingInstance = null;
+        }
+        else ResetPosition();
+        pointerId = -1;
     }
 }
