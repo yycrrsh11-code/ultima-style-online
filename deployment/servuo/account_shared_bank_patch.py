@@ -223,9 +223,10 @@ def prepare(root):
         "\t\t}\n\n\t\tpublic BankBox CharacterBankBox",
         "Mobile.BankBox")
     m = change(m,
-        "\t\t\tOnDelete();\n\n\t\t\tfor (int i = m_Items.Count - 1; i >= 0; --i)",
+        "\t\t\tDropHolding();\n\n\t\t\tRegion.OnRegionChange(this, m_Region, null);",
+        "\t\t\tDropHolding();\n\n"
         "\t\t\tif (AccountBankBeforeDelete != null && !AccountBankBeforeDelete(this))\n"
-        "\t\t\t\treturn;\n\n\t\t\tOnDelete();\n\n\t\t\tfor (int i = m_Items.Count - 1; i >= 0; --i)",
+        "\t\t\t\treturn;\n\n\t\t\tRegion.OnRegionChange(this, m_Region, null);",
         "Mobile.Delete")
     a = change(a,
         "\t\t\t\tvar inactiveLength = DateTime.UtcNow - LastLogin;",
