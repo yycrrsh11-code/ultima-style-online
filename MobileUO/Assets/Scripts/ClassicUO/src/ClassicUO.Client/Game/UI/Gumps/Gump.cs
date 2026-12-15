@@ -6,6 +6,7 @@ using System.IO;
 using System.Xml;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
+using ClassicUO.Input;
 using ClassicUO.Game.UI.Controls;
 using ClassicUO.Renderer;
 using ClassicUO.Utility;
@@ -18,6 +19,10 @@ namespace ClassicUO.Game.UI.Gumps
         // MobileUO: added variables
         private Button closeButton;
         public static bool CloseButtonsEnabled;
+        private const int DoubleClickCloseHeaderHeight = 32;
+
+        // Mobile single-finger double taps are routed through OnMouseDoubleClick.
+        public bool CloseOnDoubleClick { get; set; } = true;
 
         public Gump(World world, uint local, uint server)
         {
@@ -67,6 +72,51 @@ namespace ClassicUO.Game.UI.Gumps
         public World World { get; }
 
         public bool CanBeSaved => GumpType != Gumps.GumpType.None;
+
+        protected bool TryCloseWithDoubleClick(int x, int y, MouseButtonType button)
+        {
+            if (!CloseOnDoubleClick
+                || button != MouseButtonType.Left
+                || x < 0 || x >= Width
+                || y < 0 || y >= DoubleClickCloseHeaderHeight)
+            {
+                return false;
+            }
+
+            Control hovered = UIManager.MouseOverControl;
+            if (hovered != null && hovered != this && hovered.RootParent == this
+                && (hovered is Button
+                    || hovered is ItemGump
+                    || hovered is StbTextBox
+                    || hovered is Checkbox
+                    || hovered is RadioButton
+                    || hovered is ScrollBarBase
+                    || hovered is HSliderBar
+                    || hovered is HitBox
+                    || hovered is PaperDollInteractable
+                    || hovered is HtmlControl
+                    || hovered is Combobox
+                    || hovered is ContextMenuControl))
+            {
+                return false;
+            }
+
+            if (ServerSerial != 0)
+            {
+                if (!CanCloseWithRightClick)
+                {
+                    return false;
+                }
+
+                CloseWithRightClick();
+            }
+            else
+            {
+                Dispose();
+            }
+
+            return true;
+        }
 
         public virtual GumpType GumpType { get; }
 
@@ -234,6 +284,16 @@ namespace ClassicUO.Game.UI.Gumps
 
                 Dispose();
             }
+        }
+
+        protected override bool OnMouseDoubleClick(int x, int y, MouseButtonType button)
+        {
+            if (TryCloseWithDoubleClick(x, y, button))
+            {
+                return true;
+            }
+
+            return base.OnMouseDoubleClick(x, y, button);
         }
 
         protected override void CloseWithRightClick()
