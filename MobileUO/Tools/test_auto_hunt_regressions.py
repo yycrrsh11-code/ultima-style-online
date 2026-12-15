@@ -145,7 +145,10 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
     def test_manual_game_actions_pause_but_manager_actions_are_guarded(self):
         self.assertIn("NotifyManualInput()", self.actions)
         self.assertIn("_performingAutomaticAction", self.manager)
-        self.assertIn("if (IsRunning && !_performingAutomaticAction)", self.manager)
+        manual = self.manager.split("public void NotifyManualInput()", 1)[1].split("private void EndServerSession()", 1)[0]
+        self.assertIn("if (_performingAutomaticAction) return;", manual)
+        self.assertIn("if (IsRunning)", manual)
+        self.assertIn("Pause(", manual)
         self.assertIn("NotifyManualInput()", self.input)
         self.assertIn("NotifyManualInput()", self.scene)
         self.assertIn("AutoHuntManager?.Pause(\"앱이 백그라운드로 전환되었습니다\")", self.runner)
@@ -160,8 +163,8 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
 
     def test_running_hunt_switches_to_compact_status_with_stop_control(self):
         self.assertIn("if (active && !_wasActive)", self.gump)
-        self.assertIn("_background.Height = _compactMode ? 190 : 640", self.gump)
-        self.assertIn("_status.Y = 78", self.gump)
+        self.assertIn("_background.Height = Height = _compactMode ? 200 : 340", self.gump)
+        self.assertIn("_status.Y = 76", self.gump)
         self.assertIn("_stopButton", self.gump)
 
     def test_presets_are_configurations_not_skill_locks(self):
@@ -196,7 +199,8 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
         self.assertIn("Send_AutoHuntPetOrderRequest(orderCode, serial, targetSerial)", self.manager)
 
     def test_manual_pet_order_pauses_automation_and_requires_one_attack_target(self):
-        self.assertIn("NotifyManualInput();\n            _petAttackTargets.Remove(serial);", self.manager)
+        order = self.manager.split("private void SendPetOrderNow", 1)[1].split("public void ReceivePetOrderResult", 1)[0]
+        self.assertLess(order.index("NotifyManualInput();"), order.index("_petAttackTargets.Remove(serial);"))
         self.assertIn("if (order == AutoHuntPetOrder.Attack && selected.Length != 1)", self.manager)
 
     def test_pet_order_server_result_clears_rejected_attack_target_for_retry(self):
@@ -217,7 +221,7 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
     def test_server_roster_selection_is_saved_per_character(self):
         self.assertIn("SelectedPetSerials", self.settings)
         self.assertIn("PetSelectionConfigured", self.settings)
-        self.assertIn("settings.SelectedPetSerials.AddRange(_petRoster.Select(pet => pet.Serial))", self.manager)
+        self.assertIn("settings.SelectedPetSerials.AddRange(_petRoster.Where(pet => !pet.IsDead).Select(pet => pet.Serial))", self.manager)
         self.assertIn("Settings.SelectedPetSerials.Remove(serial)", self.manager)
         self.assertNotIn("AutoHuntState State", self.settings)
 
@@ -265,7 +269,7 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
         self.assertIn("serial == _world.Player.Serial || (Settings.UsePets && IsPetSelected(serial))", self.manager)
 
     def test_pet_gump_exposes_selection_health_orders_and_all_thresholds(self):
-        for phrase in ("펫 관리", "공격 재개", "본체 회복", "위험 중단", "선택 펫 명령", "선택 펫 복귀", "전체 펫 귀환"):
+        for phrase in ("펫 관리", "재개 −", "재개 +", "본체 회복", "본체 위험", "선택 펫 명령", "선택 펫 복귀", "전체 펫 귀환"):
             self.assertIn(phrase, self.pet_gump)
         for setting in ("PetHealAtPercent", "PetStopAtPercent", "PetResumeAtPercent", "HealAtPercent", "StopAtPercent"):
             self.assertIn(setting, self.pet_gump)
@@ -273,13 +277,14 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
 
     def test_pet_gump_reuses_classic_gump_and_does_not_duplicate_rows_on_refresh(self):
         self.assertIn("new ResizePic(0x0BB8)", self.pet_gump)
-        self.assertIn("_petSelectButtons[row].TextLabel.Text", self.pet_gump)
+        self.assertIn("SetText(_petSelectButtons[row].TextLabel,", self.pet_gump)
         self.assertNotIn("AddButton(manager.IsPetSelected", self.pet_gump)
         self.assertIn("World.AutoHuntManager.RefreshPetRoster()", self.pet_gump)
 
     def test_pet_recovery_spellbook_check_preserves_magery_book_identity(self):
         self.assertIn("if (_spellBookType == SpellBookType.Magery)", self.spellbook)
-        self.assertIn("_spells[spellID - 1]", self.spellbook)
+        self.assertIn("int index = spellID - offset;", self.spellbook)
+        self.assertIn("index > 0 && index <= _spells.Length && _spells[index - 1]", self.spellbook)
         self.assertIn("bookGraphic = 0x0EFA", self.manager)
 
     def test_pet_roster_caches_owner_snapshots_and_throttles_refreshes(self):
@@ -301,7 +306,7 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
         self.assertIn("spell.ManaCost", self.manager)
 
     def test_retreat_waits_for_server_ack_and_actual_position_with_bounded_retries(self):
-        self.assertIn("if (order == 6 && _retreatingPets.TryGetValue", self.manager)
+        self.assertIn("if (order == 6 && IsRunning && _retreatingPets.TryGetValue", self.manager)
         self.assertIn("retreat.CommandAccepted = accepted", self.manager)
         self.assertIn("Distance(pet.X, pet.Y, _world.Player.X, _world.Player.Y) <= 3", self.manager)
         self.assertIn("progress.Attempts < 3", self.manager)
@@ -427,8 +432,8 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
 
     def test_trained_clickable_skills_register_and_use_native_server_skill_action(self):
         self.assertIn("skill.IsClickable && skill.BaseFixed > 0", self.skill_picker)
-        self.assertIn("settings.AddRegisteredSkillAction(skill.Index)", self.skill_picker)
-        self.assertIn("settings.SetRegisteredSkillAction(_ruleId, skill.Index)", self.skill_picker)
+        self.assertIn("settings.AddRegisteredSkillAction(skillId)", self.skill_picker)
+        self.assertIn("settings.SetRegisteredSkillAction(_ruleId, skillId)", self.skill_picker)
         self.assertIn("GameActions.UseSkill(skill.Index)", self.manager)
         self.assertIn("AutoHuntActionId.RegisteredSkill", self.manager)
         self.assertIn('return rule.Action + ":skill:" + rule.SkillIndex;', self.manager)
