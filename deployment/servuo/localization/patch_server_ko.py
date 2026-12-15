@@ -90,6 +90,121 @@ CHANGES = json.loads(r'''{
       "from.SendMessage(gainedPath ? \"You have gained a path in Honesty!\" : \"You have gained in Honesty.\");",
       "from.SendMessage(gainedPath ? \"정직의 덕목에서 새로운 단계에 도달했습니다!\" : \"정직의 덕목이 상승했습니다.\");",
       1
+    ],
+    [
+      "from.SendLocalizedMessage(500485);",
+      "from.SendMessage(\"시체에서 채취할 만한 것이 없습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(500479);",
+      "from.SendMessage(\"새의 깃털을 뽑았습니다. 깃털은 시체에 있습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1114097);",
+      "from.SendMessage(\"새의 깃털을 뽑아 가방에 넣었습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(500483);",
+      "from.SendMessage(\"양털을 깎았습니다. 양털은 시체에 있습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1114099);",
+      "from.SendMessage(\"털을 깎아 재료를 가방에 넣었습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(500467);",
+      "from.SendMessage(\"고기를 채취했습니다. 고기는 시체에 있습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1114101);",
+      "from.SendMessage(\"고기를 채취하여 가방에 넣었습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(500471);",
+      "from.SendMessage(\"가죽을 벗겼습니다. 가죽은 시체에 있습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1073555);",
+      "from.SendMessage(\"가죽을 벗겨 잘라낸 가죽을 가방에 넣었습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1114098);",
+      "from.SendMessage(\"비늘을 떼어 가방에 넣었습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1079284);",
+      "from.SendMessage(\"비늘을 떼었습니다. 비늘은 시체에 있습니다.\");",
+      2
+    ],
+    [
+      "from.SendLocalizedMessage(1094946);",
+      "from.SendMessage(\"피가 시체에 남아 있습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1114100);",
+      "from.SendMessage(\"시체에서 피를 채취하여 가방에 넣었습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1112765);",
+      "from.SendMessage(\"털을 깎았습니다. 털은 시체에 있습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1049666);",
+      "from.SendMessage(\"펫과 유대 관계를 맺었습니다!\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(501806);",
+      "from.SendMessage(\"요청이 취소되었습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1115559);",
+      "from.SendMessage(\"펫 이름을 변경했습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1075246);",
+      "from.SendMessage(\"사용할 수 없는 이름입니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(501540);",
+      "m.SendMessage(\"기술 숙련도가 상승했습니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(1049607);",
+      "m.SendMessage(\"동행 중인 생물이 너무 많아 그 생물을 통제할 수 없습니다.\");",
+      1
+    ],
+    [
+      "caster.SendLocalizedMessage(1049645);",
+      "caster.SendMessage(\"동행 중인 생물이 너무 많아 그 생물을 소환할 수 없습니다.\");",
+      1
+    ],
+    [
+      "patient.SendLocalizedMessage(1010059);",
+      "patient.SendMessage(\"모든 중독이 해제되었습니다.\");",
+      1
+    ],
+    [
+      "patient.SendLocalizedMessage(1060167);",
+      "patient.SendMessage(\"상처가 아물어 출혈이 멈췄습니다!\");",
+      1
     ]
   ],
   "Scripts/Mobiles/PlayerMobile.cs": [
@@ -1087,6 +1202,198 @@ CHANGES = json.loads(r'''{
     [
       "healer.SendLocalizedMessage(500956);",
       "healer.SendMessage(\"붕대를 감기 시작합니다.\");",
+      1
+    ]
+  ],
+  "Scripts/Services/Party/Party.cs": [
+    [
+      "from.SendLocalizedMessage(1008088);",
+      "from.SendMessage(\"서로 적대하는 진영의 플레이어는 같은 파티에 가입할 수 없습니다!\");",
+      1
+    ],
+    [
+      "target.SendLocalizedMessage(1008093);",
+      "target.SendMessage(\"파티에 적대 진영의 구성원을 포함할 수 없습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1008090);",
+      "from.SendMessage(\"파티 초대를 보냈습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1005445);",
+      "from.SendMessage(\"파티에 가입했습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1008092);",
+      "from.SendMessage(\"파티 초대를 거절했습니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(1005451);",
+      "m.SendMessage(\"파티에서 제외되었습니다.\");",
+      1
+    ],
+    [
+      "m_Mobile.SendLocalizedMessage(1005437);",
+      "m_Mobile.SendMessage(\"파티에 다시 가입했습니다.\");",
+      1
+    ]
+  ],
+  "Scripts/Services/Party/PartyCommands.cs": [
+    [
+      "from.SendLocalizedMessage(1005453);",
+      "from.SendMessage(\"파티장만 구성원을 초대할 수 있습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1008095);",
+      "from.SendMessage(\"파티는 초대 중인 인원을 포함해 최대 10명입니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(3000211);",
+      "from.SendMessage(\"가입한 파티가 없습니다.\");",
+      4
+    ],
+    [
+      "from.SendLocalizedMessage(1005455);",
+      "from.SendMessage(\"파티에서 제외할 대상을 선택하세요.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1005447);",
+      "from.SendMessage(\"파티원이 내 시체에서 물건을 가져가는 것을 허용했습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1005448);",
+      "from.SendMessage(\"파티원이 내 시체에서 물건을 가져가는 것을 금지했습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(3000222);",
+      "from.SendMessage(\"받은 파티 초대가 없습니다.\");",
+      2
+    ]
+  ],
+  "Scripts/Services/Pet Training/TrainingProfile.cs": [
+    [
+      "pm.SendLocalizedMessage(1157537);",
+      "pm.SendMessage(\"펫의 필요 통제 슬롯이 갱신되었습니다.\");",
+      1
+    ],
+    [
+      "master.SendLocalizedMessage(1157569);",
+      "master.SendMessage(\"펫 훈련 진행도 증가 효과가 한 시간 동안 적용됩니다!\");",
+      1
+    ],
+    [
+      "master.SendLocalizedMessage(1157570);",
+      "master.SendMessage(\"펫 훈련 진행도 증가 효과가 종료되었습니다.\");",
+      1
+    ]
+  ],
+  "Scripts/Misc/Titles.cs": [
+    [
+      "m.SendLocalizedMessage(1019054);",
+      "m.SendMessage(\"명성이 크게 상승했습니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(1019053);",
+      "m.SendMessage(\"명성이 상당히 상승했습니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(1019052);",
+      "m.SendMessage(\"명성이 상승했습니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(1019051);",
+      "m.SendMessage(\"명성이 조금 상승했습니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(1019058);",
+      "m.SendMessage(\"명성이 크게 하락했습니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(1019057);",
+      "m.SendMessage(\"명성이 상당히 하락했습니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(1019056);",
+      "m.SendMessage(\"명성이 하락했습니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(1019055);",
+      "m.SendMessage(\"명성이 조금 하락했습니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(1019062);",
+      "m.SendMessage(\"카르마가 크게 상승했습니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(1019061);",
+      "m.SendMessage(\"카르마가 상당히 상승했습니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(1019060);",
+      "m.SendMessage(\"카르마가 상승했습니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(1019059);",
+      "m.SendMessage(\"카르마가 조금 상승했습니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(1019066);",
+      "m.SendMessage(\"카르마가 크게 하락했습니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(1019065);",
+      "m.SendMessage(\"카르마가 상당히 하락했습니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(1019064);",
+      "m.SendMessage(\"카르마가 하락했습니다.\");",
+      1
+    ],
+    [
+      "m.SendLocalizedMessage(1019063);",
+      "m.SendMessage(\"카르마가 조금 하락했습니다.\");",
+      1
+    ]
+  ],
+  "Scripts/Quests/BaseQuest.cs": [
+    [
+      "m_Owner.SendLocalizedMessage(1049019);",
+      "m_Owner.SendMessage(\"퀘스트를 수락했습니다.\");",
+      1
+    ]
+  ],
+  "Scripts/Gumps/PetResurrectGump.cs": [
+    [
+      "from.SendLocalizedMessage(503256);",
+      "from.SendMessage(\"생물의 부활에 실패했습니다.\");",
+      1
+    ],
+    [
+      "from.SendLocalizedMessage(1010395);",
+      "from.SendMessage(\"이 지역에서는 죽음의 기운이 너무 강해 부활시킬 수 없습니다.\");",
       1
     ]
   ]
