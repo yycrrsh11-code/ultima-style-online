@@ -3207,6 +3207,11 @@ namespace ClassicUO.Game.UI.Gumps
 
         protected override bool OnMouseDoubleClick(int x, int y, MouseButtonType button)
         {
+            if (TryCloseWithDoubleClick(x, y, button))
+            {
+                return true;
+            }
+
             if (button != MouseButtonType.Left || _isScrolling || Keyboard.Alt)
             {
                 return base.OnMouseDoubleClick(x, y, button);
