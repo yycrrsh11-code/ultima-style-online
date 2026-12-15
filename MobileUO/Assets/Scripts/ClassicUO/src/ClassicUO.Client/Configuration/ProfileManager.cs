@@ -20,6 +20,8 @@ namespace ClassicUO.Configuration
         // combat state and UI frames never cause profile disk writes.
         private static string _lastSavedAutomation;
         private static long _nextAutomationCheck;
+        private static readonly System.Diagnostics.Stopwatch SaveClock = System.Diagnostics.Stopwatch.StartNew();
+        private static readonly object CheckpointLock = new object();
         private static string _rootPath;
         private static string RootPath
         {
@@ -129,7 +131,7 @@ namespace ClassicUO.Configuration
 
         private static Profile TryReadProfile(string file)
         {
-            if (!File.Exists(file)) return null;
+            if (string.IsNullOrEmpty(file) || !File.Exists(file)) return null;
             try { return JsonSerializer.Deserialize(File.ReadAllText(file), ProfileJsonContext.DefaultToUse.Profile); }
             catch (JsonException)
             {
@@ -140,6 +142,20 @@ namespace ClassicUO.Configuration
             return null;
         }
 
+        private static bool CheckpointIsAtLeastAsRecent(string candidate, string file)
+        {
+            try
+            {
+                return File.Exists(candidate) && (!File.Exists(file)
+                    || File.GetLastWriteTimeUtc(candidate) >= File.GetLastWriteTimeUtc(file));
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Checkpoint timestamp check failed: " + ex.Message);
+                return false;
+            }
+        }
+
         private static Profile LoadProfileWithRecovery(string file)
         {
             Profile profile = TryReadProfile(file);
@@ -147,7 +163,7 @@ namespace ClassicUO.Configuration
             string temporary = Path.Combine(folder, "profile.automation.tmp");
             if (profile != null)
             {
-                if (File.Exists(temporary) && File.GetLastWriteTimeUtc(temporary) > File.GetLastWriteTimeUtc(file))
+                if (CheckpointIsAtLeastAsRecent(temporary, file))
                 {
                     Profile newer = TryReadProfile(temporary);
                     if (newer != null) return newer;
@@ -155,6 +171,7 @@ namespace ClassicUO.Configuration
                 return profile;
             }
             profile = TryReadProfile(temporary)
+                ?? TryReadProfile(Path.Combine(folder, "profile.automation.bak.new"))
                 ?? TryReadProfile(Path.Combine(folder, "profile.automation.bak"));
             if (profile != null) Log.Warn("Recovered character profile from checkpoint.");
             return profile;
@@ -162,30 +179,54 @@ namespace ClassicUO.Configuration
 
         internal static void WriteProfileCheckpoint(Profile profile, string folder)
         {
+            if (profile == null || string.IsNullOrEmpty(folder)) return;
+            lock (CheckpointLock)
+            {
+                WriteProfileCheckpointCore(profile, folder);
+            }
+        }
+
+        private static void WriteProfileCheckpointCore(Profile profile, string folder)
+        {
+            // Serialize before touching existing checkpoints.
+            byte[] bytes = System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(profile, ProfileJsonContext.DefaultToUse.Profile));
             Directory.CreateDirectory(folder);
             string file = Path.Combine(folder, "profile.json");
             string temporary = Path.Combine(folder, "profile.automation.tmp");
             string backup = Path.Combine(folder, "profile.automation.bak");
-            if (TryReadProfile(temporary) != null
-                && (!File.Exists(file) || File.GetLastWriteTimeUtc(temporary) > File.GetLastWriteTimeUtc(file) || TryReadProfile(file) == null))
-                File.Copy(temporary, backup, true);
-            else if (TryReadProfile(file) != null) File.Copy(file, backup, true);
+            Profile previous = TryReadProfile(file);
+            Profile pending = TryReadProfile(temporary);
+            string recoverySource = pending != null && (previous == null || CheckpointIsAtLeastAsRecent(temporary, file))
+                ? temporary : previous != null ? file : null;
+            if (recoverySource != null)
+            {
+                // Stage the backup separately so interruption cannot truncate
+                // the only previous good checkpoint.
+                string backupStage = backup + ".new";
+                File.Copy(recoverySource, backupStage, true);
+                if (TryReadProfile(backupStage) == null) throw new IOException("Profile backup validation failed");
+                ReplaceCheckpoint(backupStage, backup);
+            }
             using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write))
             {
-                byte[] bytes = System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(profile, ProfileJsonContext.DefaultToUse.Profile));
                 stream.Write(bytes, 0, bytes.Length);
                 stream.Flush(true);
             }
-            if (!File.Exists(file)) File.Move(temporary, file);
+            ReplaceCheckpoint(temporary, file);
+        }
+
+        private static void ReplaceCheckpoint(string source, string destination)
+        {
+            if (!File.Exists(destination)) File.Move(source, destination);
             else
             {
-                try { File.Replace(temporary, file, null); }
-                catch (PlatformNotSupportedException) { File.Copy(temporary, file, true); File.Delete(temporary); }
+                try { File.Replace(source, destination, null); }
+                catch (PlatformNotSupportedException) { File.Copy(source, destination, true); File.Delete(source); }
                 catch (IOException)
                 {
-                    if (!File.Exists(temporary)) throw;
-                    File.Copy(temporary, file, true);
-                    File.Delete(temporary);
+                    if (!File.Exists(source)) throw;
+                    File.Copy(source, destination, true);
+                    File.Delete(source);
                 }
             }
         }
@@ -194,7 +235,9 @@ namespace ClassicUO.Configuration
         {
             string settings = JsonSerializer.Serialize(profile.AutoHunt, ProfileJsonContext.DefaultToUse.AutoHuntSettings);
             return settings + "|" + string.Join(",", profile.MobileQuickSlots ?? Array.Empty<int>())
-                + "|" + profile.MobileQuickSlotsX + "|" + profile.MobileQuickSlotsY;
+                + "|" + profile.MobileQuickSlotsX + "|" + profile.MobileQuickSlotsY
+                + "|" + profile.TopbarGumpPosition.X + "|" + profile.TopbarGumpPosition.Y
+                + "|" + profile.TopbarGumpIsMinimized;
         }
 
         public static void SaveAutomationSettingsIfChanged(bool immediate = false)
@@ -204,10 +247,10 @@ namespace ClassicUO.Configuration
             if (profile == null || string.IsNullOrEmpty(folder))
                 return;
 
-            long now = DateTime.UtcNow.Ticks;
+            long now = SaveClock.ElapsedMilliseconds;
             if (!immediate && now < _nextAutomationCheck)
                 return;
-            _nextAutomationCheck = now + TimeSpan.TicksPerSecond * 2;
+            _nextAutomationCheck = now + 2000;
 
             try
             {
