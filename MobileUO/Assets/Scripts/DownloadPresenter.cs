@@ -91,7 +91,18 @@ public class DownloadPresenter : MonoBehaviour
             return "다운로드 위치에 anim.mul 또는 animationFrame1.uop 같은 필수 UO 파일이 없습니다.";
         }
 
-        return error;
+        if (error == null)
+            return "알 수 없는 다운로드 오류가 발생했습니다.";
+
+        // Translate only recognized technical errors for display. File names,
+        // server responses and diagnostic details are preserved.
+        return error
+            .Replace("Could not read file list:", "파일 목록을 읽지 못했습니다:")
+            .Replace("localization backup recovery failed:", "한글화 파일 백업 복구 실패:")
+            .Replace("content length mismatch", "다운로드 파일 크기 불일치")
+            .Replace("localization file format or checksum validation failed", "한글화 파일 형식 또는 무결성 검사 실패")
+            .Replace("Cannot connect to destination host", "파일 서버에 연결할 수 없습니다")
+            .Replace("Request timeout", "요청 시간이 초과되었습니다");
     }
 
     public void UpdateView(int numberOfFilesDownloaded, int numberOfFilesToDownload)
