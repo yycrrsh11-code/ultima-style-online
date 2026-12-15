@@ -12,6 +12,8 @@ namespace Server.Custom
     public static class BeginnerServices
     {
         internal static readonly Point3D BritainInn = new Point3D(1602, 1591, 20);
+        // Player-requested public service cluster; keep beginner trainer/vendor and travel at the inn.
+        private static readonly Point3D BritainServiceCenter = new Point3D(1601, 1568, 20);
         // Original pub57 Data/teleporters.csv:
         // 3508,2777,26,Trammel,5912,355,0,Trammel,True
         internal static readonly Point3D MineEntry = new Point3D(5912, 355, 0);
@@ -146,82 +148,117 @@ namespace Server.Custom
             return Math.Max(Math.Abs(x - BritainInn.X), Math.Abs(y - BritainInn.Y));
         }
 
+        private static int ServiceDistance(int x, int y)
+        {
+            return Math.Max(Math.Abs(x - BritainServiceCenter.X), Math.Abs(y - BritainServiceCenter.Y));
+        }
+
         private static void EnsureService<T>(string label, Func<T> factory) where T : BaseCreature
         {
             Map map = Map.Trammel;
+            T existing = null;
             var occupied = new List<Point3D>();
             foreach (Mobile mobile in World.Mobiles.Values)
             {
-                if (mobile.Deleted) continue;
+                if (mobile.Deleted || mobile.Map != map) continue;
+                // Only relocate a service explicitly created by our earlier patch.
+                // Never move standard named vendors, player pets, or quest NPCs.
                 if (mobile is T service && !service.Controlled && !service.Summoned
-                    && mobile.Map == map && (InnDistance(mobile.X, mobile.Y) <= 12
-                        || (mobile.Name == label && InnDistance(service.Home.X, service.Home.Y) <= 12)))
-                    return;
-                if (mobile.Map == map && InnDistance(mobile.X, mobile.Y) <= 15)
+                    && string.Equals(mobile.Name, label, StringComparison.Ordinal)
+                    && (InnDistance(service.Home.X, service.Home.Y) <= 12
+                        || ServiceDistance(service.Home.X, service.Home.Y) <= 12))
+                {
+                    if (ServiceDistance(mobile.X, mobile.Y) <= 12
+                        && ServiceDistance(service.Home.X, service.Home.Y) <= 12)
+                    {
+                        Console.WriteLine("BeginnerServices: {0} already at requested plaza {1}.", label, mobile.Location);
+                        return;
+                    }
+                    if (existing == null) existing = service;
+                }
+                if (ServiceDistance(mobile.X, mobile.Y) <= 15)
                     occupied.Add(mobile.Location);
             }
 
-            // Prefer a nearby walkable guarded tile with clear surrounding space.
-            // Keep the actual starting tile and its immediate exits clear.
-            for (int radius = 4; radius <= 12; radius++)
+            // Search around the visible plaza, keeping the player's center tile,
+            // doorways and walking space free. Prefer near positions at Z20.
+            for (int radius = 2; radius <= 12; radius++)
             {
                 for (int dx = -radius; dx <= radius; dx++)
                 {
                     for (int dy = -radius; dy <= radius; dy++)
                     {
                         if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != radius) continue;
-                        int x = BritainInn.X + dx, y = BritainInn.Y + dy;
-                        // Land height may differ from the inn's static floor.
-                        // Test the actual starting floor first, then nearby land.
-                        int z = BritainInn.Z;
-                        var loc = new Point3D(x, y, z);
-                        if (!map.CanSpawnMobile(loc) || !map.CanFit(loc, 16, true, true))
+                        int x = BritainServiceCenter.X + dx, y = BritainServiceCenter.Y + dy;
+                        int ground = map.GetAverageZ(x, y);
+                        foreach (int z in new[] { BritainServiceCenter.Z, ground })
                         {
-                            z = map.GetAverageZ(x, y);
-                            if (Math.Abs(z - BritainInn.Z) > 5) continue;
-                            loc = new Point3D(x, y, z);
-                            if (!map.CanSpawnMobile(loc) || !map.CanFit(loc, 16, true, true)) continue;
-                        }
-                        if (!Region.Find(loc, map).IsPartOf<Server.Regions.GuardedRegion>()) continue;
-                        if (!map.LineOfSight(BritainInn, loc)) continue;
-                        bool near = false;
-                        foreach (Point3D other in occupied)
-                        {
-                            if (Math.Max(Math.Abs(x - other.X), Math.Abs(y - other.Y)) < 3)
-                            {
-                                near = true;
-                                break;
-                            }
-                        }
-                        if (near) continue;
-                        int clear = 0;
-                        if (map.CanSpawnMobile(x - 1, y, z)) clear++;
-                        if (map.CanSpawnMobile(x + 1, y, z)) clear++;
-                        if (map.CanSpawnMobile(x, y - 1, z)) clear++;
-                        if (map.CanSpawnMobile(x, y + 1, z)) clear++;
-                        if (clear < 3) continue;
+                            if (Math.Abs(z - BritainServiceCenter.Z) > 5) continue;
+                            var loc = new Point3D(x, y, z);
+                            if (!map.CanSpawnMobile(loc) || !map.CanFit(loc, 16, true, true)
+                                || !Region.Find(loc, map).IsPartOf<Server.Regions.GuardedRegion>()
+                                || BaseHouse.FindHouseAt(loc, map, 16) != null
+                                || !map.LineOfSight(BritainServiceCenter, loc)) continue;
 
-                        T npc = null;
-                        try
-                        {
-                            npc = factory();
-                            npc.Name = label;
-                            npc.Home = loc;
-                            npc.RangeHome = 1;
-                            npc.MoveToWorld(loc, map);
-                            Console.WriteLine("BeginnerServices: placed {0} at {1}.", label, loc);
-                            return;
-                        }
-                        catch (Exception ex)
-                        {
-                            if (npc != null && !npc.Deleted) npc.Delete();
-                            Console.WriteLine("BeginnerServices: failed to place {0}: {1}", label, ex.Message);
-                            return;
+                            bool near = false;
+                            foreach (Point3D other in occupied)
+                            {
+                                if (Math.Max(Math.Abs(x - other.X), Math.Abs(y - other.Y)) < 3)
+                                {
+                                    near = true;
+                                    break;
+                                }
+                            }
+                            if (near) continue;
+
+                            bool doorNearby = false;
+                            var items = map.GetItemsInRange(loc, 1);
+                            try
+                            {
+                                foreach (Item item in items)
+                                    if (item is BaseDoor && Math.Abs(item.Z - z) <= 20)
+                                    {
+                                        doorNearby = true;
+                                        break;
+                                    }
+                            }
+                            finally { items.Free(); }
+                            if (doorNearby) continue;
+
+                            int clear = 0;
+                            if (map.CanSpawnMobile(x - 1, y, z)) clear++;
+                            if (map.CanSpawnMobile(x + 1, y, z)) clear++;
+                            if (map.CanSpawnMobile(x, y - 1, z)) clear++;
+                            if (map.CanSpawnMobile(x, y + 1, z)) clear++;
+                            if (clear < 3) continue;
+
+                            T npc = existing;
+                            try
+                            {
+                                if (npc == null)
+                                {
+                                    npc = factory();
+                                    npc.Name = label;
+                                }
+                                npc.MoveToWorld(loc, map);
+                                npc.Home = loc;
+                                npc.RangeHome = 1;
+                                Console.WriteLine("BeginnerServices: {0} {1} at requested plaza {2}.",
+                                    existing == null ? "placed" : "relocated", label, loc);
+                                return;
+                            }
+                            catch (Exception ex)
+                            {
+                                // Preserve existing NPCs even if relocation fails.
+                                if (existing == null && npc != null && !npc.Deleted) npc.Delete();
+                                Console.WriteLine("BeginnerServices: failed to place {0}: {1}", label, ex.Message);
+                                return;
+                            }
                         }
                     }
                 }
             }
-            Console.WriteLine("BeginnerServices: no safe nearby tile for {0}; skipped.", label);
+            Console.WriteLine("BeginnerServices: no safe requested plaza tile for {0}; existing NPC preserved.", label);
         }
 
         private static void Place(BaseCreature npc, int side)
