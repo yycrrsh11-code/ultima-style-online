@@ -26,7 +26,12 @@ namespace ClassicUO.Assets
             ["Stealth"] = "은신", ["Remove Trap"] = "함정 해제", ["Necromancy"] = "강령술",
             ["Focus"] = "집중", ["Chivalry"] = "기사도", ["Bushido"] = "무사도",
             ["Ninjitsu"] = "인술", ["Spellweaving"] = "주문직조",
-            ["Mysticism"] = "신비술", ["Imbuing"] = "임뷰잉", ["Throwing"] = "투척"
+            ["Mysticism"] = "신비술", ["Imbuing"] = "임뷰잉", ["Throwing"] = "투척",
+            ["Bowcraft/Fletching"] = "궁술", ["Fletching"] = "궁술",
+            ["Blacksmith"] = "대장기술", ["Detect Hidden"] = "은신 감지",
+            ["Evaluate Intelligence"] = "지능 평가", ["Evaluating Int"] = "지능 평가",
+            ["Magic Resistance"] = "마법저항", ["Magic Resist"] = "마법저항",
+            ["Enticement"] = "불협화음", ["Item ID"] = "아이템 감정"
         };
 
         private static readonly Dictionary<string, string> Spells = new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase)

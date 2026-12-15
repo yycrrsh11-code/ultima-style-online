@@ -2026,28 +2026,32 @@ namespace ClassicUO.Network
                         {
                             if (isSingleUpdate)
                             {
-                                float change = realVal / 10.0f - skill.Value;
+                                int changeFixed = (int)realVal - skill.ValueFixed;
 
                                 if (
-                                    change != 0.0f
-                                    && !float.IsNaN(change)
+                                    changeFixed != 0
                                     && ProfileManager.CurrentProfile != null
                                     && ProfileManager.CurrentProfile.ShowSkillsChangedMessage
-                                    && Math.Abs(change * 10)
+                                    && Math.Abs(changeFixed)
                                         >= ProfileManager.CurrentProfile.ShowSkillsChangedDeltaValue
                                 )
                                 {
-                                    GameActions.Print(
-                                        world,
-                                        string.Format(
+                                    bool korean = (Settings.GlobalSettings.UiLanguage ?? string.Empty).StartsWith("ko", StringComparison.OrdinalIgnoreCase)
+                                        || string.Equals(Settings.GlobalSettings.Language, "KOR", StringComparison.OrdinalIgnoreCase);
+                                    double amount = Math.Abs(changeFixed) / 10.0;
+                                    double current = realVal / 10.0;
+                                    string skillMessage = korean
+                                        ? $"{KoreanGameNames.Skill(skill.Name)} 숙련도 {amount:0.0} {(changeFixed < 0 ? "하락" : "상승")} (현재 {current:0.0})"
+                                        : string.Format(
                                             ResGeneral.YourSkillIn0Has1By2ItIsNow3,
                                             skill.Name,
-                                            change < 0
-                                                ? ResGeneral.Decreased
-                                                : ResGeneral.Increased,
-                                            Math.Abs(change),
-                                            skill.Value + change
-                                        ),
+                                            changeFixed < 0 ? ResGeneral.Decreased : ResGeneral.Increased,
+                                            amount,
+                                            current
+                                        );
+                                    GameActions.Print(
+                                        world,
+                                        skillMessage,
                                         0x58,
                                         MessageType.System,
                                         3,
