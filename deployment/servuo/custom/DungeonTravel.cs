@@ -1234,15 +1234,15 @@ namespace Server.Custom
             AddButton(18, 130, 4005, 4007, 4, GumpButtonType.Reply, 0);
             AddLabel(53, 130, 1153, "판매 가방 지정");
             AddButton(195, 130, 4005, 4007, 5, GumpButtonType.Reply, 0);
-            AddLabel(230, 130, c.Sell ? 63 : 1153, "자동 판매 " + (c.Sell ? "ON" : "OFF"));
+            AddLabel(230, 130, c.Sell ? 63 : 1153, "자동 판매 " + (c.Sell ? "켜짐" : "꺼짐"));
             AddLabel(18, 154, 1153, "상점 2타일 / 일반 무기·방어구만");
             AddButton(18, 182, 4005, 4007, 6, GumpButtonType.Reply, 0);
             AddLabel(53, 182, 1153, "분해 가방 지정");
             AddButton(195, 182, 4005, 4007, 7, GumpButtonType.Reply, 0);
-            AddLabel(230, 182, c.Unravel ? 63 : 1153, "자동 분해 " + (c.Unravel ? "ON" : "OFF"));
+            AddLabel(230, 182, c.Unravel ? 63 : 1153, "자동 분해 " + (c.Unravel ? "켜짐" : "꺼짐"));
             AddLabel(18, 206, 1153, "소울포지 2타일 / 낮은 마법 옵션만");
             AddButton(18, 234, 4005, 4007, 8, GumpButtonType.Reply, 0);
-            AddLabel(53, 234, c.Repair ? 63 : 1153, "자동 수리 " + (c.Repair ? "ON" : "OFF"));
+            AddLabel(53, 234, c.Repair ? 63 : 1153, "자동 수리 " + (c.Repair ? "켜짐" : "꺼짐"));
             AddLabel(18, 258, 1153, "내구 30% 이하 / 손상당 5G (최소 50G)");
             AddLabel(18, 280, 1153, "착용 무기·방어구 / 최대 내구도 1 감소");
             AddLabel(18, 315, 63, "접속 중 전리품 / 자동 처리 통계");
