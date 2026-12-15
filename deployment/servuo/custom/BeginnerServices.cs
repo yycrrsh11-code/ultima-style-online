@@ -21,6 +21,7 @@ namespace Server.Custom
                 if (e.Mobile is PlayerMobile player) OpenTravel(player);
             });
             Timer.DelayCall(TimeSpan.FromSeconds(10), EnsureNpcs);
+            Timer.DelayCall(TimeSpan.FromSeconds(20), BritainOutskirtsSpawns.Ensure);
         }
 
         private static void EnsureNpcs()
@@ -71,6 +72,133 @@ namespace Server.Custom
             if (player == null || player.Deleted || player.NetState == null) return;
             player.CloseGump(typeof(BeginnerMineGump));
             player.SendGump(new BeginnerMineGump(player));
+        }
+    }
+
+
+    // Native persistent spawners: one per slot, bounded population, normal loot/taming.
+    // Only our own tagged spawners are managed; existing world spawns are untouched.
+    internal static class BritainOutskirtsSpawns
+    {
+        private const string Prefix = "Britain beginner outskirts v1/";
+        private static readonly string[][] Creatures =
+        {
+            new[] { "Rabbit", "Rabbit", "Chicken", "Chicken", "Hind", "Hind" },
+            new[] { "Boar", "Boar", "TimberWolf", "TimberWolf", "BlackBear", "Hind" },
+            new[] { "Mongbat", "Mongbat", "Mongbat", "Ratman", "Ratman", "TimberWolf" },
+            new[] { "Orc", "Orc", "Ettin", "Ratman", "Mongbat", "BlackBear" }
+        };
+        // North of Britain's guarded rectangles, with progressively more distant camps.
+        // Candidate tiles are checked against the actual map and region at runtime.
+        private static readonly Point2D[] Centers =
+        {
+            new Point2D(1578, 1460), new Point2D(1640, 1448),
+            new Point2D(1440, 1448), new Point2D(1370, 1390)
+        };
+
+        internal static void Ensure()
+        {
+            Map map = Map.Trammel;
+            var existing = new HashSet<string>(StringComparer.Ordinal);
+            var occupied = new List<Point3D>();
+            foreach (Item item in World.Items.Values)
+            {
+                if (item.Deleted || item.Map != map || !(item is Spawner)) continue;
+                if (item.Name != null && item.Name.StartsWith(Prefix, StringComparison.Ordinal))
+                    existing.Add(item.Name);
+                // Respect nearby existing native spawners as well as our own.
+                if (item.X >= 1300 && item.X <= 1700 && item.Y >= 1330 && item.Y <= 1500)
+                    occupied.Add(item.Location);
+            }
+
+            int created = 0, skipped = 0;
+            for (int zone = 0; zone < Centers.Length; zone++)
+            {
+                for (int slot = 0; slot < Creatures[zone].Length; slot++)
+                {
+                    string key = Prefix + zone + "/" + slot;
+                    if (existing.Contains(key)) continue;
+                    Point3D location;
+                    if (!TryFindTile(map, Centers[zone], occupied, out location))
+                    {
+                        skipped++;
+                        Console.WriteLine("BritainOutskirtsSpawns: no safe tile for {0}.", key);
+                        continue;
+                    }
+                    Spawner spawner = null;
+                    try
+                    {
+                        // One creature per spawner; replacement 1-2 minutes after loss.
+                        // Fixed spawn tile prevents random spawn into town or blocked terrain.
+                        spawner = new Spawner(1, 1, 2, 0, 0, Creatures[zone][slot]);
+                        spawner.Name = key;
+                        spawner.HomeRange = 0;
+                        spawner.SpawnRange = 0;
+                        spawner.WalkingRange = 6;
+                        spawner.MoveToWorld(location, map);
+                        spawner.Spawn();
+                        occupied.Add(location);
+                        existing.Add(key);
+                        created++;
+                    }
+                    catch (Exception ex)
+                    {
+                        if (spawner != null && !spawner.Deleted) spawner.Delete();
+                        skipped++;
+                        Console.WriteLine("BritainOutskirtsSpawns: {0}: {1}", key, ex.Message);
+                    }
+                }
+            }
+            Console.WriteLine("BritainOutskirtsSpawns: existing+created={0}, created={1}, skipped={2}, target=24.",
+                existing.Count, created, skipped);
+        }
+
+        private static bool TryFindTile(Map map, Point2D center, List<Point3D> occupied, out Point3D result)
+        {
+            // Prefer the center; spread each slot by at least six tiles.
+            for (int radius = 0; radius <= 16; radius += 2)
+            {
+                for (int dx = -radius; dx <= radius; dx += 2)
+                {
+                    for (int dy = -radius; dy <= radius; dy += 2)
+                    {
+                        if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != radius) continue;
+                        int x = center.X + dx, y = center.Y + dy;
+                        int z = map.GetAverageZ(x, y);
+                        if (!map.CanSpawnMobile(x, y, z) || !OutsideGuardBuffer(map, x, y)) continue;
+                        bool near = false;
+                        foreach (Point3D p in occupied)
+                        {
+                            if (Math.Max(Math.Abs(x - p.X), Math.Abs(y - p.Y)) < 6)
+                            {
+                                near = true;
+                                break;
+                            }
+                        }
+                        if (near) continue;
+                        result = new Point3D(x, y, z);
+                        return true;
+                    }
+                }
+            }
+            result = Point3D.Zero;
+            return false;
+        }
+
+        private static bool OutsideGuardBuffer(Map map, int x, int y)
+        {
+            // Sample a 24-tile buffer around every candidate. Guarded regions,
+            // including nested town regions, are excluded conservatively.
+            for (int dx = -24; dx <= 24; dx += 8)
+            {
+                for (int dy = -24; dy <= 24; dy += 8)
+                {
+                    int px = x + dx, py = y + dy;
+                    var region = Region.Find(new Point3D(px, py, map.GetAverageZ(px, py)), map);
+                    if (region.IsPartOf<Server.Regions.GuardedRegion>()) return false;
+                }
+            }
+            return true;
         }
     }
 
