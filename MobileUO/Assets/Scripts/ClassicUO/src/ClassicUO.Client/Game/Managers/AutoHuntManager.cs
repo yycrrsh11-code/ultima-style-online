@@ -104,6 +104,7 @@ namespace ClassicUO.Game.Managers
         private long _serverHeartbeatDeadline;
         private uint _serverSessionToken;
         private bool _awaitingServerSession;
+        private bool _awaitingServerStop;
         private uint _pendingMasteryStatusSpellID;
         private long _instrumentRequestDeadline;
         private long _bardResultDeadline;
@@ -255,6 +256,16 @@ namespace ClassicUO.Game.Managers
 
         public bool Start()
         {
+            if (_awaitingServerStop)
+            {
+                _lastReason = "이전 서버 세션의 중지 응답을 기다리고 있습니다. 응답이 없으면 재접속하세요";
+                return false;
+            }
+            if (IsActive)
+            {
+                _lastReason = "자동사냥이 이미 실행 중이거나 일시정지 상태입니다";
+                return false;
+            }
             if (!_world.InGame || _world.Player == null || !NetClient.Socket.IsConnected)
             {
                 _lastReason = "게임 연결 상태를 확인하세요";
@@ -390,9 +401,10 @@ namespace ClassicUO.Game.Managers
                     Stop("서버 자동사냥 행동 검증 실패로 중단했습니다");
                 return;
             }
-            // EndServerSession already cleared the local token. A delayed stop
-            // acknowledgement can arrive after a new start request; it must not
-            // cancel that new request or clear its session token.
+            if (operation == 3 && accepted && token == 0)
+            {
+                _awaitingServerStop = false;
+            }
         }
 
         public void RefreshPetRoster()
@@ -891,9 +903,14 @@ namespace ClassicUO.Game.Managers
 
         private void EndServerSession()
         {
-            if (_serverSessionToken != 0 && NetClient.Socket.IsConnected)
+            if (NetClient.Socket.IsConnected && (_serverSessionToken != 0 || _awaitingServerSession))
             {
                 NetClient.Socket.Send_AutoHuntSessionRequest(3, (byte)Settings.Radius, _serverSessionToken);
+                _awaitingServerStop = true;
+            }
+            else if (!NetClient.Socket.IsConnected)
+            {
+                _awaitingServerStop = false;
             }
             _serverSessionToken = 0;
             _awaitingServerSession = false;
