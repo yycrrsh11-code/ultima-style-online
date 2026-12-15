@@ -215,11 +215,11 @@ namespace Server.Mobiles
 
             lock (RateLimitLock)
             {
-                if ((operation == 1 || operation == 4) && owner.Alive && owner.Map != null && owner.Map != Map.Internal && radius >= 5 && radius <= 18)
+                if ((operation == 1 || operation == 5) && owner.Alive && owner.Map != null && owner.Map != Map.Internal && radius >= 5 && radius <= 18)
                 {
                     uint token = BitConverter.ToUInt32(Guid.NewGuid().ToByteArray(), 0);
                     if (token == 0) token = 1;
-                    Sessions[owner.Serial] = new AutoHuntSession(token, owner.Map, owner.Location, radius, now.AddSeconds(15), operation == 4);
+                    Sessions[owner.Serial] = new AutoHuntSession(token, owner.Map, owner.Location, radius, now.AddSeconds(15), operation == 5);
                     accepted = true;
                     responseToken = token;
                 }
