@@ -309,7 +309,6 @@ namespace Server.Custom
         public TownAutoTrainingGump(PlayerMobile player) : base(25, 25)
         {
             _owner = player;
-            CanMove = true;
             AddPage(0);
             AddBackground(0, 0, 370, 405, 5054);
             AddLabel(16, 12, 1153, "마을 자동수련");
