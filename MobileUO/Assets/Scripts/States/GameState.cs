@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Linq;
 using UnityEngine;
@@ -18,25 +19,35 @@ public class GameState : IState
         clientRunner.OnExiting += GoBackToServerConfigurationState;
         clientRunner.OnError += OnError;
 
-        var config = ServerConfigurationModel.ActiveConfiguration;
-        
-        //Check that some of the essential UO files exist
-        if (Application.isMobilePlatform || string.IsNullOrEmpty(config.ClientPathForUnityEditor))
+        try
         {
-            var configPath = config.GetPathToSaveFiles();
-            var configurationDirectory = new DirectoryInfo(configPath);
-            var files = configurationDirectory.GetFiles().Select(x => x.Name).ToList();
-            var hasAnimationFiles = UtilityMethods.EssentialUoFilesExist(files);
-            if (hasAnimationFiles == false)
-            {
-                var error = $"Server configuration directory does not contain UO files such as anim.mul or animationFrame1.uop. Make sure that the UO files have been downloaded or transferred properly.\nPath: {configPath}";
-                OnError(error);
-                return;
-            }
-        }
+            var config = ServerConfigurationModel.ActiveConfiguration;
+            if (config == null) throw new InvalidOperationException("서버 설정이 없습니다.");
 
-        clientRunner.enabled = true;
-        clientRunner.StartGame(config);
+            if (Application.isMobilePlatform || string.IsNullOrEmpty(config.ClientPathForUnityEditor))
+            {
+                var configPath = config.GetPathToSaveFiles();
+                var configurationDirectory = new DirectoryInfo(configPath);
+                var files = configurationDirectory.Exists
+                    ? configurationDirectory.GetFiles().Where(x => x.Length > 0).Select(x => x.Name).ToList()
+                    : new System.Collections.Generic.List<string>();
+                if (!UtilityMethods.EssentialUoFilesExist(files))
+                {
+                    config.AllFilesDownloaded = false;
+                    ServerConfigurationModel.SaveServerConfigurations();
+                    OnError("필수 게임 파일이 없습니다. 다운로드를 다시 진행해 주세요.\n" + configPath);
+                    return;
+                }
+            }
+
+            clientRunner.enabled = true;
+            clientRunner.StartGame(config);
+        }
+        catch (Exception ex)
+        {
+            Debug.LogException(ex);
+            OnError("게임 시작 실패: " + ex.Message);
+        }
     }
 
     private void GoBackToServerConfigurationState()

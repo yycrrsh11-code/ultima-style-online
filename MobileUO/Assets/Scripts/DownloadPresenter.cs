@@ -99,7 +99,7 @@ public class DownloadPresenter : MonoBehaviour
             rect.anchoredPosition = new Vector2(0, listVisible ? -2f : 0f);
             rect.sizeDelta = new Vector2(0, listVisible ? 30f : 100f);
             counterText.transform.SetAsLastSibling();
-            counterText.text = message;
+            if (counterText.text != message) counterText.text = message;
         }
     }
 

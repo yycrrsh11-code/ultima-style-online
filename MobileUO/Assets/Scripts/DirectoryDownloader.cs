@@ -215,11 +215,15 @@ public class DirectoryDownloader : DownloaderBase
                 {
                     manifest = ParseResourceManifest(request.downloadHandler.text);
                 }
-                else error = request.error;
+                else error = "HTTP " + request.responseCode + ": " + request.error;
             }
             catch (Exception ex) { error = ex.Message; }
             finally { resumeRequest = null; request.Dispose(); }
-            if (manifest != null) break;
+            if (manifest != null)
+            {
+                Debug.Log("Resource manifest accepted: " + manifest.Count + " files.");
+                break;
+            }
             downloadPresenter.ShowResourceStatus("목록 확인 실패: " + error);
             Debug.LogWarning("Resource manifest attempt " + attempt + ": " + error);
             if (attempt < manifestAttempts) yield return new WaitForSecondsRealtime(Math.Min(3, attempt));
