@@ -41,9 +41,11 @@ namespace ClassicUO.Game.UI.Gumps
         }
 
         // MobileUO: added function
+        private bool ShowMobileCloseButton => (CloseButtonsEnabled || UnityEngine.Application.isMobilePlatform) && CanCloseWithRightClick;
+
         private void InitCloseButton()
         {
-            if ((closeButton == null || closeButton.IsDisposed) && CloseButtonsEnabled && (CanCloseWithRightClick || CanCloseWithEsc))
+            if ((closeButton == null || closeButton.IsDisposed) && ShowMobileCloseButton)
             {
                 closeButton = new Button(MOBILE_CLOSE_BUTTON_ID, 1150, 1152, 1151);
                 closeButton.Width = (int) Math.Round(closeButton.Width * 1.25f);
@@ -59,13 +61,15 @@ namespace ClassicUO.Game.UI.Gumps
             InitCloseButton();
             if (closeButton != null)
             {
-                closeButton.IsEnabled = CloseButtonsEnabled && (CanCloseWithRightClick || CanCloseWithEsc);
+                closeButton.IsEnabled = ShowMobileCloseButton;
                 closeButton.IsVisible = closeButton.IsEnabled;
                 //Force insert closeButton, might be needed if it was somehow removed from Children in the meanwhile
-                if (closeButton.Parent != this)
+                if (closeButton.Parent != this || (Children.Count > 0 && Children[Children.Count - 1] != closeButton))
                 {
                     closeButton.Parent = this;
                 }
+                closeButton.X = Math.Max(0, Width - closeButton.Width - 3);
+                closeButton.Y = 3;
             }
         }
 
@@ -139,6 +143,7 @@ namespace ClassicUO.Game.UI.Gumps
             }
 
             base.Update();
+            if (!IsDisposed) UpdateCloseButton();
         }
 
         public override void Dispose()
