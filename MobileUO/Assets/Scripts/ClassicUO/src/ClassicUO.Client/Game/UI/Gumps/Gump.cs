@@ -162,13 +162,30 @@ namespace ClassicUO.Game.UI.Gumps
             _mobileVirtueToggle.TextLabel.Text = _mobileVirtueCollapsed ? "미덕 펼치기" : "미덕 접기";
             WantUpdateSize = false;
             UpdateCloseButton();
+            KeepMobileVirtueAccessible();
+        }
+
+        private void KeepMobileVirtueAccessible()
+        {
+            if (_mobileVirtueControls == null || IsDisposed || !UnityEngine.Application.isMobilePlatform) return;
             SetInScreen();
             var topBar = UIManager.GetGump<TopBarGump>();
-            if (topBar != null && Bounds.Intersects(topBar.Bounds))
+            if (topBar == null || topBar.IsDisposed || !topBar.IsVisible || !Bounds.Intersects(topBar.Bounds)) return;
+            Rectangle viewport = Client.Game.Window.ClientBounds;
+            int below = topBar.Y + topBar.Height + 4;
+            int above = topBar.Y - Height - 4;
+            int right = topBar.X + topBar.Width + 4;
+            int left = topBar.X - Width - 4;
+            if (below + Height <= viewport.Height) Y = below;
+            else if (above >= 0) Y = above;
+            else if (right + Width <= viewport.Width) X = right;
+            else if (left >= 0) X = left;
+            else if (!_mobileVirtueCollapsed && below + 34 <= viewport.Height)
             {
-                int below = topBar.Y + topBar.Height + 4;
-                if (below + Height <= Client.Game.Window.ClientBounds.Height)
-                    Y = below;
+                // After a rotation, retain a reachable folded toggle rather than
+                // leave the expanded server menu hidden behind the top bar.
+                _mobileVirtueCollapsed = true;
+                ApplyMobileVirtueLayout();
             }
         }
 
@@ -242,7 +259,11 @@ namespace ClassicUO.Game.UI.Gumps
             }
 
             base.Update();
-            if (!IsDisposed) UpdateCloseButton();
+            if (!IsDisposed)
+            {
+                UpdateCloseButton();
+                if (_mobileVirtueControls != null && !UIManager.IsDragging) KeepMobileVirtueAccessible();
+            }
         }
 
         public override void Dispose()
@@ -337,14 +358,7 @@ namespace ClassicUO.Game.UI.Gumps
             }
 
             Location = position;
-            if (_mobileVirtueControls != null && UnityEngine.Application.isMobilePlatform)
-            {
-                SetInScreen();
-                var topBar = UIManager.GetGump<TopBarGump>();
-                if (topBar != null && Bounds.Intersects(topBar.Bounds)
-                    && topBar.Y + topBar.Height + 4 + Height <= Client.Game.Window.ClientBounds.Height)
-                    Y = topBar.Y + topBar.Height + 4;
-            }
+            KeepMobileVirtueAccessible();
         }
 
         public override bool Draw(UltimaBatcher2D batcher, int x, int y)
