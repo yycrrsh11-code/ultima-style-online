@@ -32,7 +32,12 @@ namespace ClassicUO.Game.UI.Gumps
         private const int ButtonPreviousPage = 24;
         private const int ButtonNextPage = 25;
         private const int ButtonSelectBase = 100;
-        private const int PetRowsPerPage = 4;
+        private const int ButtonClose = 26;
+        private const int ButtonAttackBase = 110;
+        private const int ButtonFollowBase = 120;
+        private const int ButtonReturnBase = 130;
+        private const int PetRowsPerPage = 3;
+        private const int HealthBarWidth = 92;
 
         private readonly Label _title;
         private readonly Label _options;
@@ -41,6 +46,13 @@ namespace ClassicUO.Game.UI.Gumps
         private readonly ResizePic _background;
         private readonly List<Label> _petRows = new List<Label>(PetRowsPerPage);
         private readonly List<NiceButton> _petSelectButtons = new List<NiceButton>(PetRowsPerPage);
+        private readonly Label[] _petHealthLabels = new Label[PetRowsPerPage];
+        private readonly ColorBox[] _petHealthTracks = new ColorBox[PetRowsPerPage];
+        private readonly ColorBox[] _petHealthBars = new ColorBox[PetRowsPerPage];
+        private readonly NiceButton[] _petAttackButtons = new NiceButton[PetRowsPerPage];
+        private readonly NiceButton[] _petFollowButtons = new NiceButton[PetRowsPerPage];
+        private readonly NiceButton[] _petReturnButtons = new NiceButton[PetRowsPerPage];
+        private readonly uint[] _visiblePetSerials = new uint[PetRowsPerPage];
         private readonly NiceButton _usePetsButton;
         private readonly NiceButton _stopOnDeathButton;
         private readonly NiceButton _bandageButton;
@@ -65,7 +77,8 @@ namespace ClassicUO.Game.UI.Gumps
 
             Add(_background = new ResizePic(0x0BB8) { Width = Width, Height = Height });
             _title = AddLabel("테이머 펫 관리", 12, 8, 0x0481, 1);
-            AddButton("새로고침", 260, 8, 96, 25, ButtonRefresh);
+            AddButton("갱신", 220, 8, 66, 25, ButtonRefresh);
+            AddButton("닫기", 292, 8, 64, 25, ButtonClose);
             _usePetsButton = AddButton("펫 사냥", 12, 38, 108, 25, ButtonUsePets);
             _stopOnDeathButton = AddButton("사망 중단", 126, 38, 108, 25, ButtonStopOnDeath);
             _orderButton = AddButton("현재 명령", 240, 38, 116, 25, ButtonOrderCycle);
@@ -90,9 +103,16 @@ namespace ClassicUO.Game.UI.Gumps
             Add(_pets);
             for (int i = 0; i < PetRowsPerPage; i++)
             {
-                _petRows.Add(new Label(string.Empty, true, 0x0481, 242, 1) { X = 14, Y = 224 + (i * 40) });
+                int y = 222 + i * 56;
+                _petRows.Add(new Label(string.Empty, true, 0x0481, 340, 1) { X = 14, Y = y });
                 Add(_petRows[i]);
-                _petSelectButtons.Add(AddButton("선택", 266, 222 + (i * 40), 90, 25, ButtonSelectBase + i));
+                Add(_petHealthTracks[i] = new ColorBox(HealthBarWidth, 8, 0x0028) { X = 14, Y = y + 21, AcceptMouseInput = false });
+                Add(_petHealthBars[i] = new ColorBox(HealthBarWidth, 8, 0x0044) { X = 14, Y = y + 21, AcceptMouseInput = false });
+                Add(_petHealthLabels[i] = new Label(string.Empty, true, 0x0481, 242, 1) { X = 112, Y = y + 16 });
+                _petSelectButtons.Add(AddButton("선택", 14, y + 32, 82, 22, ButtonSelectBase + i));
+                _petAttackButtons[i] = AddButton("공격", 100, y + 32, 82, 22, ButtonAttackBase + i);
+                _petFollowButtons[i] = AddButton("따라오기", 186, y + 32, 82, 22, ButtonFollowBase + i);
+                _petReturnButtons[i] = AddButton("복귀", 272, y + 32, 84, 22, ButtonReturnBase + i);
             }
 
             _previousPageButton = AddButton("이전", 14, 392, 70, 23, ButtonPreviousPage);
@@ -105,6 +125,7 @@ namespace ClassicUO.Game.UI.Gumps
 
             World.AutoHuntManager.RefreshPetRoster();
             UpdateText();
+            _nextRefresh = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond + 500;
             SetInScreen();
         }
 
@@ -114,7 +135,7 @@ namespace ClassicUO.Game.UI.Gumps
             long now = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
             if (now >= _nextRefresh)
             {
-                _nextRefresh = now + 2500;
+                _nextRefresh = now + 500;
                 World.AutoHuntManager.RefreshPetRoster();
                 UpdateText();
             }
@@ -124,13 +145,16 @@ namespace ClassicUO.Game.UI.Gumps
         {
             AutoHuntManager manager = World.AutoHuntManager;
             AutoHuntSettings settings = manager.Settings;
-            if (buttonID >= ButtonSelectBase && buttonID < ButtonSelectBase + PetRowsPerPage)
+            if (buttonID == ButtonClose)
             {
-                int index = _page * PetRowsPerPage + buttonID - ButtonSelectBase;
-                if (index >= 0 && index < manager.PetRoster.Count)
-                {
-                    manager.TogglePetSelection(manager.PetRoster[index].Serial);
-                }
+                Dispose();
+                return;
+            }
+
+            if (TryHandlePetRowButton(manager, buttonID))
+            {
+                // Commands and selection use the serial rendered in the row,
+                // never an index into a potentially refreshed server roster.
             }
             else
             {
@@ -154,7 +178,7 @@ namespace ClassicUO.Game.UI.Gumps
                     case ButtonBodyDangerUp: SetBodyDangerAt(settings, settings.StopAtPercent + 5); break;
                     case ButtonOrderCycle: _order = NextOrder(_order); break;
                     case ButtonExecuteOrder: manager.SendSelectedPetOrder(_order); break;
-                    case ButtonReturnSelected: manager.SendSelectedPetOrder(AutoHuntPetOrder.Follow); break;
+                    case ButtonReturnSelected: manager.SendSelectedPetOrder(AutoHuntPetOrder.Retreat); break;
                     case ButtonReturnAll: manager.ReturnAllPets(); break;
                     case ButtonPreviousPage: _page = Math.Max(0, _page - 1); break;
                     case ButtonNextPage: _page = Math.Min(MaxPage(manager.PetRoster.Count), _page + 1); break;
@@ -164,18 +188,63 @@ namespace ClassicUO.Game.UI.Gumps
             UpdateText();
         }
 
+        private bool TryHandlePetRowButton(AutoHuntManager manager, int buttonID)
+        {
+            int row;
+            AutoHuntPetOrder order;
+            if (buttonID >= ButtonSelectBase && buttonID < ButtonSelectBase + PetRowsPerPage)
+            {
+                uint serial = _visiblePetSerials[buttonID - ButtonSelectBase];
+                if (serial != 0) manager.TogglePetSelection(serial);
+                return true;
+            }
+            if (buttonID >= ButtonAttackBase && buttonID < ButtonAttackBase + PetRowsPerPage)
+            {
+                row = buttonID - ButtonAttackBase;
+                order = AutoHuntPetOrder.Attack;
+            }
+            else if (buttonID >= ButtonFollowBase && buttonID < ButtonFollowBase + PetRowsPerPage)
+            {
+                row = buttonID - ButtonFollowBase;
+                order = AutoHuntPetOrder.Follow;
+            }
+            else if (buttonID >= ButtonReturnBase && buttonID < ButtonReturnBase + PetRowsPerPage)
+            {
+                row = buttonID - ButtonReturnBase;
+                order = AutoHuntPetOrder.Retreat;
+            }
+            else return false;
+
+            uint petSerial = _visiblePetSerials[row];
+            foreach (AutoHuntPetSnapshot pet in manager.PetRoster)
+            {
+                if (pet.Serial == petSerial && pet.IsCommandable && !pet.IsDead)
+                {
+                    manager.SendPetOrder(petSerial, order);
+                    break;
+                }
+            }
+            return true;
+        }
+
+        private static void SetText(Label label, string text)
+        {
+            if (label.Text != text) label.Text = text;
+        }
+
         private void UpdateText()
         {
             AutoHuntManager manager = World.AutoHuntManager;
             AutoHuntSettings settings = manager.Settings;
-            _usePetsButton.TextLabel.Text = "펫 사냥 " + OnOff(settings.UsePets);
-            _stopOnDeathButton.TextLabel.Text = "사망 중단 " + OnOff(settings.StopOnPetDeath);
-            _bandageButton.TextLabel.Text = "수의학 붕대 " + OnOff(settings.UsePetBandages);
-            _healSpellsButton.TextLabel.Text = "회복 마법 " + OnOff(settings.UsePetHealingSpells);
-            _cureSpellsButton.TextLabel.Text = "해독 마법 " + OnOff(settings.UsePetCureSpells);
-            _orderButton.TextLabel.Text = OrderText(_order);
-            _options.Text = $"펫 회복 {settings.PetHealAtPercent}% / 위험 {settings.PetStopAtPercent}% / 공격 재개 {settings.PetResumeAtPercent}%\n본체 회복 {settings.HealAtPercent}% / 위험 중단 {settings.StopAtPercent}%   선택 {settings.SelectedPetSerials.Count}/{manager.PetRoster.Count}";
+            SetText(_usePetsButton.TextLabel, "펫 사냥 " + OnOff(settings.UsePets));
+            SetText(_stopOnDeathButton.TextLabel, "사망 중단 " + OnOff(settings.StopOnPetDeath));
+            SetText(_bandageButton.TextLabel, "수의학 붕대 " + OnOff(settings.UsePetBandages));
+            SetText(_healSpellsButton.TextLabel, "회복 마법 " + OnOff(settings.UsePetHealingSpells));
+            SetText(_cureSpellsButton.TextLabel, "해독 마법 " + OnOff(settings.UsePetCureSpells));
+            SetText(_orderButton.TextLabel, OrderText(_order));
+            SetText(_options, $"펫 회복 {settings.PetHealAtPercent}% / 위험 {settings.PetStopAtPercent}% / 공격 재개 {settings.PetResumeAtPercent}%\n본체 회복 {settings.HealAtPercent}% / 위험 중단 {settings.StopAtPercent}%   선택 {settings.SelectedPetSerials.Count}/{manager.PetRoster.Count}");
 
+            _page = Clamp(_page, 0, MaxPage(manager.PetRoster.Count));
             int start = _page * PetRowsPerPage;
             int end = Math.Min(manager.PetRoster.Count, start + PetRowsPerPage);
             for (int row = 0; row < PetRowsPerPage; row++)
@@ -184,24 +253,45 @@ namespace ClassicUO.Game.UI.Gumps
                 bool hasPet = index < end;
                 _petRows[row].IsVisible = hasPet;
                 _petSelectButtons[row].IsVisible = hasPet;
+                _petHealthLabels[row].IsVisible = hasPet;
+                _petHealthTracks[row].IsVisible = hasPet;
+                _petHealthBars[row].IsVisible = false;
+                _petAttackButtons[row].IsVisible = hasPet;
+                _petFollowButtons[row].IsVisible = hasPet;
+                _petReturnButtons[row].IsVisible = hasPet;
+                _visiblePetSerials[row] = 0;
                 if (!hasPet)
                 {
                     continue;
                 }
 
                 AutoHuntPetSnapshot pet = manager.PetRoster[index];
-                string state = pet.IsDead ? "사망" : pet.IsPoisoned ? "중독" : "정상";
-                _petRows[row].Text = $"{pet.Name}\n체력 {pet.Hits}/{pet.HitsMax} ({pet.HealthPercent}%)  {state}";
-                _petSelectButtons[row].TextLabel.Text = manager.IsPetSelected(pet.Serial) ? "선택 해제" : "선택";
+                _visiblePetSerials[row] = pet.Serial;
+                bool selected = manager.IsPetSelected(pet.Serial);
+                bool knownHealth = pet.HitsMax > 0;
+                int percent = pet.IsDead ? 0 : knownHealth ? pet.HealthPercent : 0;
+                bool danger = knownHealth && percent <= settings.PetStopAtPercent;
+                string state = pet.IsDead ? "사망" : pet.IsPoisoned ? "중독" : !knownHealth ? "체력 미확인" : danger ? "위험" : percent <= settings.PetHealAtPercent ? "회복 필요" : "정상";
+                string name = pet.Name.Length > 18 ? pet.Name.Substring(0, 18) + "…" : pet.Name;
+                SetText(_petRows[row], $"{name} · {state}");
+                _petRows[row].Hue = pet.IsDead || danger ? (ushort)0x0028 : pet.IsPoisoned ? (ushort)0x0044 : (ushort)0x0481;
+                SetText(_petHealthLabels[row], knownHealth ? $"체력 {pet.Hits}/{pet.HitsMax} ({percent}%)" : "체력 확인 중");
+                _petHealthTracks[row].Hue = knownHealth ? (ushort)0x0028 : (ushort)912;
+                _petHealthBars[row].Width = Math.Max(1, HealthBarWidth * percent / 100);
+                _petHealthBars[row].Hue = danger ? (ushort)0x0028 : pet.IsPoisoned ? (ushort)0x0044 : (ushort)0x005A;
+                _petHealthBars[row].IsVisible = knownHealth && percent > 0;
+                SetText(_petSelectButtons[row].TextLabel, selected ? "선택 해제" : "선택");
+                _petAttackButtons[row].IsEnabled = pet.IsCommandable && !pet.IsDead;
+                _petFollowButtons[row].IsEnabled = pet.IsCommandable && !pet.IsDead;
+                _petReturnButtons[row].IsEnabled = pet.IsCommandable && !pet.IsDead;
             }
 
-            if (manager.PetRoster.Count == 0)
-            {
-                _pets.Text = manager.HasPetRoster ? "현재 범위에 확인된 소유 펫이 없습니다" : "서버에서 소유 펫 목록을 확인하는 중입니다";
-            }
+            SetText(_pets, manager.PetRoster.Count == 0
+                ? manager.HasPetRoster ? "현재 범위에 확인된 소유 펫이 없습니다" : "서버에서 소유 펫 목록을 확인하는 중입니다"
+                : "현재 범위의 서버 소유 펫");
 
-            _title.Text = $"테이머 펫 관리  ({_page + 1}/{MaxPage(manager.PetRoster.Count) + 1})";
-            _status.Text = manager.LastReason;
+            SetText(_title, $"테이머 펫 관리  ({_page + 1}/{MaxPage(manager.PetRoster.Count) + 1})");
+            SetText(_status, manager.LastReason);
             _previousPageButton.IsEnabled = _page > 0;
             _nextPageButton.IsEnabled = _page < MaxPage(manager.PetRoster.Count);
         }
