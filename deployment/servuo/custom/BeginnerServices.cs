@@ -81,10 +81,17 @@ namespace Server.Custom
                     {
                         if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != radius) continue;
                         int x = BritainInn.X + dx, y = BritainInn.Y + dy;
-                        int z = map.GetAverageZ(x, y);
-                        if (Math.Abs(z - BritainInn.Z) > 5) continue;
+                        // Land height may differ from the inn's static floor.
+                        // Test the actual starting floor first, then nearby land.
+                        int z = BritainInn.Z;
                         var loc = new Point3D(x, y, z);
-                        if (!map.CanSpawnMobile(loc) || !map.CanFit(loc, 16, true, true)) continue;
+                        if (!map.CanSpawnMobile(loc) || !map.CanFit(loc, 16, true, true))
+                        {
+                            z = map.GetAverageZ(x, y);
+                            if (Math.Abs(z - BritainInn.Z) > 5) continue;
+                            loc = new Point3D(x, y, z);
+                            if (!map.CanSpawnMobile(loc) || !map.CanFit(loc, 16, true, true)) continue;
+                        }
                         if (!Region.Find(loc, map).IsPartOf<Server.Regions.GuardedRegion>()) continue;
                         if (!map.LineOfSight(BritainInn, loc)) continue;
                         bool near = false;
