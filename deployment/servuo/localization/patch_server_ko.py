@@ -566,6 +566,56 @@ CHANGES = json.loads(r'''{
       "sand.PackFullMessage = 1044632;",
       "sand.PackFullMessage = \"가방에 공간이 없어 채취한 모래를 잃었습니다!\";",
       1
+    ],
+    [
+      ", 1007072, typeof(",
+      ", \"철 광석을 채취했습니다.\", typeof(",
+      1
+    ],
+    [
+      ", 1007073, typeof(",
+      ", \"덜 코퍼 광석을 채취했습니다.\", typeof(",
+      1
+    ],
+    [
+      ", 1007074, typeof(",
+      ", \"섀도 아이언 광석을 채취했습니다.\", typeof(",
+      1
+    ],
+    [
+      ", 1007075, typeof(",
+      ", \"구리 광석을 채취했습니다.\", typeof(",
+      1
+    ],
+    [
+      ", 1007076, typeof(",
+      ", \"청동 광석을 채취했습니다.\", typeof(",
+      1
+    ],
+    [
+      ", 1007077, typeof(",
+      ", \"금 광석을 채취했습니다.\", typeof(",
+      1
+    ],
+    [
+      ", 1007078, typeof(",
+      ", \"아가파이트 광석을 채취했습니다.\", typeof(",
+      1
+    ],
+    [
+      ", 1007079, typeof(",
+      ", \"베라이트 광석을 채취했습니다.\", typeof(",
+      1
+    ],
+    [
+      ", 1007080, typeof(",
+      ", \"발로라이트 광석을 채취했습니다.\", typeof(",
+      1
+    ],
+    [
+      ", 1044631, typeof(Sand)",
+      ", \"모래를 채취했습니다.\", typeof(Sand)",
+      1
     ]
   ],
   "Scripts/Services/Harvest/Lumberjacking.cs": [
@@ -612,6 +662,46 @@ CHANGES = json.loads(r'''{
     [
       "lumber.ToolBrokeMessage = 500499;",
       "lumber.ToolBrokeMessage = \"도끼가 부서졌습니다.\";",
+      1
+    ],
+    [
+      ", 1072540, typeof(",
+      ", \"일반 목재를 채취했습니다.\", typeof(",
+      1
+    ],
+    [
+      ", 1072541, typeof(",
+      ", \"오크 목재를 채취했습니다.\", typeof(",
+      1
+    ],
+    [
+      ", 1072542, typeof(",
+      ", \"애쉬 목재를 채취했습니다.\", typeof(",
+      1
+    ],
+    [
+      ", 1072543, typeof(",
+      ", \"유 목재를 채취했습니다.\", typeof(",
+      1
+    ],
+    [
+      ", 1072544, typeof(",
+      ", \"하트우드 목재를 채취했습니다.\", typeof(",
+      1
+    ],
+    [
+      ", 1072545, typeof(",
+      ", \"블러드우드 목재를 채취했습니다.\", typeof(",
+      1
+    ],
+    [
+      ", 1072546, typeof(",
+      ", \"프로스트우드 목재를 채취했습니다.\", typeof(",
+      1
+    ],
+    [
+      ", 500498, typeof(Log)",
+      ", \"목재를 채취했습니다.\", typeof(Log)",
       1
     ]
   ],
@@ -1260,6 +1350,16 @@ CHANGES = json.loads(r'''{
       "from.SendLocalizedMessage(1044153);",
       "from.SendMessage(\"이 아이템을 제작하기에는 기술이 부족합니다.\");",
       1
+    ],
+    [
+      "from.SendLocalizedMessage(num);",
+      "CraftGump.SendKoreanNotice(from, num);",
+      2
+    ],
+    [
+      "from.SendMessage(\"Choose the resource you would like to use.\");",
+      "from.SendMessage(\"사용할 재료를 선택하세요.\");",
+      1
     ]
   ],
   "Scripts/Services/Craft/Core/Repair.cs": [
@@ -1609,6 +1709,16 @@ CHANGES = json.loads(r'''{
       "master.SendLocalizedMessage(1157570);",
       "master.SendMessage(\"펫 훈련 진행도 증가 효과가 종료되었습니다.\");",
       1
+    ],
+    [
+      "Creature.PrivateOverheadMessage(MessageType.Regular, 0x59, cliloc, master.NetState);",
+      "Creature.PrivateOverheadMessage(MessageType.Regular, 0x59, false, cliloc == 1157565 ? \"펫의 전투 경험치가 조금 상승했습니다!\" : cliloc == 1157573 ? \"펫의 전투 경험치가 상승했습니다!\" : \"펫의 전투 경험치가 크게 상승했습니다!\", master.NetState);",
+      1
+    ],
+    [
+      "Creature.PrivateOverheadMessage(MessageType.Regular, 0x59, 1157543, master.NetState);",
+      "Creature.PrivateOverheadMessage(MessageType.Regular, 0x59, false, \"펫의 전투 경험치가 충족되어 훈련할 수 있습니다!\", master.NetState);",
+      1
     ]
   ],
   "Scripts/Misc/Titles.cs": [
@@ -1850,6 +1960,18 @@ CHANGES = json.loads(r'''{
     [
       "\"You received {0:#,0} gold from {1}.\"",
       "\"{1}에게서 골드 {0:#,0}개를 받았습니다.\"",
+      1
+    ]
+  ],
+  "Scripts/Services/Craft/Core/CraftGump.cs": [
+    [
+      "public class CraftGump : Gump\n    {\n        private readonly Mobile m_From;",
+      "public class CraftGump : Gump\n    {\n        internal static object KoreanNotice(object notice)\n        {\n            if (!(notice is int)) return notice;\n            switch ((int)notice)\n            {\n                case 502925: return \"제작에 필요한 재료가 부족합니다.\";\n                case 1044038: return \"도구가 닳아 부서졌습니다!\";\n                case 1044043: return \"제작에 실패하여 일부 재료를 잃었습니다.\";\n                case 1044153: return \"이 아이템을 제작하기에는 기술이 부족합니다.\";\n                case 1044154: return \"아이템을 제작했습니다.\";\n                case 1044155: return \"최고급 품질의 아이템을 제작했습니다.\";\n                case 1044156: return \"최고급 품질의 아이템을 제작하고 제작자 이름을 새겼습니다.\";\n                case 1044157: return \"제작에 실패했지만 재료는 잃지 않았습니다.\";\n                case 1044253: return \"제작에 필요한 부품이 부족합니다.\";\n                case 1044267: return \"대장 기술을 사용하려면 모루와 용광로 근처에 있어야 합니다.\";\n                case 1044487: return \"요리하려면 불 근처에 있어야 합니다.\";\n                case 1044491: return \"제분기 근처에 있어야 합니다.\";\n                case 1044493: return \"굽기 위해서는 오븐 근처에 있어야 합니다.\";\n                case 1048147: return \"가방이 가득 찼습니다.\";\n                case 1155732: return \"증기식 음료 제조기 근처에 있어야 합니다.\";\n                case 1158882: return \"제작하려면 물이 있는 곳 근처에 있어야 합니다.\";\n                default: return notice;\n            }\n        }\n\n        internal static void SendKoreanNotice(Mobile from, int number)\n        {\n            object notice = KoreanNotice(number);\n            if (notice is string) from.SendMessage((string)notice);\n            else from.SendLocalizedMessage(number);\n        }\n\n        private readonly Mobile m_From;",
+      1
+    ],
+    [
+      "if (notice is int && (int)notice > 0)\n                AddHtmlLocalized(170, 295, 350, 40, (int)notice, LabelColor, false, false);\n            else if (notice is string)\n                AddHtml(170, 295, 350, 40, String.Format(\"<BASEFONT COLOR=#{0:X6}>{1}</BASEFONT>\", FontColor, notice), false, false);",
+      "object localizedNotice = KoreanNotice(notice);\n            if (localizedNotice is int && (int)localizedNotice > 0)\n                AddHtmlLocalized(170, 295, 350, 40, (int)localizedNotice, LabelColor, false, false);\n            else if (localizedNotice is string)\n                AddHtml(170, 295, 350, 40, String.Format(\"<BASEFONT COLOR=#{0:X6}>{1}</BASEFONT>\", FontColor, localizedNotice), false, false);",
       1
     ]
   ]
