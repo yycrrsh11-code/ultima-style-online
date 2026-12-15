@@ -47,8 +47,11 @@ class MobileControlRegressionTests(unittest.TestCase):
         menu = MENU_SOURCE.read_text(encoding="utf-8")
         runner = CLIENT_RUNNER_SOURCE.read_text(encoding="utf-8")
 
-        self.assertIn('travelMenuEntry.text = "순간이동";', menu)
-        self.assertIn("travelButton.onClick.AddListener(clientRunner.OpenDungeonTravel);", menu)
+        topbar = (ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client/Game/UI/Gumps/TopBarGump.cs").read_text(encoding="utf-8-sig")
+        self.assertIn('"마을·던전",', topbar)
+        self.assertIn('ToggleServerMenu(Buttons.Travel, "[DungeonTravel"', topbar)
+        self.assertIn("if (!World.InGame || !ClassicUO.Network.NetClient.Socket.IsConnected) return;", topbar)
+        self.assertIn("GameActions.Say(command);", topbar)
         self.assertIn('private const string DungeonTravelCommand = "[DungeonTravel";', runner)
         self.assertIn("Client.Game?.Scene is GameScene && NetClient.Socket.IsConnected", runner)
         self.assertIn("GameActions.Say(DungeonTravelCommand);", runner)

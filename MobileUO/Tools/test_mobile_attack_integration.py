@@ -73,6 +73,10 @@ class MobileAttackChecks(unittest.TestCase):
         for guard in ("latest/download/update.json", "PartialPath", "Content-Range", "SHA256.Create()", "verifyArchive", "requestInstall"):
             self.assertIn(guard, apk)
         self.assertIn("ApkUpdateGate.Begin(ContinueBoot)", boot)
+        prebuild = read("MobileUO/Assets/Editor/PreBuildScript/PreBuildScript.cs")
+        version = int(read("MobileUO/Assets/Scripts/AndroidReleaseVersionCode.txt").strip())
+        self.assertGreater(version, 76)
+        self.assertIn("PlayerSettings.Android.bundleVersionCode = int.Parse(buildNumber)", prebuild)
 
 if __name__ == "__main__":
     unittest.main()

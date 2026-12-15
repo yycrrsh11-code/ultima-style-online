@@ -109,12 +109,14 @@ class AutoHunt44SourceChecks(unittest.TestCase):
         self.assertIn("LootConditionMode", self.settings)
         self.assertIn("GetLastTargetLootGraphicText", self.manager)
 
-    def test_status_contains_only_server_confirmed_loot_counts(self):
-        status = self.manager.split("public string GetStatusText()", 1)[1].split("public void Update()", 1)[0]
-        for value in ("_itemsCollected", "_goldCollected", "_leatherCollected", "_imbuingMaterialsCollected", "weight", "_lastReason"):
+    def test_status_does_not_report_unverified_client_loot_counts(self):
+        status = self.manager.split("public string GetStatusText()", 1)[1].split("private uint _manualSpellTarget", 1)[0]
+        for value in ("전리품: 서버 자동 습득", "weight", "_lastReason"):
             self.assertIn(value, status)
-        self.assertIn("_lootHistory.Insert(0", self.manager)
-        self.assertIn("item.RootContainer == _world.Player.Serial", self.manager)
+        for value in ("_itemsCollected", "_goldCollected", "_leatherCollected", "_imbuingMaterialsCollected"):
+            self.assertNotIn(value, status)
+        self.assertNotIn("UpdateLoot();", self.manager)
+        self.assertNotIn("new AutoHuntLootGump", self.main_gump)
 
     def test_server_result_counters_only_advance_after_item_changes(self):
         pending = self.manager.split("private void ProcessPendingLoot", 1)[1].split("private bool ShouldLootItem", 1)[0]

@@ -1079,6 +1079,9 @@ namespace ClassicUO.Game.Managers
             }
             if (IsRunning)
             {
+                // A late automatic cursor must not be assigned to a new manual spell.
+                if (_awaitingTargetCursor || !string.IsNullOrEmpty(_pendingRegisteredSkillRuleId))
+                    _manualSpellQuietUntil = Math.Max(_manualSpellQuietUntil, Now + 12000);
                 Pause("수동 조작으로 일시정지");
             }
         }

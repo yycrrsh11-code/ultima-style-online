@@ -27,6 +27,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         private void ToggleServerMenu(Buttons menu, string command, params string[] titles)
         {
+            if (!World.InGame || !ClassicUO.Network.NetClient.Socket.IsConnected) return;
             if (CloseServerMenu(titles))
             {
                 _nextServerMenuRequest.Remove(menu);
