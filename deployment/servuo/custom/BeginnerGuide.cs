@@ -11,10 +11,35 @@ namespace Server.Custom
     {
         public static void Initialize()
         {
+            EventSink.Login += OnLogin;
             CommandSystem.Register("Beginner", AccessLevel.Player, e =>
             {
                 if (e.Mobile is PlayerMobile player)
                     Open(player, 0);
+            });
+        }
+
+        // LoginComplete has already been sent when Login fires. Give the mobile
+        // client time to initialize its world/UI, then use the native paperdoll
+        // request (not a self double-click, which can dismount a mounted player).
+        private static void OnLogin(LoginEventArgs e)
+        {
+            if (!(e.Mobile is PlayerMobile player) || player.Deleted)
+                return;
+
+            NetState session = player.NetState;
+            if (session == null || !session.Running)
+                return;
+
+            Timer.DelayCall(TimeSpan.FromSeconds(1.5), () =>
+            {
+                if (player.Deleted || player.NetState != session ||
+                    !session.Running || session.Mobile != player ||
+                    player.Map == null || player.Map == Map.Internal)
+                    return;
+
+                player.OnPaperdollRequest();
+                Console.WriteLine("LoginPaperdoll: native request sent for {0}.", player.Serial);
             });
         }
 
