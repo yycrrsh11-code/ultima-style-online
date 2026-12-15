@@ -3074,6 +3074,18 @@ namespace ClassicUO.Game.Managers
                 return;
             }
 
+            // AOS requires raw hides to be in the player backpack before cutting.
+            if (Settings.CutHidesWithShears && now >= _nextAction && FindScissors() != null)
+            {
+                Item raw = EnumerateContainerItems(_world.Player.FindItemByLayer(Layer.Backpack))
+                    .FirstOrDefault(item => IsRawHides(item.Graphic) && !_scissoredHides.Contains(item.Serial));
+                if (raw != null)
+                {
+                    BeginToolTarget(AutoHuntToolAction.CutHides, raw.Serial, 0, "가방 원피 가공");
+                    return;
+                }
+            }
+
             if (_killedTargets.Count == 0 || now < _nextAction)
             {
                 return;
@@ -3166,26 +3178,10 @@ namespace ClassicUO.Game.Managers
                     Item knife = FindCarvingTool();
                     if (knife != null)
                     {
-                        BeginToolTarget(AutoHuntToolAction.CarveCorpse, knife.Serial, corpse.Serial, "시체 채집");
+                        BeginToolTarget(AutoHuntToolAction.CarveCorpse, corpse.Serial, corpse.Serial, "시체 채집");
                         return;
                     }
                     _lastReason = "시체 채집용 칼이 가방에 없습니다";
-                }
-
-                if (Settings.CutHidesWithShears)
-                {
-                    Item hides = GetDirectContents(corpse).FirstOrDefault(item => IsRawHides(item.Graphic)
-                        && !_scissoredHides.Contains(item.Serial));
-                    if (hides != null)
-                    {
-                        Item scissors = FindScissors();
-                        if (scissors != null)
-                        {
-                            BeginToolTarget(AutoHuntToolAction.CutHides, hides.Serial, corpse.Serial, "원피 가공");
-                            return;
-                        }
-                        _lastReason = "원피 가공용 가위가 가방에 없습니다";
-                    }
                 }
 
                 Item loot = GetDirectContents(corpse).FirstOrDefault(item => item.IsLootable
@@ -3376,6 +3372,7 @@ namespace ClassicUO.Game.Managers
             if (item == null || item.IsCorpse || item.IsMulti || item.IsLocked) return false;
             if (Settings.NeverLootGraphics.Contains(item.Graphic)) return false;
             if (Settings.AlwaysLootGraphics.Contains(item.Graphic)) return true;
+            if (Settings.CutHidesWithShears && IsRawHides(item.Graphic)) return true;
             if (Settings.LootGold && item.Graphic == 0x0EED) return true;
             bool isEquipment = item.ItemData.IsWearable;
             if (Settings.LootAllEquipment && isEquipment && PassesLootAttributeFilters(item)) return true;
@@ -3629,15 +3626,18 @@ namespace ClassicUO.Game.Managers
             uint targetSerial = _pendingToolTargetSerial;
             Item target = _world.Items.Get(targetSerial);
             Item corpse = _world.Items.Get(_pendingToolCorpseSerial);
-            bool valid = type == TargetType.Neutral && corpse != null && corpse.IsCorpse && corpse.Distance <= 2;
+            bool valid = type == TargetType.Neutral;
             if (valid && _pendingToolAction == AutoHuntToolAction.CarveCorpse)
             {
-                valid = target != null && target.Serial == corpse.Serial && FindCarvingTool() != null
+                valid = corpse != null && corpse.IsCorpse && corpse.Distance <= 2 &&
+                    target != null && target.Serial == corpse.Serial && FindCarvingTool() != null
                     && !_carvedCorpses.Contains(corpse.Serial);
             }
             else if (valid && _pendingToolAction == AutoHuntToolAction.CutHides)
             {
-                valid = target != null && target.Container == corpse.Serial && IsRawHides(target.Graphic)
+                Item backpack = _world.Player.FindItemByLayer(Layer.Backpack);
+                valid = target != null && backpack != null && IsRawHides(target.Graphic)
+                    && EnumerateContainerItems(backpack).Any(item => item.Serial == target.Serial)
                     && FindScissors() != null && !_scissoredHides.Contains(target.Serial);
             }
             else
@@ -3690,7 +3690,8 @@ namespace ClassicUO.Game.Managers
             else if (_pendingToolAction == AutoHuntToolAction.CutHides)
             {
                 Item hides = _world.Items.Get(_pendingToolTargetSerial);
-                changed = hides == null || hides.Container != _pendingToolCorpseSerial || !IsRawHides(hides.Graphic)
+                changed = hides == null || !IsRawHides(hides.Graphic)
+                    || (_toolItemsBeforeAction.TryGetValue(_pendingToolTargetSerial, out ushort previous) && hides.Amount < previous)
                     || EnumerateContainerItems(_world.Player.FindItemByLayer(Layer.Backpack)).Any(item =>
                         IsLeatherGraphic(item.Graphic) && HasToolOutputChanged(item));
             }
