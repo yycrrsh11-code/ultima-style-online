@@ -1,0 +1,45 @@
+name: Account bank compile check
+on:
+  push:
+    branches: [account-shared-bank]
+    paths:
+      - deployment/servuo/account_shared_bank_patch.py
+      - .github/workflows/account-bank-compile.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch upstream ServUO pub57
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch pub57 https://github.com/ServUO/ServUO.git upstream
+          git -C upstream rev-parse HEAD
+      - name: Verify patch layout and repeatability
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m py_compile deployment/servuo/account_shared_bank_patch.py
+          python deployment/servuo/account_shared_bank_patch.py upstream
+          python deployment/servuo/account_shared_bank_patch.py upstream --apply
+          git -C upstream diff --check
+          python deployment/servuo/account_shared_bank_patch.py upstream --apply
+      - name: Compile server and scripts (isolated, no live data)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd upstream
+          dotnet restore ServUO.sln -p:Platform=x64
+          dotnet build ServUO.sln -c Release -p:Platform=x64 --no-restore -p:UseSharedCompilation=false
+          dotnet build Scripts/Scripts.csproj -c Release -p:Platform=x64 -p:UseSharedCompilation=false
