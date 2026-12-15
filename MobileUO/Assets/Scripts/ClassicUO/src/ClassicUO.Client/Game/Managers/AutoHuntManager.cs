@@ -153,6 +153,9 @@ namespace ClassicUO.Game.Managers
         private int _startX;
         private int _startY;
         private sbyte _startZ;
+        private bool _stopAfterReturn;
+        private int _returnLastDistance;
+        private long _returnProgressAt;
         private string _lastReason = "대기 중";
         private string _action = "대기";
         private int _kills;
@@ -286,6 +289,12 @@ namespace ClassicUO.Game.Managers
                 return false;
             }
 
+            if (_world.Player.IsDead || _world.TargetManager.IsTargeting)
+            {
+                _lastReason = "생존 상태와 현재 대상 지정을 확인한 뒤 시작하세요";
+                return false;
+            }
+
             if (!_coordinator.TryAcquire(AutomationMode.AutoHunt))
             {
                 _lastReason = "다른 자동 기능이 실행 중입니다";
@@ -316,6 +325,9 @@ namespace ClassicUO.Game.Managers
             _startX = _world.Player.X;
             _startY = _world.Player.Y;
             _startZ = _world.Player.Z;
+            _stopAfterReturn = false;
+            _returnLastDistance = int.MaxValue;
+            _returnProgressAt = Now;
             _startedAt = Now;
             _nextScan = 0;
             _nextTick = 0;
@@ -890,7 +902,7 @@ namespace ClassicUO.Game.Managers
                 ClearPendingToolAction();
                 ClearPendingBardAction();
                 ClearPendingBardStatus();
-                State = AutoHuntState.Returning;
+                BeginReturn(true);
                 _lastReason = reason;
                 _action = "시작 위치로 복귀";
                 return;
@@ -911,7 +923,13 @@ namespace ClassicUO.Game.Managers
 
         public void NotifyManualInput()
         {
-            if (IsRunning && !_performingAutomaticAction)
+            if (_performingAutomaticAction) return;
+            if (_awaitingServerSession)
+            {
+                Stop("서버 승인 대기 중 수동 조작으로 자동사냥을 취소했습니다");
+                return;
+            }
+            if (IsRunning)
             {
                 Pause("수동 조작으로 일시정지");
             }
@@ -1127,6 +1145,7 @@ namespace ClassicUO.Game.Managers
                 _killedTargets[serial] = Now + 120000;
                 _deathCorpseSerials[serial] = corpseSerial;
             }
+            ClearAutomaticAttack();
             _nextRetreatAttempt.Remove(serial);
             _targetSerial = 0;
             _attackRequestedTarget = 0;
@@ -1487,15 +1506,17 @@ namespace ClassicUO.Game.Managers
                 {
                     return;
                 }
-                if (Settings.ReturnToStart && _kills > 0)
+                if (Settings.ReturnToStart && _kills > 0 && Settings.MoveToTarget
+                    && (_world.Player.X != _startX || _world.Player.Y != _startY))
                 {
-                    State = AutoHuntState.Returning;
+                    BeginReturn(false);
                 }
                 return;
             }
 
             if (target.IsDead)
             {
+                ClearAutomaticAttack();
                 _nextRetreatAttempt.Remove(target.Serial);
                 _kills++;
                 _killedTargets[target.Serial] = Now + 120000;
@@ -1565,6 +1586,7 @@ namespace ClassicUO.Game.Managers
 
             if (!Settings.MoveToTarget && target.Distance > combatRange)
             {
+                ClearAutomaticAttack();
                 _targetSerial = 0;
                 _attackRequestedTarget = 0;
                 State = AutoHuntState.Searching;
@@ -1708,7 +1730,9 @@ namespace ClassicUO.Game.Managers
                             _petAttackTargets.Remove(pet.Serial);
                         }
 
-                        if (!EnsurePetRetreat(snapshot, pet))
+                        // true means the retreat is still pending (or the hunt stopped).
+                        // Only an acknowledged arrival permits healing to proceed.
+                        if (EnsurePetRetreat(snapshot, pet))
                         {
                             return true;
                         }
@@ -3209,10 +3233,12 @@ namespace ClassicUO.Game.Managers
                 }
             }
 
-            if (_killedTargets.Count == 0 || now < _nextAction)
+            if (_killedTargets.Count == 0)
             {
+                if (State == AutoHuntState.Looting) State = AutoHuntState.Searching;
                 return;
             }
+            if (now < _nextAction) return;
 
             foreach (uint killedSerial in _killedTargets.Keys.ToArray())
             {
@@ -3973,6 +3999,7 @@ namespace ClassicUO.Game.Managers
         {
             if (!_world.Mobiles.TryGetValue(_targetSerial, out Mobile target))
             {
+                ClearAutomaticAttack();
                 _targetSerial = 0;
                 _attackRequestedTarget = 0;
                 return null;
@@ -3986,6 +4013,7 @@ namespace ClassicUO.Game.Managers
 
             if (!IsAttackable(target))
             {
+                ClearAutomaticAttack();
                 _targetSerial = 0;
                 _attackRequestedTarget = 0;
                 return null;
@@ -3993,6 +4021,7 @@ namespace ClassicUO.Game.Managers
 
             if (Distance(target.X, target.Y, Settings.CenterX, Settings.CenterY) > Settings.Radius)
             {
+                ClearAutomaticAttack();
                 _targetSerial = 0;
                 _attackRequestedTarget = 0;
                 return null;
@@ -4164,21 +4193,64 @@ namespace ClassicUO.Game.Managers
             return false;
         }
 
+        private void BeginReturn(bool stopAfterReturn)
+        {
+            ClearAutomaticAttack();
+            _stopAfterReturn = stopAfterReturn;
+            _returnLastDistance = int.MaxValue;
+            _returnProgressAt = Now;
+            _nextPathAttempt = 0;
+            State = AutoHuntState.Returning;
+            _action = "시작 위치로 복귀";
+        }
+
         private void UpdateReturn()
         {
-            if (_world.Player.X == _startX && _world.Player.Y == _startY)
+            int distance = Distance(_world.Player.X, _world.Player.Y, _startX, _startY);
+            if (distance == 0)
             {
-                Stop("사냥 종료 후 시작 위치로 복귀했습니다");
+                _world.Player.Pathfinder.StopAutoWalk();
+                if (_stopAfterReturn)
+                    Stop("사냥 종료 후 시작 위치로 복귀했습니다");
+                else
+                {
+                    State = AutoHuntState.Searching;
+                    _nextScan = 0;
+                    _lastReason = "시작 위치 복귀 완료: 몬스터를 다시 탐색합니다";
+                }
                 return;
             }
 
+            // An automatic idle return is not a stop request. Resume hunting
+            // if a new valid target appears while walking back.
+            if (!_stopAfterReturn && Now >= _nextScan)
+            {
+                _nextScan = Now + ScanIntervalMs;
+                Mobile target = FindTarget();
+                if (target != null)
+                {
+                    _world.Player.Pathfinder.StopAutoWalk();
+                    _targetSerial = target.Serial;
+                    State = AutoHuntState.Searching;
+                    return;
+                }
+            }
+
+            if (distance < _returnLastDistance)
+            {
+                _returnLastDistance = distance;
+                _returnProgressAt = Now;
+            }
+            if (Now - _returnProgressAt >= 10000)
+            {
+                Stop("시작 위치 복귀 이동이 막혀 자동사냥을 중단했습니다");
+                return;
+            }
             if (Now >= _nextPathAttempt)
             {
                 _nextPathAttempt = Now + 1500;
                 if (!_world.Player.Pathfinder.WalkTo(_startX, _startY, _startZ, 0))
-                {
                     Stop("시작 위치로 돌아갈 경로가 없습니다");
-                }
             }
         }
 
