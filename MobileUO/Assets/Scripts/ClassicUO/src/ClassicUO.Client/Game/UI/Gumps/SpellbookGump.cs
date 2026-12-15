@@ -81,18 +81,21 @@ namespace ClassicUO.Game.UI.Gumps
 
         public bool HasSpell(int spellID)
         {
-            if (_spellBookType == SpellBookType.Magery)
+            int offset;
+            switch (_spellBookType)
             {
-                return spellID > 0 && spellID <= _spells.Length && _spells[spellID - 1];
+                case SpellBookType.Magery: offset = 0; break;
+                case SpellBookType.Necromancy: offset = 100; break;
+                case SpellBookType.Chivalry: offset = 200; break;
+                case SpellBookType.Bushido: offset = 400; break;
+                case SpellBookType.Ninjitsu: offset = 500; break;
+                case SpellBookType.Spellweaving: offset = 600; break;
+                case SpellBookType.Mysticism: offset = 677; break;
+                case SpellBookType.Mastery: offset = 700; break;
+                default: return false;
             }
-
-            if (_spellBookType == SpellBookType.Mastery)
-            {
-                int bookIndex = spellID - 700;
-                return bookIndex > 0 && bookIndex <= SpellsMastery.MaxSpellCount && bookIndex <= _spells.Length && _spells[bookIndex - 1];
-            }
-
-            return false;
+            int index = spellID - offset;
+            return index > 0 && index <= _spells.Length && _spells[index - 1];
         }
 
         public override void Save(XmlTextWriter writer)
