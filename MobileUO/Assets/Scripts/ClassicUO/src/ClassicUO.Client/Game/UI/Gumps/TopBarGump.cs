@@ -66,7 +66,8 @@ namespace ClassicUO.Game.UI.Gumps
                 new[] { 1, (int)Buttons.WorldMap },
                 new[] { 1, (int)Buttons.Travel },
                 new[] { 1, (int)Buttons.AutoHunt },
-                new[] { 1, (int)Buttons.AutoTraining }
+                new[] { 1, (int)Buttons.AutoTraining },
+                new[] { 1, (int)Buttons.QuickSlots }
             };
 
             var cliloc = Client.Game.UO.FileManager.Clilocs;
@@ -82,7 +83,8 @@ namespace ClassicUO.Game.UI.Gumps
                 StringHelper.CapitalizeAllWords(cliloc.GetString(1015233, ResGumps.WorldMap)),
                 "마을·던전",
                 "자동사냥",
-                "자동수련"
+                "자동수련",
+                "단축키"
             };
 
             ResizePic background;
@@ -268,6 +270,10 @@ namespace ClassicUO.Game.UI.Gumps
                     if (!CloseServerMenu("마을 자동수련")) GameActions.Say("[AutoTraining");
                     break;
 
+                case Buttons.QuickSlots:
+                    if (!CloseLocalMenu<MobileQuickSlotsGump>()) UIManager.Add(new MobileQuickSlotsGump(World));
+                    break;
+
                 case Buttons.Help:
                     GameActions.RequestHelp();
 
@@ -291,7 +297,8 @@ namespace ClassicUO.Game.UI.Gumps
             WorldMap,
             Travel,
             AutoHunt,
-            AutoTraining
+            AutoTraining,
+            QuickSlots
         }
 
         private class RighClickableButton : Button
