@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Xml;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
@@ -20,6 +21,13 @@ namespace ClassicUO.Game.UI.Gumps
         private Button closeButton;
         public static bool CloseButtonsEnabled;
         private const int DoubleClickCloseHeaderHeight = 32;
+        private const int MobileVirtueToggle = -32001;
+        private Control[] _mobileVirtueControls;
+        private ResizePic _mobileVirtueHeader;
+        private NiceButton _mobileVirtueToggle;
+        private bool _mobileVirtueCollapsed;
+        private int _mobileVirtueExpandedWidth;
+        private int _mobileVirtueExpandedHeight;
 
         // Mobile single-finger double taps are routed through OnMouseDoubleClick.
         public bool CloseOnDoubleClick { get; set; } = true;
@@ -72,6 +80,69 @@ namespace ClassicUO.Game.UI.Gumps
                 closeButton.X = Math.Max(0, Width - closeButton.Width - 3);
                 closeButton.Y = 3;
             }
+        }
+
+        // Only the original eight-icon Virtue wheel is adapted. Keep all server
+        // serials, page numbers, virtue graphic IDs, tooltips and reply buttons.
+        internal void ConfigureMobileVirtueMenu()
+        {
+            if (!UnityEngine.Application.isMobilePlatform || !IsFromServer || IsDisposed) return;
+            var originals = Children.Where(c => !c.IsDisposed && !c.IsMobileCloseButton() &&
+                c != _mobileVirtueToggle && c != _mobileVirtueHeader).ToArray();
+            if (originals.OfType<VirtueGumpPic>().Count() != 8 ||
+                !originals.OfType<GumpPic>().Any(pic => pic.Graphic == 104) ||
+                originals.Any(c => !(c is GumpPic) && !(c is Button))) return;
+
+            // Re-parsing a server gump replaces its controls; do not rescale the
+            // same instance twice. A fresh request starts in the folded state.
+            if (_mobileVirtueControls != null && originals.SequenceEqual(_mobileVirtueControls)) return;
+            _mobileVirtueHeader?.Dispose();
+            _mobileVirtueToggle?.Dispose();
+            _mobileVirtueControls = originals;
+
+            int minX = originals.Min(c => c.X);
+            int minY = originals.Min(c => c.Y);
+            const float scale = 0.65f;
+            foreach (Control c in originals)
+            {
+                c.X = 8 + (int)Math.Round((c.X - minX) * scale);
+                c.Y = 38 + (int)Math.Round((c.Y - minY) * scale);
+                c.Width = Math.Max(1, (int)Math.Round(c.Width * scale));
+                c.Height = Math.Max(1, (int)Math.Round(c.Height * scale));
+                c.WantUpdateSize = false;
+                if (c is GumpPic pic) pic.ContainsByBounds = true;
+                if (c is Button button) button.ContainsByBounds = true;
+            }
+
+            _mobileVirtueExpandedWidth = Math.Max(124, originals.Max(c => c.Bounds.Right) + 8);
+            _mobileVirtueExpandedHeight = originals.Max(c => c.Bounds.Bottom) + 8;
+            CloseOnDoubleClick = false;
+            AcceptMouseInput = true;
+            _mobileVirtueHeader = new ResizePic(0x13BE)
+                { Width = 124, Height = 34, AcceptMouseInput = false };
+            Add(_mobileVirtueHeader);
+            _mobileVirtueToggle = new NiceButton(5, 3, 88, 28, ButtonAction.Activate,
+                "미덕 펼치기", hue: 0x0481, font: 1)
+                { ButtonParameter = MobileVirtueToggle, IsSelectable = false };
+            Add(_mobileVirtueToggle);
+            _mobileVirtueCollapsed = true;
+            ApplyMobileVirtueLayout();
+        }
+
+        private void ApplyMobileVirtueLayout()
+        {
+            if (_mobileVirtueControls == null || _mobileVirtueToggle == null || _mobileVirtueToggle.IsDisposed) return;
+            foreach (Control c in _mobileVirtueControls)
+            {
+                if (!c.IsDisposed) c.IsVisible = !_mobileVirtueCollapsed;
+            }
+            Width = _mobileVirtueCollapsed ? 124 : _mobileVirtueExpandedWidth;
+            Height = _mobileVirtueCollapsed ? 34 : _mobileVirtueExpandedHeight;
+            _mobileVirtueHeader.Width = Width;
+            _mobileVirtueToggle.TextLabel.Text = _mobileVirtueCollapsed ? "미덕 펼치기" : "미덕 접기";
+            WantUpdateSize = false;
+            UpdateCloseButton();
+            SetInScreen();
         }
 
         public World World { get; }
@@ -248,6 +319,12 @@ namespace ClassicUO.Game.UI.Gumps
 
         public override void OnButtonClick(int buttonID)
         {
+            if (buttonID == MobileVirtueToggle && _mobileVirtueControls != null && !IsDisposed)
+            {
+                _mobileVirtueCollapsed = !_mobileVirtueCollapsed;
+                ApplyMobileVirtueLayout();
+                return;
+            }
             if (!IsDisposed && LocalSerial != 0)
             {
                 List<uint> switches = new List<uint>();
