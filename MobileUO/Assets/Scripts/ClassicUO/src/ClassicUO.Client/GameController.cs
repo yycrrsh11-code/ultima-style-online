@@ -1219,6 +1219,12 @@ namespace ClassicUO
                         //"Press" return
                         UIManager.KeyboardFocusControl.InvokeKeyDown(SDL_Keycode.SDLK_RETURN, SDL_Keymod.KMOD_NONE);
                     }
+                    else if (UIManager.KeyboardFocusControl is StbTextBox chatTextBox &&
+                             chatTextBox.RootParent is ChatGump chatGump)
+                    {
+                        // Mobile keyboard Done should submit the channel name as well.
+                        chatGump.SubmitChannelCreation();
+                    }
                 }
                 else if (TouchScreenKeyboard.status == UnityEngine.TouchScreenKeyboard.Status.Canceled
                     || TouchScreenKeyboard.status == UnityEngine.TouchScreenKeyboard.Status.LostFocus)
