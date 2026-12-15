@@ -843,9 +843,11 @@ namespace Server.Custom
                     pair.Value.Connection.Mobile.NetState != pair.Value.Connection)
                     stale.Add(pair.Key);
             foreach (Serial serial in stale) Options.Remove(serial);
-            foreach (NetState state in NetState.Instances)
+            // Only inspect players who opened this menu; avoid scanning all connections.
+            foreach (Settings entry in Options.Values)
             {
-                PlayerMobile owner = state.Mobile as PlayerMobile;
+                NetState state = entry.Connection;
+                PlayerMobile owner = state == null ? null : state.Mobile as PlayerMobile;
                 if (owner == null || owner.Deleted || owner.NetState != state || !owner.Alive || owner.Hidden ||
                     owner.Map == null || owner.Map == Map.Internal || owner.Target != null ||
                     owner.Spell != null || owner.Holding != null || owner.Backpack == null ||
