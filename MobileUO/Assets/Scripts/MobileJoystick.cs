@@ -24,36 +24,15 @@ public class MobileJoystick : MonoBehaviour, IDragHandler, IEndDragHandler, IPoi
     public Vector2 Input { get; private set; }
     
     private int pointerId = -1;
-    private CanvasGroup floatingGroup;
-    private bool floatingActive;
-    public static MobileJoystick FloatingInstance { get; private set; }
+    private CanvasGroup joystickGroup;
+    private const float IdleOpacity = 0.18f;
+    private const float ActiveOpacity = 0.35f;
 
-    public void BeginFloating(Vector2 screenPosition)
+    private void SetOpacity(float alpha)
     {
-        if (FloatingInstance != this || !isActiveAndEnabled) return;
-        Camera camera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
-        if (RectTransformUtility.ScreenPointToWorldPointInRectangle(background, screenPosition, camera, out Vector3 position))
-            background.position = position;
-        ResetPosition();
-        floatingActive = true;
-        floatingGroup.alpha = 0.40f;
+        if (joystickGroup != null) joystickGroup.alpha = alpha;
     }
 
-    public void MoveFloating(Vector2 screenPosition)
-    {
-        if (!floatingActive) return;
-        Camera camera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
-        if (RectTransformUtility.ScreenPointToLocalPointInRectangle(background, screenPosition, camera, out Vector2 local))
-            ApplyDirection(local - background.rect.center);
-    }
-
-    public void EndFloating()
-    {
-        floatingActive = false;
-        ResetPosition();
-        if (floatingGroup != null) floatingGroup.alpha = 0f;
-    }
-    
     public void SetSize(float size)
     {
         background.sizeDelta = Vector2.one * size;
@@ -108,18 +87,19 @@ public class MobileJoystick : MonoBehaviour, IDragHandler, IEndDragHandler, IPoi
             return;
         }
         
-        ResetPosition();
+        ReleasePointer();
     }
 
     public void OnPointerDown(PointerEventData eventData)
     {
-        if (FloatingInstance == this || eventData.pointerEnter != gameObject)
+        if (pointerId != -1 || eventData.button != PointerEventData.InputButton.Left ||
+            !RectTransformUtility.RectangleContainsScreenPoint(background, eventData.position, eventData.pressEventCamera))
         {
             return;
         }
 
         pointerId = eventData.pointerId;
-        
+        SetOpacity(Application.isMobilePlatform ? ActiveOpacity : 1f);
         OnDrag(eventData);
     }
 
@@ -139,30 +119,31 @@ public class MobileJoystick : MonoBehaviour, IDragHandler, IEndDragHandler, IPoi
         handle.position = background.position;
     }
     
+    private void ReleasePointer()
+    {
+        pointerId = -1;
+        ResetPosition();
+        SetOpacity(Application.isMobilePlatform ? IdleOpacity : 1f);
+    }
+
     private void OnEnable()
     {
-        if (Application.isMobilePlatform)
-        {
-            FloatingInstance = this;
-            floatingGroup = background.GetComponent<CanvasGroup>();
-            if (floatingGroup == null) floatingGroup = background.gameObject.AddComponent<CanvasGroup>();
-            floatingGroup.blocksRaycasts = false;
-            floatingGroup.interactable = false;
-            backgroundImage.raycastTarget = false;
-            EndFloating();
-        }
-        else backgroundImage.raycastTarget = true;
+        joystickGroup = background.GetComponent<CanvasGroup>();
+        if (joystickGroup == null) joystickGroup = background.gameObject.AddComponent<CanvasGroup>();
+        joystickGroup.blocksRaycasts = true;
+        joystickGroup.interactable = true;
+        backgroundImage.raycastTarget = true;
+        ReleasePointer();
     }
 
     private void OnDisable()
     {
         backgroundImage.raycastTarget = false;
-        if (FloatingInstance == this)
-        {
-            EndFloating();
-            FloatingInstance = null;
-        }
-        else ResetPosition();
-        pointerId = -1;
+        ReleasePointer();
+    }
+
+    private void OnApplicationPause(bool paused)
+    {
+        if (paused) ReleasePointer();
     }
 }

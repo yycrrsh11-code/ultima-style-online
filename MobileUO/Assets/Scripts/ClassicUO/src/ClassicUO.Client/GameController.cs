@@ -559,7 +559,7 @@ namespace ClassicUO
                 return;
             }
 
-            ResetFloatingJoystick();
+            if (Scene is GameScene gameScene) gameScene.JoystickInput = Vector2.Zero;
             _mobilePointerCanceled = _activeMobileFingerIndex >= 0;
             _activeMobileFingerIndex = -1;
             Mouse.ButtonRelease(MouseButtonType.Left);
@@ -938,10 +938,6 @@ namespace ClassicUO
         private readonly UnityEngine.KeyCode[] _keyCodeEnumValues = (UnityEngine.KeyCode[]) Enum.GetValues(typeof(UnityEngine.KeyCode));
         private UnityEngine.Vector3 lastMousePosition;
         private int _activeMobileFingerIndex = -1;
-        private int _floatingJoystickFinger = -1;
-        private UnityEngine.Vector2 _floatingJoystickOrigin;
-        private bool _floatingJoystickMoved;
-        private bool _floatingJoystickCanceled;
         private bool _mobilePointerCanceled;
         public SDL_Keymod KeymodOverride;
         public bool EscOverride;
@@ -962,7 +958,7 @@ namespace ClassicUO
 
                     var mousePositionPoint = ConvertUnityMousePosition(finger.ScreenPosition, oneOverScale);
                     Mouse.Position = mousePositionPoint;
-                    Mouse.LButtonPressed = _floatingJoystickFinger < 0 && (leftMouseDown || leftMouseHeld);
+                    Mouse.LButtonPressed = leftMouseDown || leftMouseHeld;
                     Mouse.RButtonPressed = false;
                     Mouse.IsDragging = Mouse.LButtonPressed || Mouse.RButtonPressed;
                     //Mouse.RealPosition = Mouse.Position;
@@ -1009,10 +1005,9 @@ namespace ClassicUO
             if (UnityEngine.Application.isMobilePlatform && UserPreferences.UseMouseOnMobile.CurrentValue == 0)
             {
                 var fingers = Lean.Touch.LeanTouch.GetFingers(true, false);
-                bool floatingHandled = HandleFloatingJoystick(fingers.Count, oneOverScale);
 
                 //Detect two finger tap gesture for closing gumps, only when one of the fingers' state is Down
-                if (!floatingHandled && !_mobilePointerCanceled && fingers.Count == 2 && (fingers[0].Down || fingers[1].Down))
+                if (!_mobilePointerCanceled && fingers.Count == 2 && (fingers[0].Down || fingers[1].Down))
                 {
                     var firstMousePositionPoint = ConvertUnityMousePosition(fingers[0].ScreenPosition, oneOverScale);
                     var secondMousePositionPoint = ConvertUnityMousePosition(fingers[1].ScreenPosition, oneOverScale);
@@ -1035,8 +1030,8 @@ namespace ClassicUO
                 //Only process one finger that has not started over gui because using multiple fingers with UIManager
                 //causes issues due to the assumption that there's only one pointer, such as one finger "stealing" a
                 //dragged gump from another
-                var finger = floatingHandled ? null : GetActiveMobileFinger();
-                if (!floatingHandled && _mobilePointerCanceled)
+                var finger = GetActiveMobileFinger();
+                if (_mobilePointerCanceled)
                 {
                     SimulateMouse(false, true, false, false, false, false);
                     _mobilePointerCanceled = false;
@@ -1293,82 +1288,6 @@ namespace ClassicUO
                         break;
                 }
             }
-        }
-
-        private void ResetFloatingJoystick()
-        {
-            MobileJoystick.FloatingInstance?.EndFloating();
-            _floatingJoystickFinger = -1;
-            _floatingJoystickMoved = false;
-            _floatingJoystickCanceled = false;
-            if (Scene is GameScene gameScene) gameScene.JoystickInput = Vector2.Zero;
-        }
-
-        private bool HandleFloatingJoystick(int fingerCount, float oneOverScale)
-        {
-            var joystick = MobileJoystick.FloatingInstance;
-            var finger = GetActiveMobileFinger();
-            if (_floatingJoystickFinger >= 0)
-            {
-                if (finger == null || finger.Index != _floatingJoystickFinger || joystick == null || !(Scene is GameScene) || !UO.World.InGame)
-                {
-                    ResetFloatingJoystick();
-                    _activeMobileFingerIndex = -1;
-                    _mobilePointerCanceled = false;
-                    return true;
-                }
-
-                // Multi-touch retains the existing pinch-zoom behavior, never a movement command.
-                if (fingerCount > 1 || UO.World.TargetManager.IsTargeting || UO.GameCursor.ItemHold.Enabled)
-                {
-                    _floatingJoystickCanceled = true;
-                    joystick.EndFloating();
-                    ((GameScene)Scene).JoystickInput = Vector2.Zero;
-                }
-
-                if (finger.Up)
-                {
-                    bool tap = !_floatingJoystickMoved && !_floatingJoystickCanceled;
-                    ResetFloatingJoystick();
-                    _activeMobileFingerIndex = -1;
-                    if (tap)
-                    {
-                        // Preserve ordinary world taps; only a drag becomes movement.
-                        Mouse.Position = ConvertUnityMousePosition(finger.ScreenPosition, oneOverScale);
-                        Mouse.LButtonPressed = true;
-                        SimulateMouse(true, false, false, false, false, false);
-                        Mouse.LButtonPressed = false;
-                        SimulateMouse(false, true, false, false, false, false);
-                    }
-                    return true;
-                }
-
-                if (!_floatingJoystickCanceled)
-                {
-                    float threshold = UnityEngine.Mathf.Max(12f, 12f / oneOverScale);
-                    if ((finger.ScreenPosition - _floatingJoystickOrigin).sqrMagnitude >= threshold * threshold)
-                        _floatingJoystickMoved = true;
-                    if (_floatingJoystickMoved) joystick.MoveFloating(finger.ScreenPosition);
-                }
-                return true;
-            }
-
-            if (joystick == null || finger == null || !finger.Down || fingerCount != 1 || !(Scene is GameScene) || !UO.World.InGame ||
-                UO.World.TargetManager.IsTargeting || UO.GameCursor.ItemHold.Enabled || UIManager.DraggingControl != null)
-                return false;
-
-            Point point = ConvertUnityMousePosition(finger.ScreenPosition, oneOverScale);
-            if (!Scene.Camera.Bounds.Contains(point) || UIManager.GetMouseOverControl(point) != null || UIManager.IsModalOpen)
-                return false;
-
-            _floatingJoystickFinger = finger.Index;
-            _floatingJoystickOrigin = finger.ScreenPosition;
-            _floatingJoystickMoved = false;
-            _floatingJoystickCanceled = false;
-            Mouse.LButtonPressed = false;
-            Mouse.IsDragging = false;
-            joystick.BeginFloating(finger.ScreenPosition);
-            return true;
         }
 
         private Lean.Touch.LeanFinger GetActiveMobileFinger()
