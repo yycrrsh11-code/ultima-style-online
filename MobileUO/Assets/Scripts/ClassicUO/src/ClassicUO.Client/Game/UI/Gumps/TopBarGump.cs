@@ -62,7 +62,8 @@ namespace ClassicUO.Game.UI.Gumps
                 new[] { 1, (int)Buttons.Journal },
                 new[] { 0, (int)Buttons.Chat },
                 new[] { 0, (int)Buttons.Help },
-                new[] { 1, (int)Buttons.WorldMap },
+                new[] { 1, (int)Buttons.AutoHunt },
+                new[] { 1, (int)Buttons.WorldMap }
                 new[] { 0, (int)Buttons.Info },
                 new[] { 0, (int)Buttons.Debug },
                 new[] { 1, (int)Buttons.NetStats },
@@ -80,6 +81,7 @@ namespace ClassicUO.Game.UI.Gumps
                 cliloc.GetString(3000129, ResGumps.Journal),
                 cliloc.GetString(3000131, ResGumps.Chat),
                 cliloc.GetString(3000134, ResGumps.Help),
+                "자동사냥",
                 StringHelper.CapitalizeAllWords(cliloc.GetString(1015233, ResGumps.WorldMap)),
                 cliloc.GetString(1079449, ResGumps.Info),
                 cliloc.GetString(1042237, ResGumps.Debug),
@@ -257,6 +259,19 @@ namespace ClassicUO.Game.UI.Gumps
 
                     break;
 
+                case Buttons.AutoHunt:
+                    AutoHuntGump autoHuntGump = UIManager.GetGump<AutoHuntGump>();
+                    if (autoHuntGump == null)
+                    {
+                        UIManager.Add(new AutoHuntGump(World));
+                    }
+                    else
+                    {
+                        autoHuntGump.BringOnTop();
+                    }
+
+                    break;
+
                 case Buttons.Debug:
 
                     DebugGump debugGump = UIManager.GetGump<DebugGump>();
@@ -305,6 +320,7 @@ namespace ClassicUO.Game.UI.Gumps
             Journal,
             Chat,
             Help,
+            AutoHunt,
             WorldMap,
             Info,
             Debug,
