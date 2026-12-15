@@ -54,7 +54,9 @@ public class DownloadPresenter : MonoBehaviour
     private void OnDisable()
     {
         backOrCancelButton.onClick.RemoveAllListeners();
-            counterText.text = "다운로드할 파일 목록을 가져오는 중...";
+        cellularWarningYesButton.onClick.RemoveAllListeners();
+        cellularWarningNoButton.onClick.RemoveAllListeners();
+        if (counterText != null) counterText.text = "다운로드할 파일 목록을 가져오는 중...";
     }
 
     public void ShowError(string error, bool canResume = false)
@@ -63,6 +65,7 @@ public class DownloadPresenter : MonoBehaviour
         backOrCancelButtonText.text = canResume ? "이어받기" : "뒤로";
         errorText.text = LocalizeDownloadError(error);
         errorText.gameObject.SetActive(true);
+        ShowResourceStatus(errorText.text);
     }
 
     public void PrepareResourceDownload()
@@ -70,7 +73,18 @@ public class DownloadPresenter : MonoBehaviour
         errorText.gameObject.SetActive(false);
         backOrCancelButton.gameObject.SetActive(true);
         backOrCancelButtonText.text = "취소";
-        counterText.text = "저장된 리소스 확인 중...";
+        ShowResourceStatus("저장된 리소스 확인 중...");
+    }
+
+    public void ShowResourceStatus(string message)
+    {
+        if (counterText != null)
+        {
+            counterText.gameObject.SetActive(true);
+            counterText.enabled = true;
+            counterText.color = Color.white;
+            counterText.text = message;
+        }
     }
 
     private static string LocalizeDownloadError(string error)

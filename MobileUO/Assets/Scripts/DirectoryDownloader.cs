@@ -48,6 +48,7 @@ public class DirectoryDownloader : DownloaderBase
     private const int ResumeAttempts = 10;
     private UnityWebRequest resumeRequest;
     private bool resumeCanceled;
+    [UnityEngine.Scripting.Preserve]
     private sealed class ResourceEntry
     {
         public string name;
@@ -110,38 +111,73 @@ public class DirectoryDownloader : DownloaderBase
         if (File.Exists(final + ".sha256")) File.Delete(final + ".sha256");
     }
 
+    private static List<ResourceEntry> ParseResourceManifest(string json)
+    {
+        // Read JSON tokens explicitly instead of reflecting into a private
+        // nested DTO; Android IL2CPP stripping can remove reflected members.
+        var array = Newtonsoft.Json.Linq.JArray.Parse(json);
+        if (array.Count == 0) throw new IOException("리소스 목록이 비어 있습니다.");
+        var entries = new List<ResourceEntry>();
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var token in array)
+        {
+            var obj = token as Newtonsoft.Json.Linq.JObject;
+            if (obj == null || obj["name"]?.Type != Newtonsoft.Json.Linq.JTokenType.String
+                || obj["size"]?.Type != Newtonsoft.Json.Linq.JTokenType.Integer
+                || obj["sha256"]?.Type != Newtonsoft.Json.Linq.JTokenType.String)
+                throw new IOException("리소스 목록의 필수 항목이 누락되었습니다.");
+            var entry = new ResourceEntry
+            {
+                name = (string)obj["name"],
+                size = (long)obj["size"],
+                sha256 = ((string)obj["sha256"]).ToLowerInvariant()
+            };
+            if (!SafeResourceEntry(entry))
+                throw new IOException("잘못된 리소스 항목: " + entry.name);
+            if (!names.Add(entry.name))
+                throw new IOException("중복 리소스 이름: " + entry.name);
+            entries.Add(entry);
+        }
+        if (!UtilityMethods.EssentialUoFilesExist(entries.ConvertAll(entry => entry.name)))
+            throw new IOException("필수 게임 파일 누락: anim.mul 또는 AnimationFrame1.uop");
+        return entries;
+    }
+
     private IEnumerator DownloadResumableResources()
     {
-        Directory.CreateDirectory(pathToSaveFiles);
+        string preparationError = null;
+        try { Directory.CreateDirectory(pathToSaveFiles); }
+        catch (Exception ex) { preparationError = ex.Message; }
+        if (preparationError != null)
+        {
+            downloadState.StopAndShowError("리소스 저장 폴더 준비 실패: " + preparationError);
+            yield break;
+        }
         List<ResourceEntry> manifest = null;
         string error = "리소스 목록을 가져오지 못했습니다.";
-        for (int attempt = 1; attempt <= ResumeAttempts && !resumeCanceled; attempt++)
+        const int manifestAttempts = 3;
+        for (int attempt = 1; attempt <= manifestAttempts && !resumeCanceled; attempt++)
         {
+            downloadPresenter.ShowResourceStatus("리소스 목록 연결 중 (" + attempt + "/3)");
             var request = UnityWebRequest.Get(DownloadState.GetUri(serverConfiguration.FileDownloadServerUrl, port, "manifest.json"));
             resumeRequest = request;
-            request.timeout = 180;
+            request.timeout = 30;
             yield return request.SendWebRequest();
             if (resumeCanceled) yield break;
             try
             {
                 if (request.result == UnityWebRequest.Result.Success)
                 {
-                    var entries = Newtonsoft.Json.JsonConvert.DeserializeObject<List<ResourceEntry>>(request.downloadHandler.text);
-                    if (entries == null || entries.Count == 0 || entries.Exists(entry => !SafeResourceEntry(entry)))
-                        throw new IOException("잘못된 리소스 목록");
-                    var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    foreach (var entry in entries)
-                        if (!names.Add(entry.name)) throw new IOException("중복 리소스 이름");
-                    if (!UtilityMethods.EssentialUoFilesExist(entries.ConvertAll(entry => entry.name)))
-                        throw new IOException("필수 게임 파일 누락");
-                    manifest = entries;
+                    manifest = ParseResourceManifest(request.downloadHandler.text);
                 }
                 else error = request.error;
             }
             catch (Exception ex) { error = ex.Message; }
             finally { resumeRequest = null; request.Dispose(); }
             if (manifest != null) break;
-            if (attempt < ResumeAttempts) yield return new WaitForSecondsRealtime(Math.Min(10, attempt));
+            downloadPresenter.ShowResourceStatus("목록 확인 실패: " + error);
+            Debug.LogWarning("Resource manifest attempt " + attempt + ": " + error);
+            if (attempt < manifestAttempts) yield return new WaitForSecondsRealtime(Math.Min(3, attempt));
         }
         if (manifest == null)
         {
