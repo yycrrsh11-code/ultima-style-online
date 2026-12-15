@@ -76,10 +76,10 @@ namespace ClassicUO.Game.UI.Gumps
 
         public override void OnButtonClick(int buttonID)
         {
-            List<SpellDefinition> spells = GetAvailableSpells();
-            int pages = Math.Max(1, (spells.Count + PageSize - 1) / PageSize);
             if (buttonID == PreviousPage || buttonID == NextPage)
             {
+                List<SpellDefinition> spells = GetAvailableSpells();
+                int pages = Math.Max(1, (spells.Count + PageSize - 1) / PageSize);
                 int page = buttonID == PreviousPage ? Math.Max(0, _page - 1) : Math.Min(pages - 1, _page + 1);
                 ReplaceWith(page);
                 return;

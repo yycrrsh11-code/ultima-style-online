@@ -93,7 +93,20 @@ namespace ClassicUO.Game.UI.Gumps
                 c != _mobileVirtueToggle && c != _mobileVirtueHeader).ToArray();
             if (originals.OfType<VirtueGumpPic>().Count() != 8 ||
                 !originals.OfType<GumpPic>().Any(pic => pic.Graphic == 104) ||
-                originals.Any(c => !(c is GumpPic) && !(c is Button))) return;
+                originals.Any(c => !(c is GumpPic) && !(c is Button)))
+            {
+                if (_mobileVirtueControls != null)
+                {
+                    _mobileVirtueToggle?.Dispose();
+                    _mobileVirtueHeader?.Dispose();
+                    _mobileVirtueToggle = null;
+                    _mobileVirtueHeader = null;
+                    _mobileVirtueControls = null;
+                    CloseOnDoubleClick = true;
+                    WantUpdateSize = true;
+                }
+                return;
+            }
 
             // Re-parsing a server gump replaces its controls; do not rescale the
             // same instance twice. A fresh request starts in the folded state.
@@ -137,7 +150,8 @@ namespace ClassicUO.Game.UI.Gumps
 
         private void ApplyMobileVirtueLayout()
         {
-            if (_mobileVirtueControls == null || _mobileVirtueToggle == null || _mobileVirtueToggle.IsDisposed) return;
+            if (_mobileVirtueControls == null || _mobileVirtueToggle == null || _mobileVirtueToggle.IsDisposed
+                || _mobileVirtueHeader == null || _mobileVirtueHeader.IsDisposed) return;
             foreach (Control c in _mobileVirtueControls)
             {
                 if (!c.IsDisposed) c.IsVisible = !_mobileVirtueCollapsed;
@@ -149,6 +163,13 @@ namespace ClassicUO.Game.UI.Gumps
             WantUpdateSize = false;
             UpdateCloseButton();
             SetInScreen();
+            var topBar = UIManager.GetGump<TopBarGump>();
+            if (topBar != null && Bounds.Intersects(topBar.Bounds))
+            {
+                int below = topBar.Y + topBar.Height + 4;
+                if (below + Height <= Client.Game.Window.ClientBounds.Height)
+                    Y = below;
+            }
         }
 
         public World World { get; }

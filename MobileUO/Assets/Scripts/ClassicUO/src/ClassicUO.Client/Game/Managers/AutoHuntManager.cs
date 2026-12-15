@@ -134,6 +134,7 @@ namespace ClassicUO.Game.Managers
         private AutoHuntBardAction _pendingBardAction;
         private string _pendingBardActionName;
         private long _startedAt;
+        private long _stoppedAt;
         private uint _targetSerial;
         private uint _attackRequestedTarget;
         private bool _autoAttackInProgress;
@@ -331,6 +332,7 @@ namespace ClassicUO.Game.Managers
             _returnLastDistance = int.MaxValue;
             _returnProgressAt = Now;
             _startedAt = Now;
+            _stoppedAt = 0;
             _nextScan = 0;
             _nextTick = 0;
             _nextAction = 0;
@@ -467,6 +469,9 @@ namespace ClassicUO.Game.Managers
                 }
             }
 
+            // Server enumeration order can change between polls. Stable serial
+            // ordering prevents rows from jumping between otherwise identical rosters.
+            _petRoster.Sort((a, b) => a.Serial.CompareTo(b.Serial));
             _petRosterReceived = true;
             if (!settings.PetSelectionConfigured)
             {
@@ -922,6 +927,9 @@ namespace ClassicUO.Game.Managers
             ClearPendingBardStatus();
             _coordinator.Release(AutomationMode.AutoHunt);
             EndServerSession();
+            _targetSerial = 0;
+            _attackRequestedTarget = 0;
+            if (_startedAt != 0 && _stoppedAt == 0) _stoppedAt = Now;
             State = AutoHuntState.Stopped;
             _lastReason = reason;
             _action = "중단";
@@ -1249,13 +1257,13 @@ namespace ClassicUO.Game.Managers
             }
         }
 
-        public string StatusTargetName => _world.Mobiles.Get(_targetSerial)?.Name ?? "없음";
+        public string StatusTargetName => IsActive ? (_world.Mobiles.Get(_targetSerial)?.Name ?? "없음") : "없음";
 
         public string StatusElapsedText
         {
             get
             {
-                long seconds = _startedAt == 0 ? 0 : Math.Max(0, (Now - _startedAt) / 1000);
+                long seconds = _startedAt == 0 ? 0 : Math.Max(0, ((_stoppedAt == 0 ? Now : _stoppedAt) - _startedAt) / 1000);
                 return string.Format("{0:00}:{1:00}:{2:00}", seconds / 3600, seconds / 60 % 60, seconds % 60);
             }
         }
@@ -1263,7 +1271,7 @@ namespace ClassicUO.Game.Managers
         public string GetStatusText()
         {
             string targetName = _world.Mobiles.Get(_targetSerial)?.Name ?? "없음";
-            long elapsed = _startedAt == 0 ? 0 : Math.Max(0, (Now - _startedAt) / 60000);
+            long elapsed = _startedAt == 0 ? 0 : Math.Max(0, ((_stoppedAt == 0 ? Now : _stoppedAt) - _startedAt) / 60000);
             int weight = _world.Player?.Weight ?? 0;
             int weightMax = _world.Player?.WeightMax ?? 0;
             return $"상태: {StateText(State)}   대상: {targetName}\n행동: {_action}   경과: {elapsed}분\n처치: {_kills}   골드: {_goldCollected}   아이템: {_itemsCollected}\n가죽 {_leatherCollected}   임뷰잉 재료 {_imbuingMaterialsCollected}   무게 {weight}/{weightMax}\n{_lastReason}";
