@@ -48,6 +48,8 @@ OLD_LIMIT = "else if (m_Vendor.HoldGold + amount > 1000000)"
 NEW_LIMIT = "else if ((long)m_Vendor.HoldGold + amount > 1000000)"
 OLD_MSG = 'from.SendLocalizedMessage(1155856, amount.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("en-US")));'
 NEW_MSG = OLD_MSG.replace("amount.ToString", "requestedAmount.ToString")
+# Localization runs after this patch; subsequent updates must accept its exact Unicode output.
+NEW_MSG_KO = 'from.SendMessage("은행에서 {0} 골드가 출금되었습니다.", requestedAmount.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("en-US")));'
 
 def change(text, old, new):
     if new in text:
@@ -63,7 +65,10 @@ def patch_bank(text):
     method = change(method, OLD_HEAD, NEW_HEAD)
     method = change(method, OLD_BANK, NEW_BANK)
     # Only the legacy/fallback success message uses the mutated remainder.
-    if method.count(NEW_MSG) == 0:
+    patched_messages = method.count(NEW_MSG) + method.count(NEW_MSG_KO)
+    if patched_messages > 1:
+        raise ValueError("Duplicate patched banker withdrawal message")
+    if patched_messages == 0:
         if method.count(OLD_MSG) != 2:
             raise ValueError("Unexpected banker withdrawal messages")
         pos = method.rindex(OLD_MSG)
