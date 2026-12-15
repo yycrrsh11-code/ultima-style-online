@@ -267,7 +267,8 @@ namespace Server.Custom
         private const string Prefix = "Britain beginner outskirts v1/";
         private static readonly string[][] Creatures =
         {
-            new[] { "Rabbit", "Rabbit", "Chicken", "Chicken", "Hind", "Hind" },
+            new[] { "Rabbit", "Rabbit", "Chicken", "Chicken", "Hind", "Hind",
+                "Dog", "Dog", "Cat", "Cat", "Chicken", "Chicken" },
             new[] { "Boar", "Boar", "TimberWolf", "TimberWolf", "BlackBear", "Hind" },
             new[] { "Mongbat", "Mongbat", "Mongbat", "Ratman", "Ratman", "TimberWolf" },
             new[] { "Orc", "Orc", "Ettin", "Ratman", "Mongbat", "BlackBear" }
@@ -333,7 +334,7 @@ namespace Server.Custom
                     }
                 }
             }
-            Console.WriteLine("BritainOutskirtsSpawns: existing+created={0}, created={1}, skipped={2}, target=24.",
+            Console.WriteLine("BritainOutskirtsSpawns: existing+created={0}, created={1}, skipped={2}, target=30.",
                 existing.Count, created, skipped);
         }
 
