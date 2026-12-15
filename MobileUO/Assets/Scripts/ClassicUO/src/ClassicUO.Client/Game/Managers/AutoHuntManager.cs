@@ -2606,9 +2606,33 @@ namespace ClassicUO.Game.Managers
                 && (Settings.ActionPriority[index].Action == AutoHuntActionId.AttackSpell || Settings.ActionPriority[index].Action == AutoHuntActionId.Mastery);
         }
 
+        private static bool HasUnsupportedAutomaticTargetMode(int skillIndex)
+        {
+            // Ultima Online skill indices: item, land, corpse, or multi-stage targets
+            // cannot be represented by the mobile-only automatic target selector.
+            switch (skillIndex)
+            {
+                case 3:  // Item Identification
+                case 4:  // Arms Lore
+                case 18: // Fishing
+                case 19: // Forensic Evaluation
+                case 20: // Herding (mobile, then ground)
+                case 24: // Lockpicking
+                case 28: // Snooping
+                case 30: // Poisoning
+                case 33: // Stealing
+                case 44: // Lumberjacking
+                case 45: // Mining
+                case 48: // Remove Trap
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         public bool CanRegisterSkill(int skillIndex)
         {
-            if (_world.Player == null || skillIndex < 0)
+            if (_world.Player == null || skillIndex < 0 || HasUnsupportedAutomaticTargetMode(skillIndex))
             {
                 return false;
             }
