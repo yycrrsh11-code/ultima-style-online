@@ -8,11 +8,9 @@ using ClassicUO.Game.Managers;
 using ClassicUO.Game.UI.Controls;
 using ClassicUO.Input;
 using ClassicUO.Assets;
-using ClassicUO.Network;
 using ClassicUO.Renderer;
 using ClassicUO.Resources;
 using ClassicUO.Utility;
-using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
 
 namespace ClassicUO.Game.UI.Gumps
@@ -63,11 +61,7 @@ namespace ClassicUO.Game.UI.Gumps
                 new[] { 0, (int)Buttons.Chat },
                 new[] { 0, (int)Buttons.Help },
                 new[] { 1, (int)Buttons.WorldMap },
-                new[] { 0, (int)Buttons.Info },
-                new[] { 0, (int)Buttons.Debug },
-                new[] { 1, (int)Buttons.NetStats },
-                new[] { 1, (int)Buttons.UOStore },
-                new[] { 1, (int)Buttons.GlobalChat },
+                new[] { 1, (int)Buttons.AutoHunt },
                 new[] { 1, (int)Buttons.AutoTraining }
             };
 
@@ -82,15 +76,9 @@ namespace ClassicUO.Game.UI.Gumps
                 cliloc.GetString(3000131, ResGumps.Chat),
                 cliloc.GetString(3000134, ResGumps.Help),
                 StringHelper.CapitalizeAllWords(cliloc.GetString(1015233, ResGumps.WorldMap)),
-                cliloc.GetString(1079449, ResGumps.Info),
-                cliloc.GetString(1042237, ResGumps.Debug),
-                cliloc.GetString(3000169, ResGumps.NetStats),
-                cliloc.GetString(1158008, ResGumps.UOStore),
-                cliloc.GetString(1158390, ResGumps.GlobalChat),
+                "자동사냥",
                 "자동수련"
             };
-
-            bool hasUOStore = Client.Game.UO.Version >= ClientVersion.CV_706400;
 
             ResizePic background;
 
@@ -110,11 +98,6 @@ namespace ClassicUO.Game.UI.Gumps
 
             for (int i = 0; i < textTable.Length; i++)
             {
-                if (!hasUOStore && i >= (int)Buttons.UOStore)
-                {
-                    break;
-                }
-
                 ushort graphic = (ushort)(textTable[i][0] != 0 ? 0x098D : 0x098B);
 
                 Add(
@@ -235,64 +218,27 @@ namespace ClassicUO.Game.UI.Gumps
 
                     break;
 
-                case Buttons.GlobalChat:
-                    Log.Warn(ResGumps.ChatButtonPushedNotImplementedYet);
-                    GameActions.Print(
-                        World,
-                        ResGumps.GlobalChatNotImplementedYet,
-                        0x23,
-                        MessageType.System
-                    );
+                case Buttons.AutoHunt:
+                {
+                    AutoHuntGump autoHuntGump = UIManager.GetGump<AutoHuntGump>();
+                    if (autoHuntGump == null)
+                    {
+                        UIManager.Add(new AutoHuntGump(World));
+                    }
+                    else
+                    {
+                        autoHuntGump.BringOnTop();
+                    }
 
                     break;
+                }
 
                 case Buttons.AutoTraining:
                     GameActions.Say("[AutoTraining");
                     break;
 
-                case Buttons.UOStore:
-                    if (Client.Game.UO.Version >= ClientVersion.CV_706400)
-                    {
-                        NetClient.Socket.Send_OpenUOStore();
-                    }
-
-                    break;
-
                 case Buttons.Help:
                     GameActions.RequestHelp();
-
-                    break;
-
-                case Buttons.Debug:
-
-                    DebugGump debugGump = UIManager.GetGump<DebugGump>();
-
-                    if (debugGump == null)
-                    {
-                        debugGump = new DebugGump(World, 100, 100);
-                        UIManager.Add(debugGump);
-                    }
-                    else
-                    {
-                        debugGump.IsVisible = !debugGump.IsVisible;
-                        debugGump.SetInScreen();
-                    }
-
-                    break;
-
-                case Buttons.NetStats:
-                    NetworkStatsGump netstatsgump = UIManager.GetGump<NetworkStatsGump>();
-
-                    if (netstatsgump == null)
-                    {
-                        netstatsgump = new NetworkStatsGump(World, 100, 100);
-                        UIManager.Add(netstatsgump);
-                    }
-                    else
-                    {
-                        netstatsgump.IsVisible = !netstatsgump.IsVisible;
-                        netstatsgump.SetInScreen();
-                    }
 
                     break;
 
@@ -312,11 +258,7 @@ namespace ClassicUO.Game.UI.Gumps
             Chat,
             Help,
             WorldMap,
-            Info,
-            Debug,
-            NetStats,
-            UOStore,
-            GlobalChat,
+            AutoHunt,
             AutoTraining
         }
 
