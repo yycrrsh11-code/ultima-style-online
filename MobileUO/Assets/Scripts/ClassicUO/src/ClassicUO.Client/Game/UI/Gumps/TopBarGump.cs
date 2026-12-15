@@ -62,12 +62,13 @@ namespace ClassicUO.Game.UI.Gumps
                 new[] { 1, (int)Buttons.Journal },
                 new[] { 0, (int)Buttons.Chat },
                 new[] { 0, (int)Buttons.Help },
+                new[] { 1, (int)Buttons.AutoHunt },
                 new[] { 1, (int)Buttons.WorldMap },
                 new[] { 0, (int)Buttons.Info },
                 new[] { 0, (int)Buttons.Debug },
                 new[] { 1, (int)Buttons.NetStats },
-                new[] { 1, (int)Buttons.UOStore },
-                new[] { 1, (int)Buttons.GlobalChat }
+                new[] { 1, (int)Buttons.Travel },
+                new[] { 1, (int)Buttons.UOStore }
             };
 
             var cliloc = Client.Game.UO.FileManager.Clilocs;
@@ -80,12 +81,13 @@ namespace ClassicUO.Game.UI.Gumps
                 cliloc.GetString(3000129, ResGumps.Journal),
                 cliloc.GetString(3000131, ResGumps.Chat),
                 cliloc.GetString(3000134, ResGumps.Help),
+                "자동사냥",
                 StringHelper.CapitalizeAllWords(cliloc.GetString(1015233, ResGumps.WorldMap)),
                 cliloc.GetString(1079449, ResGumps.Info),
                 cliloc.GetString(1042237, ResGumps.Debug),
                 cliloc.GetString(3000169, ResGumps.NetStats),
-                cliloc.GetString(1158008, ResGumps.UOStore),
-                cliloc.GetString(1158390, ResGumps.GlobalChat)
+                "이동",
+                cliloc.GetString(1158008, ResGumps.UOStore)
             };
 
             bool hasUOStore = Client.Game.UO.Version >= ClientVersion.CV_706400;
@@ -233,14 +235,8 @@ namespace ClassicUO.Game.UI.Gumps
 
                     break;
 
-                case Buttons.GlobalChat:
-                    Log.Warn(ResGumps.ChatButtonPushedNotImplementedYet);
-                    GameActions.Print(
-                        World,
-                        ResGumps.GlobalChatNotImplementedYet,
-                        0x23,
-                        MessageType.System
-                    );
+                case Buttons.Travel:
+                    GameActions.Say("[DungeonTravel");
 
                     break;
 
@@ -254,6 +250,19 @@ namespace ClassicUO.Game.UI.Gumps
 
                 case Buttons.Help:
                     GameActions.RequestHelp();
+
+                    break;
+
+                case Buttons.AutoHunt:
+                    AutoHuntGump autoHuntGump = UIManager.GetGump<AutoHuntGump>();
+                    if (autoHuntGump == null)
+                    {
+                        UIManager.Add(new AutoHuntGump(World));
+                    }
+                    else
+                    {
+                        autoHuntGump.BringOnTop();
+                    }
 
                     break;
 
@@ -305,12 +314,13 @@ namespace ClassicUO.Game.UI.Gumps
             Journal,
             Chat,
             Help,
+            AutoHunt,
             WorldMap,
             Info,
             Debug,
             NetStats,
-            UOStore,
-            GlobalChat
+            Travel,
+            UOStore
         }
 
         private class RighClickableButton : Button
