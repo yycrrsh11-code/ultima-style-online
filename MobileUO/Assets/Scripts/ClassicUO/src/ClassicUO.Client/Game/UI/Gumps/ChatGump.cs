@@ -240,6 +240,14 @@ namespace ClassicUO.Game.UI.Gumps
             }
         }
 
+        public void SubmitChannelCreation()
+        {
+            if (_channelCreationBox != null && !_channelCreationBox.IsDisposed)
+            {
+                _channelCreationBox.Submit();
+            }
+        }
+
         public void UpdateConference()
         {
             if (_currentChannelLabel.Text != World.ChatManager.CurrentChannelName)
@@ -410,12 +418,27 @@ namespace ClassicUO.Game.UI.Gumps
             {
                 if (buttonID == 0) // close
                 {
+                    Dispose();
                 }
                 else if (buttonID == 1) // ok
                 {
-                    NetClient.Socket.Send_ChatCreateChannelCommand(_textBox.Text);
+                    Submit();
+                }
+            }
+
+            public override void OnKeyboardReturn(int textID, string text)
+            {
+                Submit();
+            }
+
+            public void Submit()
+            {
+                if (IsDisposed || string.IsNullOrWhiteSpace(_textBox.Text))
+                {
+                    return;
                 }
 
+                NetClient.Socket.Send_ChatCreateChannelCommand(_textBox.Text.Trim());
                 Dispose();
             }
         }
