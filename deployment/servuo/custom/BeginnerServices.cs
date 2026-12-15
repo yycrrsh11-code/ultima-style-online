@@ -43,6 +43,7 @@ namespace Server.Custom
             if (!vendor) Place(new BeginnerEquipmentVendor(), 1);
             if (!trainer) Place(new BeginnerSkillTrainer(), -1);
 
+            Console.WriteLine("BeginnerServices: plaza center {0} map={1} region={2}", BritainServiceCenter, Map.Trammel, Region.Find(BritainServiceCenter, Map.Trammel).GetType().Name);
             // Native NPCs retain their normal buying, selling, training, stable,
             // banking and resurrection rules. Do not move existing world NPCs.
             EnsureService<Banker>("은행원", () => new Banker());
@@ -94,7 +95,7 @@ namespace Server.Custom
                             if (!map.CanFit(loc, 20, true, true)
                                 || !Region.Find(loc, map).IsPartOf<Server.Regions.GuardedRegion>()
                                 || BaseHouse.FindHouseAt(loc, map, 20) != null
-                                || !map.LineOfSight(BritainInn, loc)) continue;
+                                || !ServiceEyeSight(map, BritainInn, loc)) continue;
                             bool doorNearby = false;
                             var nearby = map.GetItemsInRange(loc, 2);
                             try
@@ -109,11 +110,11 @@ namespace Server.Custom
                             finally { nearby.Free(); }
                             if (doorNearby) continue;
                             int clear = 0;
-                            if (map.CanSpawnMobile(x - 1, y, z)) clear++;
-                            if (map.CanSpawnMobile(x + 1, y, z)) clear++;
-                            if (map.CanSpawnMobile(x, y - 1, z)) clear++;
-                            if (map.CanSpawnMobile(x, y + 1, z)) clear++;
-                            if (clear < 3) continue;
+                            if (HasAdjacentAccess(map, loc, -1, 0)) clear++;
+                            if (HasAdjacentAccess(map, loc, 1, 0)) clear++;
+                            if (HasAdjacentAccess(map, loc, 0, -1)) clear++;
+                            if (HasAdjacentAccess(map, loc, 0, 1)) clear++;
+                            if (clear < 2) continue;
 
                             MiniSoulForge forge = null;
                             try
@@ -148,6 +149,21 @@ namespace Server.Custom
             return Math.Max(Math.Abs(x - BritainInn.X), Math.Abs(y - BritainInn.Y));
         }
 
+        // Native mobile LOS starts 14 units above the ground. A ground-level
+        // point-to-point ray intersects ordinary land and rejects valid plazas.
+        private static bool ServiceEyeSight(Map map, Point3D origin, Point3D destination)
+        {
+            return map.LineOfSight(new Point3D(origin.X, origin.Y, origin.Z + 14),
+                new Point3D(destination.X, destination.Y, destination.Z + 14));
+        }
+
+        private static bool HasAdjacentAccess(Map map, Point3D loc, int dx, int dy)
+        {
+            for (int dz = -2; dz <= 2; dz++)
+                if (map.CanFit(loc.X + dx, loc.Y + dy, loc.Z + dz, 16, true, false, true)) return true;
+            return false;
+        }
+
         private static int ServiceDistance(int x, int y)
         {
             return Math.Max(Math.Abs(x - BritainServiceCenter.X), Math.Abs(y - BritainServiceCenter.Y));
@@ -180,6 +196,8 @@ namespace Server.Custom
                     occupied.Add(mobile.Location);
             }
 
+            int fitRejected = 0, regionRejected = 0, houseRejected = 0, sightRejected = 0,
+                spacingRejected = 0, doorRejected = 0, accessRejected = 0;
             // Search around the visible plaza, keeping the player's center tile,
             // doorways and walking space free. Prefer near positions at Z20.
             for (int radius = 2; radius <= 12; radius++)
@@ -195,10 +213,10 @@ namespace Server.Custom
                         {
                             if (Math.Abs(z - BritainServiceCenter.Z) > 5) continue;
                             var loc = new Point3D(x, y, z);
-                            if (!map.CanSpawnMobile(loc) || !map.CanFit(loc, 16, true, true)
-                                || !Region.Find(loc, map).IsPartOf<Server.Regions.GuardedRegion>()
-                                || BaseHouse.FindHouseAt(loc, map, 16) != null
-                                || !map.LineOfSight(BritainServiceCenter, loc)) continue;
+                            if (!map.CanFit(loc, 16, true, true)) { fitRejected++; continue; }
+                            if (!Region.Find(loc, map).IsPartOf<Server.Regions.GuardedRegion>()) { regionRejected++; continue; }
+                            if (BaseHouse.FindHouseAt(loc, map, 16) != null) { houseRejected++; continue; }
+                            if (!ServiceEyeSight(map, BritainServiceCenter, loc)) { sightRejected++; continue; }
 
                             bool near = false;
                             foreach (Point3D other in occupied)
@@ -209,7 +227,7 @@ namespace Server.Custom
                                     break;
                                 }
                             }
-                            if (near) continue;
+                            if (near) { spacingRejected++; continue; }
 
                             bool doorNearby = false;
                             var items = map.GetItemsInRange(loc, 1);
@@ -223,14 +241,14 @@ namespace Server.Custom
                                     }
                             }
                             finally { items.Free(); }
-                            if (doorNearby) continue;
+                            if (doorNearby) { doorRejected++; continue; }
 
                             int clear = 0;
-                            if (map.CanSpawnMobile(x - 1, y, z)) clear++;
-                            if (map.CanSpawnMobile(x + 1, y, z)) clear++;
-                            if (map.CanSpawnMobile(x, y - 1, z)) clear++;
-                            if (map.CanSpawnMobile(x, y + 1, z)) clear++;
-                            if (clear < 3) continue;
+                            if (HasAdjacentAccess(map, loc, -1, 0)) clear++;
+                            if (HasAdjacentAccess(map, loc, 1, 0)) clear++;
+                            if (HasAdjacentAccess(map, loc, 0, -1)) clear++;
+                            if (HasAdjacentAccess(map, loc, 0, 1)) clear++;
+                            if (clear < 2) { accessRejected++; continue; }
 
                             T npc = existing;
                             try
@@ -243,8 +261,8 @@ namespace Server.Custom
                                 npc.MoveToWorld(loc, map);
                                 npc.Home = loc;
                                 npc.RangeHome = 1;
-                                Console.WriteLine("BeginnerServices: {0} {1} at requested plaza {2}.",
-                                    existing == null ? "placed" : "relocated", label, loc);
+                                Console.WriteLine("BeginnerServices: {0} {1} at requested plaza {2} map={3}.",
+                                    existing == null ? "placed" : "relocated", typeof(T).Name, loc, map);
                                 return;
                             }
                             catch (Exception ex)
@@ -258,7 +276,8 @@ namespace Server.Custom
                     }
                 }
             }
-            Console.WriteLine("BeginnerServices: no safe requested plaza tile for {0}; existing NPC preserved.", label);
+            Console.WriteLine("BeginnerServices: no safe plaza tile for {0} map={1}; fit={2} region={3} house={4} sight={5} spacing={6} door={7} access={8}; existing NPC preserved.",
+                typeof(T).Name, map, fitRejected, regionRejected, houseRejected, sightRejected, spacingRejected, doorRejected, accessRejected);
         }
 
         private static void Place(BaseCreature npc, int side)
