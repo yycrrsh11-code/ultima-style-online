@@ -60,6 +60,7 @@ namespace Server.Custom
         {
             EnsureDefaults();
             OrdinaryArtifactDrops.Register();
+            PetCare.Register();
             CommandSystem.Register("DungeonTravel", AccessLevel.Player, OpenPlayerMenu);
             CommandSystem.Register("DungeonTravelAdmin", AccessLevel.Administrator, OpenAdminMenu);
         }
@@ -391,7 +392,9 @@ namespace Server.Custom
             int count = _page == 0 ? DungeonTravel.TownCount : _page == 1 ? DungeonTravel.Destinations.Count : 1;
             _offset = Math.Max(0, Math.Min(offset, Math.Max(0, (count - 1) / PageSize) * PageSize));
             AddPage(0);
-            AddBackground(0, 0, 360, 366, 5054);
+            AddBackground(0, 0, 360, 396, 5054);
+            AddButton(20, 363, 4005, 4007, 1006, GumpButtonType.Reply, 0);
+            AddLabel(55, 363, 1153, "펫 관리");
             AddLabel(20, 12, 1153, "순간이동");
             AddButton(180, 12, 4005, 4007, 1004, GumpButtonType.Reply, 0);
             AddLabel(215, 12, 1153, "전체 지역 정보");
@@ -454,7 +457,9 @@ namespace Server.Custom
             PlayerMobile player = sender.Mobile as PlayerMobile;
             if (player == null || player.Deleted)
                 return;
-            if (info.ButtonID == 1004)
+            if (info.ButtonID == 1006)
+                player.SendGump(new PetCareGump(player, 0));
+            else if (info.ButtonID == 1004)
                 player.SendGump(new SourceRegionCatalogGump(player, 0, 0));
             else if (info.ButtonID == 1000 || info.ButtonID == 1001 || info.ButtonID == 1005)
                 player.SendGump(new DungeonTravelGump(player, info.ButtonID == 1001 ? 1 : info.ButtonID == 1005 ? 2 : 0));
@@ -682,6 +687,7 @@ namespace Server.Custom
         // Called by native BaseCreature.OnBeforeSpawn only after its original Paragon roll.
         public static void OnSpawn(BaseCreature creature, Point3D location, Map map)
         {
+            PetCare.OnSpawn(creature, location, map);
             if (!Core.AOS || !IsWild(creature) || creature.IsParagon || creature.IsChampionSpawn ||
                 creature.GivesMLMinorArtifact || IsElite(creature) ||
                 !OrdinaryArtifactDrops.TryTier(creature.GetType(), out int tier) || !InDungeon(location, map)) return;
@@ -768,6 +774,232 @@ namespace Server.Custom
                 if (!item.Deleted && item.Parent == null) item.Delete();
                 throw;
             }
+        }
+    }
+
+
+    // Opt-in paid care; session settings intentionally reset on reconnect/restart.
+    internal static class PetCare
+    {
+        internal const int ResurrectionFee = 1000;
+        internal sealed class Settings
+        {
+            internal NetState Connection;
+            internal bool Heal, Resurrect;
+            internal DateTime NextHeal, NextResurrection;
+        }
+        private static readonly Dictionary<Serial, Settings> Options = new Dictionary<Serial, Settings>();
+        private static readonly Dictionary<Type, int> RareHits = new Dictionary<Type, int>
+        {
+            { typeof(TimberWolf), 48 }, { typeof(BlackBear), 60 }, { typeof(Hind), 29 },
+            { typeof(Drake), 258 }, { typeof(Dragon), 495 },
+            { typeof(GiantSpider), 60 }, { typeof(Scorpion), 63 }
+        };
+        internal static Settings Get(PlayerMobile owner)
+        {
+            if (!Options.TryGetValue(owner.Serial, out Settings settings) || settings.Connection != owner.NetState)
+            {
+                settings = new Settings { Connection = owner.NetState };
+                Options[owner.Serial] = settings;
+            }
+            return settings;
+        }
+        internal static bool Owned(PlayerMobile owner, BaseCreature pet)
+        {
+            return pet != null && !pet.Deleted && pet.Controlled && pet.ControlMaster == owner &&
+                !pet.Summoned && !pet.Allured && !pet.IsStabled;
+        }
+        internal static List<BaseCreature> Roster(PlayerMobile owner)
+        {
+            var pets = new List<BaseCreature>();
+            foreach (Mobile follower in owner.AllFollowers)
+                if (follower is BaseCreature pet && Owned(owner, pet)) pets.Add(pet);
+            return pets;
+        }
+        internal static void Register()
+        {
+            Timer.DelayCall(TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3), Tick);
+        }
+        internal static void OnSpawn(BaseCreature pet, Point3D location, Map map)
+        {
+            if (pet == null || pet.Controlled || pet.Summoned || pet.Allured || pet.LastOwner != null ||
+                pet.IsParagon || pet.IsChampionSpawn || !pet.Tamable || pet.HitsMaxSeed <= 0 ||
+                (map != Map.Trammel && map != Map.Felucca) ||
+                !RareHits.TryGetValue(pet.GetType(), out int maxHits)) return;
+            Region region = Region.Find(location, map);
+            if (region == null || region.IsPartOf(typeof(Server.Engines.CannedEvil.ChampionSpawnRegion))) return;
+            if (Utility.Random(200) != 0) return;
+            // Rare specimens receive a distinctive hue and top natural HP roll,
+            // never a higher pet training cap, control slot change or extra skill points.
+            pet.Hue = Utility.Random(2) == 0 ? 0x47E : 0x48D;
+            pet.HitsMaxSeed = Math.Max(pet.HitsMaxSeed, maxHits);
+            pet.Hits = pet.HitsMax;
+        }
+        private static void Tick()
+        {
+            var stale = new List<Serial>();
+            foreach (var pair in Options)
+                if (pair.Value.Connection == null || pair.Value.Connection.Mobile == null ||
+                    pair.Value.Connection.Mobile.NetState != pair.Value.Connection)
+                    stale.Add(pair.Key);
+            foreach (Serial serial in stale) Options.Remove(serial);
+            foreach (NetState state in NetState.Instances)
+            {
+                PlayerMobile owner = state.Mobile as PlayerMobile;
+                if (owner == null || owner.Deleted || owner.NetState != state || !owner.Alive || owner.Hidden ||
+                    owner.Map == null || owner.Map == Map.Internal || owner.Target != null ||
+                    owner.Spell != null || owner.Holding != null || owner.Backpack == null ||
+                    !Options.TryGetValue(owner.Serial, out Settings options) || options.Connection != state ||
+                    (!options.Heal && !options.Resurrect)) continue;
+                try { Care(owner, options); }
+                catch (Exception ex)
+                {
+                    options.Heal = options.Resurrect = false;
+                    Console.WriteLine("PetCare paused for {0}: {1}", owner.Serial, ex);
+                    owner.SendMessage("펫 자동 관리가 오류로 중지되었습니다.");
+                }
+            }
+        }
+        private static void Care(PlayerMobile owner, Settings options)
+        {
+            DateTime now = DateTime.UtcNow;
+            if (BandageContext.GetContext(owner) != null) return;
+            foreach (BaseCreature pet in Roster(owner))
+            {
+                if (pet.Map != owner.Map || !owner.InRange(pet, Bandage.Range) ||
+                    !owner.CanSee(pet) || !owner.InLOS(pet)) continue;
+                if (pet.IsDeadPet)
+                {
+                    // Paid auto-resurrection is limited to Trammel, bonded pets, safe geometry,
+                    // no ongoing combat and the native resurrection restrictions.
+                    if (!options.Resurrect || now < options.NextResurrection || !pet.IsBonded ||
+                        owner.Map != Map.Trammel || owner.Combatant != null ||
+                        !pet.Map.CanFit(pet.Location, 16, false, false) ||
+                        (pet.Region != null && pet.Region.IsPartOf("Khaldun")) ||
+                        !owner.CanBeBeneficial(pet, false, true)) continue;
+                    options.NextResurrection = now.AddSeconds(60);
+                    if (!Banker.Withdraw(owner, ResurrectionFee, false))
+                    {
+                        owner.SendMessage("펫 자동 부활: 은행 골드가 부족합니다.");
+                        return;
+                    }
+                    try
+                    {
+                        pet.ResurrectPet();
+                        if (!pet.IsDeadPet)
+                        {
+                            for (int i = 0; i < pet.Skills.Length; i++)
+                                pet.Skills[i].Base = Math.Max(0.0, pet.Skills[i].Base - 0.1);
+                            pet.PlaySound(0x214);
+                            pet.FixedEffect(0x376A, 10, 16);
+                            owner.SendMessage(0x35, "펫이 부활했습니다. 은행 골드 1,000 차감.");
+                            return;
+                        }
+                    }
+                    finally
+                    {
+                        if (pet.IsDeadPet && !Banker.Deposit(owner, ResurrectionFee, false))
+                            owner.AddToBackpack(new Gold(ResurrectionFee));
+                    }
+                    return;
+                }
+                if (!options.Heal || now < options.NextHeal || !pet.Alive || pet.IsGolem || pet.IsAnimatedDead ||
+                    (!pet.Poisoned && (long)pet.Hits * 100 >= (long)pet.HitsMax * 65) ||
+                    !owner.CanBeBeneficial(pet, false, true)) continue;
+                Bandage bandage = owner.Backpack.FindItemByType<Bandage>();
+                if (bandage == null) continue;
+                options.NextHeal = now.AddSeconds(3);
+                // Native handler checks range, consumes the actual bandage, and applies
+                // veterinary skill checks, healing delay, beneficial action and combat rules.
+                Bandage.BandageTargetRequest(bandage, owner, pet);
+                return;
+            }
+        }
+    }
+
+    internal sealed class PetCareGump : Gump
+    {
+        private readonly PlayerMobile _owner;
+        private readonly BaseCreature _pet;
+        private readonly int _index, _skillPage;
+        private static readonly Dictionary<SkillName, string> Names = new Dictionary<SkillName, string>
+        {
+            { SkillName.Wrestling, "격투" }, { SkillName.Tactics, "전술" },
+            { SkillName.Anatomy, "해부학" }, { SkillName.MagicResist, "마법 저항" },
+            { SkillName.Magery, "마법" }, { SkillName.EvalInt, "지능 평가" },
+            { SkillName.Meditation, "명상" }, { SkillName.Focus, "집중" },
+            { SkillName.Poisoning, "독술" }, { SkillName.Necromancy, "강령술" },
+            { SkillName.Chivalry, "기사도" }, { SkillName.Bushido, "무사도" },
+            { SkillName.Ninjitsu, "인술" }, { SkillName.Mysticism, "신비술" },
+            { SkillName.Spellweaving, "주문 직조" }, { SkillName.Healing, "치료" },
+            { SkillName.Veterinary, "수의학" }, { SkillName.DetectHidden, "은신 탐지" },
+            { SkillName.Parry, "방어" }, { SkillName.Swords, "검술" },
+            { SkillName.Fencing, "창술" }, { SkillName.Macing, "둔기술" },
+            { SkillName.Archery, "궁술" }, { SkillName.Tracking, "추적" },
+            { SkillName.Hiding, "은신" }, { SkillName.Stealth, "잠행" }
+        };
+        public PetCareGump(PlayerMobile owner, int index, int skillPage = 0) : base(30, 30)
+        {
+            _owner = owner;
+            var pets = PetCare.Roster(owner);
+            _index = Math.Max(0, Math.Min(index, pets.Count - 1));
+            _pet = pets.Count == 0 ? null : pets[_index];
+            var opts = PetCare.Get(owner);
+            AddPage(0); AddBackground(0, 0, 380, 464, 5054);
+            AddLabel(18, 12, 1153, "펫 관리 / 접속 중 설정");
+            AddButton(18, 38, 4005, 4007, 10, GumpButtonType.Reply, 0);
+            AddLabel(53, 38, opts.Heal ? 63 : 1153, "자동 붕대 치료: " + (opts.Heal ? "켜짐" : "꺼짐"));
+            AddButton(18, 62, 4005, 4007, 11, GumpButtonType.Reply, 0);
+            AddLabel(53, 62, opts.Resurrect ? 63 : 1153, "자동 부활(1,000G): " + (opts.Resurrect ? "켜짐" : "꺼짐"));
+            AddLabel(18, 86, 1153, "부활: 트라멜 / 유대 펫 / 비전투 / 숙련도 -0.1");
+            var skills = new List<int>();
+            if (_pet != null)
+            {
+                for (int i = 0; i < _pet.Skills.Length; i++) if (_pet.Skills[i].Base > 0) skills.Add(i);
+                AddLabel(18, 112, 63, String.Format("{0}/{1}  {2} {3}", _index + 1, pets.Count, _pet.Name, _pet.IsDeadPet ? "(사망)" : ""));
+                AddLabel(18, 134, 1153, String.Format("체력 {0}/{1}  마나 {2}/{3}  기력 {4}/{5}", _pet.Hits, _pet.HitsMax, _pet.Mana, _pet.ManaMax, _pet.Stam, _pet.StamMax));
+                AddLabel(18, 156, 1153, String.Format("힘 {0}  민첩 {1}  지능 {2}  충성 {3}", _pet.Str, _pet.Dex, _pet.Int, _pet.Loyalty));
+                AddLabel(18, 178, 1153, String.Format("물리 {0}  화염 {1}  냉기 {2}  독 {3}  에너지 {4}", _pet.PhysicalResistance, _pet.FireResistance, _pet.ColdResistance, _pet.PoisonResistance, _pet.EnergyResistance));
+                AddLabel(18, 200, 1153, String.Format("공격 {0}~{1}  슬롯 {2}  유대 {3}", _pet.DamageMin, _pet.DamageMax, _pet.ControlSlots, _pet.IsBonded ? "완료" : "미완료"));
+                var profile = _pet.TrainingProfile;
+                AddLabel(18, 222, 1153, profile != null && profile.TrainingProgressMax > 0
+                    ? String.Format("훈련 진행 {0:0.0}%", 100 * profile.TrainingProgress / profile.TrainingProgressMax)
+                    : "훈련 진행 정보 없음");
+            }
+            else AddLabel(18, 112, 1153, "현재 소유한 활동 펫이 없습니다.");
+            int pages = Math.Max(1, (skills.Count + 7) / 8);
+            _skillPage = Math.Max(0, Math.Min(skillPage, pages - 1));
+            if (_pet != null)
+            {
+                for (int i = 0; i < 8 && _skillPage * 8 + i < skills.Count; i++)
+                {
+                    int id = skills[_skillPage * 8 + i];
+                    Skill skill = _pet.Skills[id];
+                    string name = Names.TryGetValue((SkillName)id, out string ko) ? ko : skill.Name;
+                    AddLabel(18 + (i / 4) * 180, 250 + (i % 4) * 22, 1153, String.Format("{0} {1:0.0}", name, skill.Base));
+                }
+                if (_skillPage > 0) { AddButton(18, 345, 4014, 4016, 3, GumpButtonType.Reply, 0); AddLabel(53, 345, 1153, "기술 이전"); }
+                AddLabel(172, 345, 1153, String.Format("{0}/{1}", _skillPage + 1, pages));
+                if (_skillPage + 1 < pages) { AddButton(245, 345, 4005, 4007, 4, GumpButtonType.Reply, 0); AddLabel(280, 345, 1153, "기술 다음"); }
+                if (_index > 0) { AddButton(18, 375, 4014, 4016, 1, GumpButtonType.Reply, 0); AddLabel(53, 375, 1153, "이전 펫"); }
+                if (_index + 1 < pets.Count) { AddButton(245, 375, 4005, 4007, 2, GumpButtonType.Reply, 0); AddLabel(280, 375, 1153, "다음 펫"); }
+            }
+            AddButton(18, 420, 4017, 4019, 5, GumpButtonType.Reply, 0);
+            AddLabel(53, 420, 1153, "이동 메뉴");
+            AddButton(245, 420, 4005, 4007, 6, GumpButtonType.Reply, 0);
+            AddLabel(280, 420, 1153, "새로고침");
+        }
+        public override void OnResponse(NetState sender, RelayInfo info)
+        {
+            if (sender.Mobile != _owner || _owner.Deleted) return;
+            int id = info.ButtonID;
+            if (id == 0) return;
+            if (id == 5) { _owner.SendGump(new DungeonTravelGump(_owner)); return; }
+            var opts = PetCare.Get(_owner);
+            if (id == 10) opts.Heal = !opts.Heal;
+            if (id == 11) opts.Resurrect = !opts.Resurrect;
+            _owner.SendGump(new PetCareGump(_owner, _index + (id == 1 ? -1 : id == 2 ? 1 : 0),
+                id == 1 || id == 2 ? 0 : _skillPage + (id == 3 ? -1 : id == 4 ? 1 : 0)));
         }
     }
 
