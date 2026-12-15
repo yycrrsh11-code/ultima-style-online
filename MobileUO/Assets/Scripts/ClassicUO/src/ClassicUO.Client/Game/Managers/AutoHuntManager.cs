@@ -80,6 +80,7 @@ namespace ClassicUO.Game.Managers
         private readonly List<AutoHuntPetSnapshot> _petRoster = new List<AutoHuntPetSnapshot>();
         private readonly Dictionary<uint, uint> _petAttackTargets = new Dictionary<uint, uint>();
         private readonly Dictionary<uint, long> _petAttackRetryAt = new Dictionary<uint, long>();
+        private readonly Dictionary<uint, uint> _pendingAutomaticPetAttacks = new Dictionary<uint, uint>();
         private readonly Dictionary<uint, long> _petBandageCureCooldown = new Dictionary<uint, long>();
         private readonly Dictionary<uint, RetreatProgress> _retreatingPets = new Dictionary<uint, RetreatProgress>();
         private readonly Dictionary<uint, BardTargetStatus> _bardTargetStatuses = new Dictionary<uint, BardTargetStatus>();
@@ -363,6 +364,7 @@ namespace ClassicUO.Game.Managers
             _discordanceTargetSerial = 0;
             _petAttackTargets.Clear();
             _petAttackRetryAt.Clear();
+            _pendingAutomaticPetAttacks.Clear();
             _petBandageCureCooldown.Clear();
             _retreatingPets.Clear();
             _bardTargetStatuses.Clear();
@@ -533,6 +535,8 @@ namespace ClassicUO.Game.Managers
             }
             foreach (uint serial in _petAttackRetryAt.Keys.Where(serial => !IsOwnedPetSerial(serial)).ToArray())
                 _petAttackRetryAt.Remove(serial);
+            foreach (uint serial in _pendingAutomaticPetAttacks.Keys.Where(serial => !IsOwnedPetSerial(serial)).ToArray())
+                _pendingAutomaticPetAttacks.Remove(serial);
         }
 
         public void ReceiveBardStatus(uint serial, bool discordanceActive, bool pacified)
@@ -721,6 +725,7 @@ namespace ClassicUO.Game.Managers
             }
 
             NotifyManualInput();
+            _pendingAutomaticPetAttacks.Remove(serial);
             _petAttackTargets.Remove(serial);
             Settings.PetSelectionConfigured = true;
             if (!Settings.SelectedPetSerials.Remove(serial))
@@ -746,6 +751,7 @@ namespace ClassicUO.Game.Managers
             }
 
             NotifyManualInput();
+            _pendingAutomaticPetAttacks.Remove(serial);
             _petAttackTargets.Remove(serial);
             uint targetSerial = order == AutoHuntPetOrder.Attack
                 && _world.Mobiles.TryGetValue(_targetSerial, out Mobile target)
@@ -791,6 +797,8 @@ namespace ClassicUO.Game.Managers
 
             if (!accepted)
             {
+                if (_pendingAutomaticPetAttacks.TryGetValue(serial, out uint pendingTarget) && pendingTarget == targetSerial)
+                    _pendingAutomaticPetAttacks.Remove(serial);
                 if (_petAttackTargets.TryGetValue(serial, out uint requestedTarget) && requestedTarget == targetSerial)
                 {
                     _petAttackTargets.Remove(serial);
@@ -802,11 +810,18 @@ namespace ClassicUO.Game.Managers
 
             if (order == (byte)AutoHuntPetOrder.Attack + 1 && targetSerial != 0)
             {
-                _petAttackTargets[serial] = targetSerial;
-                _petAttackRetryAt.Remove(serial);
+                // Manual or late acknowledgements must not certify a new automatic order.
+                if (IsRunning && _pendingAutomaticPetAttacks.TryGetValue(serial, out uint expected)
+                    && expected == targetSerial)
+                {
+                    _pendingAutomaticPetAttacks.Remove(serial);
+                    _petAttackTargets[serial] = targetSerial;
+                    _petAttackRetryAt.Remove(serial);
+                }
             }
             else
             {
+                _pendingAutomaticPetAttacks.Remove(serial);
                 _petAttackTargets.Remove(serial);
             }
 
@@ -839,6 +854,7 @@ namespace ClassicUO.Game.Managers
 
             if (order != AutoHuntPetOrder.Attack)
             {
+                _pendingAutomaticPetAttacks.Remove(serial);
                 _petAttackTargets.Remove(serial);
             }
 
@@ -910,6 +926,9 @@ namespace ClassicUO.Game.Managers
             ClearPendingToolAction();
             ClearPendingBardAction();
             ClearPendingBardStatus();
+            _pendingAutomaticPetAttacks.Clear();
+            _petAttackTargets.Clear();
+            _petAttackRetryAt.Clear();
             State = AutoHuntState.Paused;
             _lastReason = reason;
             _action = "일시정지";
@@ -949,6 +968,7 @@ namespace ClassicUO.Game.Managers
         public void Stop(string reason, bool returnToStart = false)
         {
             _manualPetOrders.Clear();
+            _pendingAutomaticPetAttacks.Clear();
             ClearAutomaticAttack();
             if (!IsActive && State != AutoHuntState.Paused)
             {
@@ -1380,6 +1400,7 @@ namespace ClassicUO.Game.Managers
                 _petRosterReceived = false;
                 _petAttackTargets.Clear();
                 _petAttackRetryAt.Clear();
+            _pendingAutomaticPetAttacks.Clear();
                 _petBandageCureCooldown.Clear();
                 _retreatingPets.Clear();
                 _bardTargetStatuses.Clear();
@@ -1466,6 +1487,17 @@ namespace ClassicUO.Game.Managers
                 if (deadPet != null && Settings.StopOnPetDeath)
                 {
                     Stop(deadPet.Name + " 사망: 자동사냥을 중단했습니다");
+                    return;
+                }
+                // Server roster may include a pet outside the local mobile cache.
+                // Do not silently continue when its confirmed health is critical.
+                AutoHuntPetSnapshot unseenCritical = _petRoster.FirstOrDefault(pet =>
+                    IsPetSelected(pet.Serial) && !pet.IsDead && pet.HitsMax > 0
+                    && pet.HealthPercent <= Settings.PetStopAtPercent
+                    && _world.Mobiles.Get(pet.Serial) == null);
+                if (unseenCritical != null)
+                {
+                    Stop(unseenCritical.Name + " 위험 체력 및 위치 미확인: 자동사냥을 중단했습니다");
                     return;
                 }
             }
@@ -2519,8 +2551,11 @@ namespace ClassicUO.Game.Managers
                     _petAttackRetryAt[pet.Serial] = Now + 3000;
                     State = AutoHuntState.PetCommand;
                     _action = pet.Name + " 공격 명령";
-                    if (!SendAutomaticPetOrder(pet, AutoHuntPetOrder.Attack, target.Serial))
+                    if (SendAutomaticPetOrder(pet, AutoHuntPetOrder.Attack, target.Serial))
+                        _pendingAutomaticPetAttacks[pet.Serial] = target.Serial;
+                    else
                     {
+                        _pendingAutomaticPetAttacks.Remove(pet.Serial);
                         _lastReason = pet.Name + " 공격 명령을 전송하지 못했습니다";
                     }
                     _nextAction = Now + ActionIntervalMs;
@@ -4203,7 +4238,8 @@ namespace ClassicUO.Game.Managers
 
         private bool SendAutomaticPetOrder(AutoHuntPetSnapshot snapshot, AutoHuntPetOrder order, uint targetSerial)
         {
-            if (snapshot == null || !IsOwnedPetSerial(snapshot.Serial) || !NetClient.Socket.IsConnected)
+            if (!IsPetRosterFresh || snapshot == null || snapshot.IsDead || !IsPetSelected(snapshot.Serial)
+                || !IsOwnedPetSerial(snapshot.Serial) || !NetClient.Socket.IsConnected)
             {
                 return false;
             }
