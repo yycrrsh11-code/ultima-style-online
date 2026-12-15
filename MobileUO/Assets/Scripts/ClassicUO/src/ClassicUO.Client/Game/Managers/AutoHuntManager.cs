@@ -390,11 +390,9 @@ namespace ClassicUO.Game.Managers
                     Stop("서버 자동사냥 행동 검증 실패로 중단했습니다");
                 return;
             }
-            if (operation == 3 && token == 0)
-            {
-                _serverSessionToken = 0;
-                _awaitingServerSession = false;
-            }
+            // EndServerSession already cleared the local token. A delayed stop
+            // acknowledgement can arrive after a new start request; it must not
+            // cancel that new request or clear its session token.
         }
 
         public void RefreshPetRoster()
