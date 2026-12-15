@@ -28,6 +28,7 @@ public class DownloadState : IState
     private DownloaderBase downloader;
     private UnityWebRequest listingRequest;
     private bool isActive;
+    private bool resumeOnButton;
     private const string H_REF_PATTERN = @"<a\shref=[^>]*>([^<]*)<\/a>";
 
     public DownloadState(DownloadPresenter downloadPresenter)
@@ -52,12 +53,22 @@ public class DownloadState : IState
 
     private void OnBackButtonPressed()
     {
+        if (resumeOnButton && isActive)
+        {
+            resumeOnButton = false;
+            downloader?.Dispose();
+            downloader = null;
+            downloadPresenter.ClearFileList();
+            StartDirectoryDownloader();
+            return;
+        }
         StateManager.GoToState<ServerConfigurationState>();
     }
 
     public void Enter()
     {
         isActive = true;
+        resumeOnButton = false;
         Screen.sleepTimeout = SleepTimeout.NeverSleep;
         serverConfiguration = ServerConfigurationModel.ActiveConfiguration;
         if (serverConfiguration == null ||
@@ -459,6 +470,9 @@ public class DownloadState : IState
 
     private void StartDirectoryDownloader()
     {
+        resumeOnButton = false;
+        if (int.TryParse(serverConfiguration.FileDownloadServerPort, out int port) && IsUltimaStyleOnlineFileServer(serverConfiguration.FileDownloadServerUrl, port))
+            downloadPresenter.PrepareResourceDownload();
         downloader = new DirectoryDownloader();
         downloader.Initialize(this, serverConfiguration, downloadPresenter);
     }
@@ -484,13 +498,17 @@ public class DownloadState : IState
     {
         Debug.LogError(error);
         //Stop downloads
-        downloadPresenter.ShowError(error);
+        resumeOnButton = serverConfiguration != null && downloader is DirectoryDownloader &&
+            int.TryParse(serverConfiguration.FileDownloadServerPort, out int port) &&
+            IsUltimaStyleOnlineFileServer(serverConfiguration.FileDownloadServerUrl, port);
+        downloadPresenter.ShowError(error, resumeOnButton);
         downloadPresenter.ClearFileList();
     }
 
     public void Exit()
     {
         isActive = false;
+        resumeOnButton = false;
         listingRequest?.Abort();
         listingRequest?.Dispose();
         listingRequest = null;
