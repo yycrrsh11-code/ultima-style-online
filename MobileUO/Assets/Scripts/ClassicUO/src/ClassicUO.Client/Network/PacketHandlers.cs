@@ -4961,14 +4961,15 @@ namespace ClassicUO.Network
                 }
             }
 
+            // Automation uses the native message ID, independent of installed translations.
+            world.AutoHuntManager?.ReceiveCliloc(serial, (int)cliloc);
+
             string text = Client.Game.UO.FileManager.Clilocs.Translate((int)cliloc, arguments);
 
             if (text == null)
             {
                 return;
             }
-
-            world.AutoHuntManager?.ReceiveCliloc(serial, (int)cliloc);
 
             if (!string.IsNullOrWhiteSpace(affix))
             {
