@@ -24,6 +24,7 @@ namespace Server.Custom
             });
             Timer.DelayCall(TimeSpan.FromSeconds(10), EnsureNpcs);
             Timer.DelayCall(TimeSpan.FromSeconds(20), BritainOutskirtsSpawns.Ensure);
+            Timer.DelayCall(TimeSpan.FromSeconds(25), MissingWorldCreatureSpawns.Begin);
         }
 
         private static void EnsureNpcs()
@@ -384,6 +385,224 @@ namespace Server.Custom
                 }
             }
             return true;
+        }
+    }
+
+
+    // Restore ordinary missing creature spawners from the upstream world files.
+    // Never replace a saved spawner, reset the world, or activate event scripts.
+    internal static class MissingWorldCreatureSpawns
+    {
+        private const int BatchSize = 24;
+        private static readonly string[] Files =
+        {
+            "trammel.xml", "felucca.xml", "ilshenar.xml", "malas.xml",
+            "tokuno.xml", "termur.xml", "Eodon.xml", "solenhives.xml",
+            "twistedweald.xml", "underworld.xml", "GravewaterLake.xml"
+        };
+        private static readonly Queue<SourceRow> Pending = new Queue<SourceRow>();
+        private static bool _started;
+        private static int _existing, _added, _failed, _special, _cemeteryAdded;
+        private sealed class SourceRow
+        {
+            internal System.Xml.XmlElement Xml;
+            internal string File, Id, Name;
+            internal Map Map;
+            internal int X, Y, Z;
+            internal bool Cemetery;
+        }
+
+        private static string Value(System.Xml.XmlElement row, string field)
+        {
+            return row[field] == null ? string.Empty : row[field].InnerText.Trim();
+        }
+
+        private static string PositionKey(Map map, int x, int y)
+        {
+            return map.MapID + ":" + x + ":" + y;
+        }
+
+        // Linked triggers, special scripted object rows and inactive rows require
+        // their native quest/event generator; don't blindly instantiate them.
+        private static bool OrdinaryCreatureRow(System.Xml.XmlElement row)
+        {
+            if (!string.Equals(Value(row, "IsRunning"), "True", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(Value(row, "InContainer"), "True", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(Value(row, "ExternalTriggering"), "True", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(Value(row, "SpawnOnTrigger"), "True", StringComparison.OrdinalIgnoreCase))
+                return false;
+            foreach (string field in new[] { "SetPropertyItemName", "ObjectPropertyItemName", "ObjectPropertyName",
+                "ProximityMessage", "ItemTriggerName", "NoItemTriggerName", "SpeechTrigger",
+                "MobTriggerName", "MobPropertyName", "PlayerPropertyName", "SkillTrigger", "ConfigFile", "Waypoint" })
+                if (!string.IsNullOrEmpty(Value(row, field))) return false;
+            if (int.TryParse(Value(row, "ProximityRange"), out int proximity) && proximity >= 0) return false;
+            if (int.TryParse(Value(row, "SequentialSpawning"), out int sequence) && sequence >= 0) return false;
+            var objects = XmlSpawner.SpawnObject.LoadSpawnObjectsFromString2(Value(row, "Objects2"));
+            if (objects == null || objects.Length == 0) return false;
+            foreach (var obj in objects)
+            {
+                string name = obj.TypeName;
+                if (string.IsNullOrWhiteSpace(name)) return false;
+                foreach (char c in name)
+                    if (!char.IsLetterOrDigit(c) && c != '_' && c != '.') return false;
+                Type type = ScriptCompiler.FindTypeByName(name);
+                if (type == null || type.IsAbstract || !typeof(BaseCreature).IsAssignableFrom(type)
+                    || typeof(BaseVendor).IsAssignableFrom(type)) return false;
+            }
+            return true;
+        }
+
+        internal static void Begin()
+        {
+            if (_started) return;
+            _started = true;
+            if (System.IO.File.Exists("Saves/Misc/DisableMissingSpawnRepair"))
+            {
+                Console.WriteLine("MissingWorldCreatureSpawns: disabled by operator.");
+                return;
+            }
+            var graveyard = new List<SourceRow>();
+            var other = new List<SourceRow>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string file in Files)
+            {
+                try
+                {
+                    string path = System.IO.Path.Combine("Spawns", file);
+                    if (!System.IO.File.Exists(path))
+                    {
+                        Console.WriteLine("MissingWorldCreatureSpawns: source not found: {0}", path);
+                        continue;
+                    }
+                    var doc = new System.Xml.XmlDocument { XmlResolver = null };
+                    var settings = new System.Xml.XmlReaderSettings
+                    {
+                        DtdProcessing = System.Xml.DtdProcessing.Prohibit, XmlResolver = null,
+                        MaxCharactersInDocument = 25000000
+                    };
+                    using (var reader = System.Xml.XmlReader.Create(path, settings)) doc.Load(reader);
+                    int accepted = 0;
+                    foreach (System.Xml.XmlNode node in doc.SelectNodes("/Spawns/Points"))
+                    {
+                        if (!(node is System.Xml.XmlElement row)) continue;
+                        try
+                        {
+                            if (!OrdinaryCreatureRow(row)) { _special++; continue; }
+                            if (!Guid.TryParse(Value(row, "UniqueId"), out Guid id)
+                                || !int.TryParse(Value(row, "CentreX"), out int x)
+                                || !int.TryParse(Value(row, "CentreY"), out int y)
+                                || !int.TryParse(Value(row, "CentreZ"), out int z)) { _failed++; continue; }
+                            Map map = Map.Parse(Value(row, "Map"));
+                            if (map == null || map == Map.Internal || x < 0 || y < 0
+                                || x >= map.Width || y >= map.Height) { _failed++; continue; }
+                            if (!seen.Add(id.ToString())) continue;
+                            bool cemetery = (map == Map.Trammel || map == Map.Felucca)
+                                && x >= 1333 && x < 1417 && y >= 1441 && y < 1523;
+                            var entry = new SourceRow { Xml = row, File = file, Id = id.ToString(),
+                                Name = Value(row, "Name"), Map = map, X = x, Y = y, Z = z, Cemetery = cemetery };
+                            (cemetery ? graveyard : other).Add(entry);
+                            accepted++;
+                        }
+                        catch (Exception ex)
+                        {
+                            _failed++;
+                            Console.WriteLine("MissingWorldCreatureSpawns: row skipped in {0}: {1}", file, ex.Message);
+                        }
+                    }
+                    Console.WriteLine("MissingWorldCreatureSpawns: {0}: {1} ordinary source rows.", file, accepted);
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine("MissingWorldCreatureSpawns: {0}: {1}", file, ex.Message);
+                }
+            }
+            foreach (var row in graveyard) Pending.Enqueue(row);
+            foreach (var row in other) Pending.Enqueue(row);
+            Console.WriteLine("MissingWorldCreatureSpawns: queued {0}, Britain cemetery={1}, excluded special/noncreature={2}.",
+                Pending.Count, graveyard.Count, _special);
+            Timer.DelayCall(TimeSpan.FromSeconds(1), Process);
+        }
+
+        private static void Process()
+        {
+            try
+            {
+                if (World.Saving) return;
+                var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var nativePositions = new HashSet<string>(StringComparer.Ordinal);
+                var xmlPositions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (Item item in World.Items.Values)
+                {
+                    if (item == null || item.Deleted) continue;
+                    if (item is XmlSpawner xml)
+                    {
+                        if (!string.IsNullOrEmpty(xml.UniqueId)) ids.Add(xml.UniqueId);
+                        if (item.Map != null && item.Map != Map.Internal)
+                            xmlPositions.Add(PositionKey(item.Map, item.X, item.Y) + ":" + item.Z + ":" + item.Name);
+                    }
+                    else if (item is Spawner && item.Map != null && item.Map != Map.Internal)
+                        nativePositions.Add(PositionKey(item.Map, item.X, item.Y));
+                }
+
+                var batch = new List<SourceRow>();
+                var doc = new System.Xml.XmlDocument();
+                var root = doc.CreateElement("Spawns");
+                doc.AppendChild(root);
+                // Limit expensive native imports, not cheap existing-row lookups.
+                while (Pending.Count > 0 && batch.Count < BatchSize)
+                {
+                    var row = Pending.Dequeue();
+                    string pos = PositionKey(row.Map, row.X, row.Y);
+                    if (ids.Contains(row.Id) || nativePositions.Contains(pos)
+                        || xmlPositions.Contains(pos + ":" + row.Z + ":" + row.Name))
+                    {
+                        _existing++;
+                        continue;
+                    }
+                    // Existing spawners are excluded BEFORE calling the native
+                    // loader (which would otherwise replace matching GUIDs).
+                    batch.Add(row);
+                    root.AppendChild(doc.ImportNode(row.Xml, true));
+                }
+
+                if (batch.Count > 0)
+                {
+                    using (var stream = new System.IO.MemoryStream())
+                    {
+                        doc.Save(stream);
+                        stream.Position = 0;
+                        XmlSpawner.XmlLoadFromStream(stream, "missing-world-creatures.xml", string.Empty,
+                            null, Point3D.Zero, Map.Internal, false, 0, false, out int maps, out int processed);
+                    }
+                    // Verify real registered GUIDs, rather than trusting the loader counter.
+                    var current = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (Item item in World.Items.Values)
+                        if (item is XmlSpawner xml && !xml.Deleted && !string.IsNullOrEmpty(xml.UniqueId))
+                            current.Add(xml.UniqueId);
+                    foreach (var row in batch)
+                    {
+                        if (current.Contains(row.Id))
+                        {
+                            _added++;
+                            if (row.Cemetery) _cemeteryAdded++;
+                        }
+                        else _failed++;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _failed++;
+                Console.WriteLine("MissingWorldCreatureSpawns: batch failed safely: {0}", ex);
+            }
+            finally
+            {
+                if (Pending.Count > 0)
+                    Timer.DelayCall(TimeSpan.FromSeconds(1), Process);
+                else
+                    Console.WriteLine("MissingWorldCreatureSpawns: completed existing={0}, restored={1}, failed={2}, excluded={3}, Britain cemetery restored={4}.",
+                        _existing, _added, _failed, _special, _cemeteryAdded);
+            }
         }
     }
 
