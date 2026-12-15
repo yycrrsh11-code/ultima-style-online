@@ -146,6 +146,7 @@ namespace ClassicUO.Game.UI.Gumps
         public override void OnButtonClick(int buttonID)
         {
             AutoHuntSettings settings = World.AutoHuntManager.Settings;
+            if (World.AutoHuntManager.IsActive && (buttonID == ButtonRadiusDown || buttonID == ButtonRadiusUp || buttonID == ButtonCenter)) return;
             switch (buttonID)
             {
                 case ButtonClose: Dispose(); return;
