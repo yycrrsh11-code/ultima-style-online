@@ -19,7 +19,9 @@ namespace ClassicUO.Game.UI.Gumps
         private readonly int _returnPage;
         private readonly bool _returnToPriority;
         private readonly string _ruleId;
+        protected override bool HasExplicitCloseButton => true;
         private readonly Label _status;
+        private readonly List<int> _visibleSpellIds = new List<int>(PageSize);
 
         public AutoHuntSpellPickerGump(World world, string ruleId, int returnPage, bool returnToPriority)
             : this(world, ruleId, returnPage, returnToPriority, 0)
@@ -32,7 +34,6 @@ namespace ClassicUO.Game.UI.Gumps
             _ruleId = ruleId;
             _returnPage = Math.Max(0, returnPage);
             _returnToPriority = returnToPriority;
-            _page = Math.Max(0, page);
             CanMove = true;
             CanCloseWithRightClick = true;
             CanCloseWithEsc = true;
@@ -45,10 +46,12 @@ namespace ClassicUO.Game.UI.Gumps
 
             List<SpellDefinition> spells = GetAvailableSpells();
             int pages = Math.Max(1, (spells.Count + PageSize - 1) / PageSize);
-            int currentPage = Math.Min(_page, pages - 1);
+            _page = Math.Max(0, Math.Min(page, pages - 1));
+            int currentPage = _page;
             for (int row = 0; row < PageSize && currentPage * PageSize + row < spells.Count; row++)
             {
                 SpellDefinition spell = spells[currentPage * PageSize + row];
+                _visibleSpellIds.Add(spell.ID);
                 int y = 42 + row * 42;
                 Add(new GumpPic(14, y, (ushort)spell.GumpIconID, 0));
                 Add(new Label(KoreanGameNames.Spell(spell.Name) + "  마나 " + spell.ManaCost, true, 0x0481, 210, 1)
@@ -89,13 +92,14 @@ namespace ClassicUO.Game.UI.Gumps
             }
 
             int row = buttonID - SelectBase;
-            int selectedIndex = _page * PageSize + row;
-            if (row < 0 || row >= PageSize || selectedIndex < 0 || selectedIndex >= spells.Count)
+            if (row < 0 || row >= _visibleSpellIds.Count) return;
+            int spellId = _visibleSpellIds[row];
+            if (!World.AutoHuntManager.CanSelectSpell(spellId))
             {
+                _status.Text = "주문 보유 상태가 바뀌었습니다. 다시 등록하세요";
                 return;
             }
-
-            SpellDefinition spell = spells[selectedIndex];
+            SpellDefinition spell = SpellDefinition.FullIndexGetSpell(spellId);
             AutoHuntTargetSelection target = spell.TargetType == TargetType.Beneficial
                 ? AutoHuntTargetSelection.Player
                 : AutoHuntTargetSelection.CurrentTarget;
@@ -152,6 +156,7 @@ namespace ClassicUO.Game.UI.Gumps
     // Manual shortcuts are deliberately independent of the auto-hunt action list.
     internal sealed class MobileQuickSlotsGump : Gump
     {
+        protected override bool HasExplicitCloseButton => true;
         private const int SlotCount = 8;
         private readonly Label _notice;
         private bool _editing;
@@ -304,7 +309,7 @@ namespace ClassicUO.Game.UI.Gumps
             {
                 long index = -(long)code - 1;
                 var skills = World.Player.Skills;
-                if (index < 0 || index >= skills.Length || skills[(int)index] == null || !skills[(int)index].IsClickable)
+                if (skills == null || index < 0 || index >= skills.Length || skills[(int)index] == null || !skills[(int)index].IsClickable)
                 {
                     _notice.Text = "사용할 수 없는 기술입니다";
                     return;
@@ -324,6 +329,7 @@ namespace ClassicUO.Game.UI.Gumps
 
     internal sealed class MobileQuickPickerGump : Gump
     {
+        protected override bool HasExplicitCloseButton => true;
         private const int PageSize = 5;
         private readonly int _slot;
         private readonly bool _spells;
@@ -405,6 +411,19 @@ namespace ClassicUO.Game.UI.Gumps
             }
             int index = _page * PageSize + id - 100;
             if (id != 5 && (id < 100 || id >= 100 + PageSize || index >= _entries.Count)) return;
+            if (_slot < 0 || _slot >= MobileQuickSlotsGump.Slots.Length) return;
+            if (id != 5)
+            {
+                int code = _entries[index];
+                if (code > 0 && !World.AutoHuntManager.CanSelectSpell(code)) return;
+                if (code < 0)
+                {
+                    long skillIndex = -(long)code - 1;
+                    var skills = World.Player?.Skills;
+                    if (skills == null || skillIndex < 0 || skillIndex >= skills.Length
+                        || skills[(int)skillIndex] == null || !skills[(int)skillIndex].IsClickable) return;
+                }
+            }
             MobileQuickSlotsGump.Slots[_slot] = id == 5 ? 0 : _entries[index];
             MobileQuickSlotsGump.SaveSettings();
             var previous = UIManager.GetGump<MobileQuickSlotsGump>();

@@ -9,6 +9,7 @@ namespace ClassicUO.Game.UI.Gumps
 {
     internal sealed class AutoHuntPetGump : Gump
     {
+        protected override bool HasExplicitCloseButton => true;
         private const int ButtonUsePets = 1;
         private const int ButtonStopOnDeath = 2;
         private const int ButtonRefresh = 3;
@@ -70,6 +71,7 @@ namespace ClassicUO.Game.UI.Gumps
             CanMove = true;
             CanCloseWithRightClick = true;
             CanCloseWithEsc = true;
+            WantUpdateSize = false;
             Width = 370;
             Height = 530;
             X = 24;
@@ -132,6 +134,7 @@ namespace ClassicUO.Game.UI.Gumps
         public override void Update()
         {
             base.Update();
+            if (IsDisposed) return;
             long now = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
             if (now >= _nextRefresh)
             {
@@ -242,7 +245,10 @@ namespace ClassicUO.Game.UI.Gumps
             SetText(_healSpellsButton.TextLabel, "회복 마법 " + OnOff(settings.UsePetHealingSpells));
             SetText(_cureSpellsButton.TextLabel, "해독 마법 " + OnOff(settings.UsePetCureSpells));
             SetText(_orderButton.TextLabel, OrderText(_order));
-            SetText(_options, $"펫 회복 {settings.PetHealAtPercent}% / 위험 {settings.PetStopAtPercent}% / 공격 재개 {settings.PetResumeAtPercent}%\n본체 회복 {settings.HealAtPercent}% / 위험 중단 {settings.StopAtPercent}%   선택 {settings.SelectedPetSerials.Count}/{manager.PetRoster.Count}");
+            SetText(_options, $"펫 회복 {settings.PetHealAtPercent}% / 위험 {settings.PetStopAtPercent}% / 재개 {settings.PetResumeAtPercent}%");
+            int selectedCount = 0;
+            foreach (AutoHuntPetSnapshot pet in manager.PetRoster)
+                if (manager.IsPetSelected(pet.Serial)) selectedCount++;
 
             _page = Clamp(_page, 0, MaxPage(manager.PetRoster.Count));
             int start = _page * PetRowsPerPage;
@@ -288,7 +294,7 @@ namespace ClassicUO.Game.UI.Gumps
 
             SetText(_pets, manager.PetRoster.Count == 0
                 ? manager.HasPetRoster ? "현재 범위에 확인된 소유 펫이 없습니다" : "서버에서 소유 펫 목록을 확인하는 중입니다"
-                : "현재 범위의 서버 소유 펫");
+                : $"선택 {selectedCount}/{manager.PetRoster.Count} · 본체 회복 {settings.HealAtPercent}% / 위험 {settings.StopAtPercent}%");
 
             SetText(_title, $"테이머 펫 관리  ({_page + 1}/{MaxPage(manager.PetRoster.Count) + 1})");
             SetText(_status, manager.LastReason);
@@ -300,7 +306,8 @@ namespace ClassicUO.Game.UI.Gumps
         {
             NiceButton button = new NiceButton(x, y, width, height, ButtonAction.Activate, text, hue: 0x0481, font: 1)
             {
-                ButtonParameter = id
+                ButtonParameter = id,
+                IsSelectable = false
             };
             Add(button);
             return button;

@@ -222,6 +222,7 @@ namespace ClassicUO.Game.Managers
         public AutoHuntState State { get; private set; } = AutoHuntState.Idle;
         public bool IsActive => State != AutoHuntState.Idle && State != AutoHuntState.Stopped;
         public bool IsRunning => IsActive && State != AutoHuntState.Paused;
+        public bool IsAwaitingServerSession => _awaitingServerSession;
         public uint CurrentTargetSerial => _targetSerial;
         public int Kills => _kills;
         public uint GoldCollected => _goldCollected;

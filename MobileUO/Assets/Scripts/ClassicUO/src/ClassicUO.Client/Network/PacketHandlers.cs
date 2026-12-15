@@ -2026,7 +2026,7 @@ namespace ClassicUO.Network
                         {
                             if (isSingleUpdate)
                             {
-                                int changeFixed = (int)realVal - skill.ValueFixed;
+                                int changeFixed = (int)baseVal - skill.BaseFixed;
 
                                 if (
                                     changeFixed != 0
@@ -2039,7 +2039,7 @@ namespace ClassicUO.Network
                                     bool korean = (Settings.GlobalSettings.UiLanguage ?? string.Empty).StartsWith("ko", StringComparison.OrdinalIgnoreCase)
                                         || string.Equals(Settings.GlobalSettings.Language, "KOR", StringComparison.OrdinalIgnoreCase);
                                     double amount = Math.Abs(changeFixed) / 10.0;
-                                    double current = realVal / 10.0;
+                                    double current = baseVal / 10.0;
                                     string skillMessage = korean
                                         ? $"{KoreanGameNames.Skill(skill.Name)} 숙련도 {amount:0.0} {(changeFixed < 0 ? "하락" : "상승")} (현재 {current:0.0})"
                                         : string.Format(
@@ -2054,8 +2054,8 @@ namespace ClassicUO.Network
                                         skillMessage,
                                         0x58,
                                         MessageType.System,
-                                        3,
-                                        false
+                                        korean ? (byte)1 : (byte)3,
+                                        korean
                                     );
                                 }
                             }

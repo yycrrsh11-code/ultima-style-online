@@ -49,8 +49,10 @@ namespace ClassicUO.Game.UI.Gumps
         }
 
         // MobileUO: added function
-        private bool ShowMobileCloseButton => CanCloseWithRightClick && (CloseButtonsEnabled ||
-            (UnityEngine.Application.isMobilePlatform && Client.Game.Scene is ClassicUO.Game.Scenes.GameScene));
+        protected virtual bool HasExplicitCloseButton => false;
+
+        private bool ShowMobileCloseButton => !HasExplicitCloseButton && CanCloseWithRightClick && (CloseButtonsEnabled ||
+            (UnityEngine.Application.isMobilePlatform && Client.Game?.Scene is ClassicUO.Game.Scenes.GameScene));
 
         private void InitCloseButton()
         {
@@ -323,7 +325,8 @@ namespace ClassicUO.Game.UI.Gumps
 
         public override void OnButtonClick(int buttonID)
         {
-            if (buttonID == MobileVirtueToggle && _mobileVirtueControls != null && !IsDisposed)
+            if (buttonID == MobileVirtueToggle && _mobileVirtueControls != null
+                && _mobileVirtueToggle != null && !_mobileVirtueToggle.IsDisposed && !IsDisposed)
             {
                 _mobileVirtueCollapsed = !_mobileVirtueCollapsed;
                 ApplyMobileVirtueLayout();

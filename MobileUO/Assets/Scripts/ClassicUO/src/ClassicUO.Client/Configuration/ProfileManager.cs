@@ -47,7 +47,7 @@ namespace ClassicUO.Configuration
             string fileToLoad = Path.Combine(path, "profile.json");
 
             ProfilePath = path;
-            CurrentProfile = ConfigurationResolver.Load<Profile>(fileToLoad, ProfileJsonContext.DefaultToUse.Profile) ?? NewFromDefault();
+            CurrentProfile = LoadProfileWithRecovery(fileToLoad) ?? NewFromDefault();
 
             CurrentProfile.Username = username;
             CurrentProfile.ServerName = servername;
@@ -104,6 +104,57 @@ namespace ClassicUO.Configuration
             }
         }
 
+        private static Profile TryReadProfile(string file)
+        {
+            if (!File.Exists(file)) return null;
+            try { return JsonSerializer.Deserialize(File.ReadAllText(file), ProfileJsonContext.DefaultToUse.Profile); }
+            catch (JsonException)
+            {
+                try { return ConfigurationResolver.Load<Profile>(file, ProfileJsonContext.DefaultToUse.Profile); }
+                catch (Exception ex) { Log.Error("Profile read failed: " + ex.Message); }
+            }
+            catch (Exception ex) { Log.Error("Profile read failed: " + ex.Message); }
+            return null;
+        }
+
+        private static Profile LoadProfileWithRecovery(string file)
+        {
+            Profile profile = TryReadProfile(file);
+            if (profile != null) return profile;
+            string folder = Path.GetDirectoryName(file);
+            profile = TryReadProfile(Path.Combine(folder, "profile.automation.tmp"))
+                ?? TryReadProfile(Path.Combine(folder, "profile.automation.bak"));
+            if (profile != null) Log.Warn("Recovered character profile from checkpoint.");
+            return profile;
+        }
+
+        internal static void WriteProfileCheckpoint(Profile profile, string folder)
+        {
+            Directory.CreateDirectory(folder);
+            string file = Path.Combine(folder, "profile.json");
+            string temporary = Path.Combine(folder, "profile.automation.tmp");
+            string backup = Path.Combine(folder, "profile.automation.bak");
+            if (TryReadProfile(file) != null) File.Copy(file, backup, true);
+            using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write))
+            {
+                byte[] bytes = System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(profile, ProfileJsonContext.DefaultToUse.Profile));
+                stream.Write(bytes, 0, bytes.Length);
+                stream.Flush(true);
+            }
+            if (!File.Exists(file)) File.Move(temporary, file);
+            else
+            {
+                try { File.Replace(temporary, file, null); }
+                catch (PlatformNotSupportedException) { File.Copy(temporary, file, true); File.Delete(temporary); }
+                catch (IOException)
+                {
+                    if (!File.Exists(temporary)) throw;
+                    File.Copy(temporary, file, true);
+                    File.Delete(temporary);
+                }
+            }
+        }
+
         private static string AutomationFingerprint(Profile profile)
         {
             string settings = JsonSerializer.Serialize(profile.AutoHunt, ProfileJsonContext.DefaultToUse.AutoHuntSettings);
@@ -123,38 +174,12 @@ namespace ClassicUO.Configuration
                 return;
             _nextAutomationCheck = now + TimeSpan.TicksPerSecond * 2;
 
-            string temporary = Path.Combine(folder, "profile.automation.tmp");
             try
             {
                 string fingerprint = AutomationFingerprint(profile);
                 if (string.Equals(fingerprint, _lastSavedAutomation, StringComparison.Ordinal))
                     return;
-
-                string file = Path.Combine(folder, "profile.json");
-                Directory.CreateDirectory(folder);
-                // Serialize to a separate file first, then replace the profile.
-                // Never truncate a valid profile merely to check for changes.
-                File.WriteAllText(temporary, JsonSerializer.Serialize(profile, ProfileJsonContext.DefaultToUse.Profile));
-                if (File.Exists(file))
-                {
-                    try
-                    {
-                        File.Replace(temporary, file, null);
-                    }
-                    catch (PlatformNotSupportedException)
-                    {
-                        // Some Unity targets do not expose atomic replacement.
-                        // Preserve the existing profile before using the supported copy API.
-                        File.Copy(file, Path.Combine(folder, "profile.automation.bak"), true);
-                        File.Copy(temporary, file, true);
-                        File.Delete(temporary);
-                    }
-                }
-                else
-                {
-                    File.Move(temporary, file);
-                }
-
+                WriteProfileCheckpoint(profile, folder);
                 _lastSavedAutomation = fingerprint;
             }
             catch (Exception ex)

@@ -12,6 +12,7 @@ namespace ClassicUO.Game.UI.Gumps
 {
     internal sealed class AutoHuntGump : Gump
     {
+        protected override bool HasExplicitCloseButton => true;
         private const int ButtonWarrior = 1;
         private const int ButtonArcher = 6;
         private const int ButtonMage = 2;
@@ -150,7 +151,7 @@ namespace ClassicUO.Game.UI.Gumps
         public override void OnButtonClick(int buttonID)
         {
             AutoHuntSettings settings = World.AutoHuntManager.Settings;
-            if (World.AutoHuntManager.IsActive && (buttonID == ButtonRadiusDown || buttonID == ButtonRadiusUp || buttonID == ButtonCenter)) return;
+            if (World.AutoHuntManager.IsActive && IsSessionLockedButton(buttonID)) return;
             _layoutDirty = true;
             switch (buttonID)
             {
@@ -239,6 +240,13 @@ namespace ClassicUO.Game.UI.Gumps
             UpdateText();
         }
 
+        private static bool IsSessionLockedButton(int id)
+        {
+            return id == ButtonRadiusDown || id == ButtonRadiusUp || id == ButtonCenter
+                || id == ButtonWarrior || id == ButtonArcher || id == ButtonMage
+                || id == ButtonTamer || id == ButtonBard || id == ButtonHybrid;
+        }
+
         private void CycleSpell(AutoHuntSettings settings)
         {
             int candidate = settings.SpellID;
@@ -313,7 +321,12 @@ namespace ClassicUO.Game.UI.Gumps
             int[] presets = { ButtonWarrior, ButtonArcher, ButtonMage, ButtonTamer, ButtonBard, ButtonHybrid };
             AutoHuntPreset[] values = { AutoHuntPreset.Warrior, AutoHuntPreset.Archer, AutoHuntPreset.Mage, AutoHuntPreset.Tamer, AutoHuntPreset.Bard, AutoHuntPreset.Hybrid };
             for (int i = 0; i < presets.Length; i++) SetToggle(presets[i], settings.Preset == values[i], false);
-            SetText(_startPauseButton.TextLabel, hunt.StatusTitle == "서버 승인 대기" ? "승인 대기" : hunt.State == AutoHuntState.Paused ? "재개" : hunt.IsRunning ? "일시정지" : "사냥 시작");
+            bool awaitingApproval = hunt.IsAwaitingServerSession;
+            _startPauseButton.IsEnabled = !awaitingApproval;
+            _stopButton.IsEnabled = active;
+            foreach (NiceButton button in _configurationButtons)
+                if (IsSessionLockedButton(button.ButtonParameter)) button.IsEnabled = !active;
+            SetText(_startPauseButton.TextLabel, awaitingApproval ? "승인 대기" : hunt.State == AutoHuntState.Paused ? "재개" : hunt.IsRunning ? "일시정지" : "사냥 시작");
         }
 
         private static void SetText(Label label, string value)
@@ -352,7 +365,7 @@ namespace ClassicUO.Game.UI.Gumps
         {
             NiceButton button = _buttons[id];
             button.IsSelected = enabled;
-            if (showText) SetText(button.TextLabel, (enabled ? "ON " : "OFF ") + _labels[id]);
+            if (showText) SetText(button.TextLabel, _labels[id] + (enabled ? " 켜짐" : " 꺼짐"));
         }
 
         private void Place(int id, int x, int y, int w, int h, bool visible = true)

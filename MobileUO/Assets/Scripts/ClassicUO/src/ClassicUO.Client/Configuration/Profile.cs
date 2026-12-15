@@ -374,7 +374,8 @@ namespace ClassicUO.Configuration
             Log.Trace($"Saving path:\t\t{path}");
 
             // Save profile settings
-            ConfigurationResolver.Save(this, Path.Combine(path, "profile.json"), ProfileJsonContext.DefaultToUse.Profile);
+            try { ProfileManager.WriteProfileCheckpoint(this, path); }
+            catch (Exception ex) { Log.Error("Profile save failed: " + ex.Message); }
 
             // Save opened gumps
             SaveGumps(world, path);

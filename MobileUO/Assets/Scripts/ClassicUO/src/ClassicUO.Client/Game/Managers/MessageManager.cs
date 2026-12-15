@@ -43,6 +43,15 @@ namespace ClassicUO.Game.Managers
     {
         private readonly World _world;
 
+        private static bool ContainsHangul(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            foreach (char ch in text)
+                if ((ch >= '\uAC00' && ch <= '\uD7A3') || (ch >= '\u1100' && ch <= '\u11FF')
+                    || (ch >= '\u3130' && ch <= '\u318F')) return true;
+            return false;
+        }
+
         public MessageManager(World world) => _world = world;
 
 
@@ -77,6 +86,12 @@ namespace ClassicUO.Game.Managers
             {
                 font = currentProfile.ChatFont;
                 unicode = currentProfile.OverrideAllFontsIsUnicode;
+            }
+
+            if (ContainsHangul(text))
+            {
+                unicode = true;
+                font = 1;
             }
 
             switch (type)
@@ -248,6 +263,11 @@ namespace ClassicUO.Game.Managers
                 isunicode = ProfileManager.CurrentProfile.OverrideAllFontsIsUnicode;
             }
 
+            if (ContainsHangul(msg))
+            {
+                isunicode = true;
+                font = 1;
+            }
             int width = isunicode ? Client.Game.UO.FileManager.Fonts.GetWidthUnicode(font, msg) : Client.Game.UO.FileManager.Fonts.GetWidthASCII(font, msg);
 
             if (width > 200)
