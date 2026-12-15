@@ -103,6 +103,37 @@ def set_public_account_policy():
 
 set_public_account_policy()
 
+# Native hooks for hunting progression; no changes to character saves.
+replace(
+    "Scripts/Mobiles/Normal/BaseCreature.cs",
+    "            base.OnBeforeSpawn(location, m);",
+    "            Server.Custom.HuntingGrowth.OnSpawn(this, location, m);\n            base.OnBeforeSpawn(location, m);",
+)
+
+replace(
+    "Scripts/Mobiles/Normal/BaseCreature.cs",
+    "public virtual double TreasureMapChance { get { return TreasureMap.LootChance; } }",
+    "public virtual double TreasureMapChance { get { return Server.Custom.HuntingGrowth.TreasureChance(this, TreasureMap.LootChance); } }",
+)
+
+replace(
+    "Scripts/Services/ChampionSystem/ChampionSpawn.cs",
+    "BeginRestart(m_RestartDelay);",
+    "BeginRestart(m_RestartDelay == TimeSpan.FromMinutes(10.0) ? TimeSpan.FromMinutes(8.0) : m_RestartDelay);",
+)
+
+replace(
+    "Scripts/Services/TreasureMaps/TreasureMapChest.cs",
+    "cont.DropItem(new Gold(isSos ? level * 10000 : level * 5000));",
+    "cont.DropItem(new Gold(isSos ? level * 10000 : level * (level >= 3 ? 5500 : 5000)));",
+)
+
+replace(
+    "Scripts/Services/TreasureMaps/TreasureMapChest.cs",
+    "                item.Amount = level;\n                cont.DropItem(item);",
+    "                item.Amount = level;\n                cont.DropItem(item);\n                if (!isSos && level >= 3 && Utility.RandomDouble() < 0.30)\n                {\n                    Item bonus = Loot.Construct(m_ImbuingIngreds[Utility.Random(m_ImbuingIngreds.Length)]);\n                    if (bonus != null)\n                    {\n                        bonus.Amount = level;\n                        cont.DropItem(bonus);\n                    }\n                }",
+)
+
 replace(
     'Scripts/Misc/CharacterCreation.cs',
     'var city = args.City;',
