@@ -282,7 +282,8 @@ namespace ClassicUO.Game.Managers
         private long _lastPetRosterAt;
         public bool IsPetRosterFresh => _petRosterReceived && Now - _lastPetRosterAt <= 10000 && NetClient.Socket.IsConnected;
 
-        private static long Now => DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
+        private static readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
+        private static long Now => Clock.ElapsedMilliseconds + 1;
 
         public bool Start()
         {
@@ -504,7 +505,7 @@ namespace ClassicUO.Game.Managers
                 settings.PetSelectionConfigured = true;
             }
 
-            if (IsActive && previouslyKnown.Count > 0 && settings.SelectedPetSerials.Any(serial => previouslyKnown.Contains(serial) && !IsOwnedPetSerial(serial)))
+            if (IsActive && settings.UsePets && previouslyKnown.Count > 0 && settings.SelectedPetSerials.Any(serial => previouslyKnown.Contains(serial) && !IsOwnedPetSerial(serial)))
             {
                 Stop("선택한 펫이 서버 소유 목록에서 사라졌습니다");
                 return;
@@ -920,7 +921,8 @@ namespace ClassicUO.Game.Managers
             {
                 return false;
             }
-            if (_manualPetOrders.Count != 0 || _world.TargetManager.IsTargeting || _world.Player == null || _world.Player.IsDead)
+            if (_manualPetOrders.Count != 0 || _world.TargetManager.IsTargeting || _world.Player == null || _world.Player.IsDead
+                || (_world.Player.HitsMax > 0 && Percent(_world.Player.Hits, _world.Player.HitsMax) <= Settings.StopAtPercent))
             {
                 _lastReason = "펫 명령 또는 대상 지정 완료 후 재개하세요";
                 return false;
@@ -939,6 +941,7 @@ namespace ClassicUO.Game.Managers
 
             State = AutoHuntState.Searching;
             _action = "대상 탐색";
+            _nextScan = _nextTick = 0;
             _lastReason = "사냥 재개";
             return true;
         }
@@ -1065,7 +1068,7 @@ namespace ClassicUO.Game.Managers
                 return true;
             }
 
-            if (!_awaitingTargetCursor || type != _expectedTargetType || DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond > _cursorDeadline)
+            if (!_awaitingTargetCursor || type != _expectedTargetType || Now > _cursorDeadline)
             {
                 return false;
             }
@@ -1207,7 +1210,7 @@ namespace ClassicUO.Game.Managers
 
         public void RecordMonsterDeath(uint serial, uint corpseSerial)
         {
-            if (!IsRunning || serial == 0 || serial != _targetSerial || _killedTargets.ContainsKey(serial)) return;
+            if (!IsRunning || _world.Player == null || serial == 0 || serial != _targetSerial || _killedTargets.ContainsKey(serial)) return;
             _kills++;
             if (SerialHelper.IsValid(corpseSerial))
             {
@@ -1647,6 +1650,7 @@ namespace ClassicUO.Game.Managers
                 else if (Now - _approachProgressAt >= 10000)
                 {
                     _world.Player.Pathfinder.StopAutoWalk();
+                    ClearAutomaticAttack();
                     _blockedTargets[target.Serial] = Now + BlockedTargetTimeoutMs;
                     _targetSerial = _attackRequestedTarget = _approachTarget = 0;
                     State = AutoHuntState.Searching;
@@ -1660,6 +1664,7 @@ namespace ClassicUO.Game.Managers
                     _nextPathAttempt = Now + 1500;
                     if (!_world.Player.Pathfinder.WalkTo(target.X, target.Y, target.Z, combatRange))
                     {
+                        ClearAutomaticAttack();
                         _blockedTargets[target.Serial] = Now + BlockedTargetTimeoutMs;
                         _targetSerial = 0;
                         _attackRequestedTarget = 0;
@@ -1670,7 +1675,7 @@ namespace ClassicUO.Game.Managers
                 return;
             }
 
-            if (Settings.MaintainCombatRange && combatRange > 1 && target.Distance < combatRange - 1
+            if (Settings.MoveToTarget && Settings.MaintainCombatRange && combatRange > 1 && target.Distance < combatRange - 1
                 && (!_nextRetreatAttempt.TryGetValue(target.Serial, out long retreatAt) || Now >= retreatAt))
             {
                 _nextRetreatAttempt[target.Serial] = Now + 4000;
@@ -1961,7 +1966,7 @@ namespace ClassicUO.Game.Managers
 
         private bool HasKnownSpell(int spellId)
         {
-            if (!TryGetSpellbookLocation(spellId, out ushort bookGraphic, out ushort spellSlot))
+            if (_world.Player == null || !TryGetSpellbookLocation(spellId, out ushort bookGraphic, out ushort spellSlot))
             {
                 return false;
             }
