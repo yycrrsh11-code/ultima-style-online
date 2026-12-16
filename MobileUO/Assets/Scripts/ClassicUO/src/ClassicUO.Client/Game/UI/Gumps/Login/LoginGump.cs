@@ -334,8 +334,8 @@ namespace ClassicUO.Game.UI.Gumps.Login
                 {
                     X = offsetX,
                     Y = offsetY,
-                    Width = 190,
-                    Height = 25
+                    Width = 196,
+                    Height = 30
                 }
             );
 
@@ -354,8 +354,8 @@ namespace ClassicUO.Game.UI.Gumps.Login
                 {
                     X = offsetX,
                     Y = offsetY + offtextY + 2,
-                    Width = 190,
-                    Height = 25
+                    Width = 196,
+                    Height = 30
                 }
             );
 
@@ -505,6 +505,7 @@ namespace ClassicUO.Game.UI.Gumps.Login
 
         public override void OnKeyboardReturn(int textID, string text)
         {
+            GameController.FinishLoginKeyboard();
             SaveCheckboxStatus();
             LoginScene ls = Client.Game.GetScene<LoginScene>();
 
@@ -569,6 +570,7 @@ namespace ClassicUO.Game.UI.Gumps.Login
             switch ((Buttons) buttonID)
             {
                 case Buttons.NextArrow:
+                    GameController.FinishLoginKeyboard();
                     SaveCheckboxStatus();
 
                     if (!_textboxAccount.IsDisposed)
