@@ -23,6 +23,7 @@ namespace ClassicUO.Game
         private readonly PathNode[] _path = new PathNode[PATHFINDER_MAX_NODES];
         private int _pointIndex, _pathSize;
         private bool _run;
+        private int _routeCenterX, _routeCenterY, _routeRadius = -1;
         private static readonly int[] _offsetX =
         {
             0, 1, 1, 1, 0, -1, -1, -1, 0, 1
@@ -789,6 +790,8 @@ namespace ClassicUO.Game
 
                 if (CanWalk(ref direction, ref x, ref y, ref z))
                 {
+                    if (_routeRadius >= 0 && Math.Max(Math.Abs(x - _routeCenterX), Math.Abs(y - _routeCenterY)) > _routeRadius)
+                        continue;
                     if (direction != oldDirection)
                     {
                         continue;
@@ -934,6 +937,11 @@ namespace ClassicUO.Game
 
         public bool WalkTo(int x, int y, int z, int distance, bool run)
         {
+            return WalkTo(x, y, z, distance, run, 0, 0, -1);
+        }
+
+        public bool WalkTo(int x, int y, int z, int distance, bool run, int centerX, int centerY, int radius)
+        {
             if (_world.Player == null /*|| World.Player.Stamina == 0*/ || _world.Player.IsParalyzed)
             {
                 return false;
@@ -977,6 +985,9 @@ namespace ClassicUO.Game
             StopAutoWalk();
             // Set the requested run mode after StopAutoWalk resets it, before the first step.
             _run = run;
+            _routeCenterX = centerX;
+            _routeCenterY = centerY;
+            _routeRadius = radius;
             AutoWalking = true;
 
             if (FindPath(PATHFINDER_MAX_NODES))
@@ -1023,6 +1034,7 @@ namespace ClassicUO.Game
         {
             AutoWalking = false;
             _run = false;
+            _routeRadius = -1;
             _pathSize = 0;
         }
 
