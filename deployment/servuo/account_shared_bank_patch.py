@@ -54,6 +54,46 @@ namespace Server.Accounting
         {
             Mobile.AccountBankResolver = Resolve;
             Mobile.AccountBankBeforeDelete = PreserveBeforeDelete;
+            Server.Commands.CommandSystem.Register("BankAudit", AccessLevel.Player, e =>
+            {
+                var account = e.Mobile.Account as Account;
+                if (account == null || !IsMember(account, e.Mobile) || World.Loading || World.Saving)
+                    return;
+                try
+                {
+                    long coins = 0, checks = 0;
+                    int boxes = 0, items = 0;
+                    for (int i = 0; i < account.Length; i++)
+                    {
+                        Mobile m = account[i];
+                        if (m == null || m.Deleted || !ReferenceEquals(m.Account, account)) continue;
+                        BankBox box = m.FindBankNoCreate();
+                        if (box == null || box.Deleted || box.Owner != m) continue;
+                        boxes++;
+                        items += box.TotalItems;
+                        coins += box.FindItemsByType<Gold>().Sum(o => (long)o.Amount);
+                        checks += box.FindItemsByType<BankCheck>().Sum(o => (long)o.Worth);
+                    }
+                    var reserve = GetReserve(account, false);
+                    if (reserve != null)
+                    {
+                        items += reserve.TotalItems;
+                        coins += reserve.FindItemsByType<Gold>().Sum(o => (long)o.Amount);
+                        checks += reserve.FindItemsByType<BankCheck>().Sum(o => (long)o.Worth);
+                    }
+                    long treasury;
+                    double total;
+                    account.GetGoldBalance(out treasury, out total);
+                    e.Mobile.SendMessage("Bank audit: boxes={0}, items={1}, coins={2}, checks={3}, treasury={4:N0}, reserve={5}",
+                        boxes, items, coins, checks, total, reserve != null);
+                    e.Mobile.SendMessage("Backpack gold: {0}", e.Mobile.Backpack == null ? 0 : e.Mobile.Backpack.TotalGold);
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine("BankAudit: invalid account storage for {0}: {1}", e.Mobile.Serial, ex);
+                    e.Mobile.SendMessage("Bank storage requires administrator review.");
+                }
+            });
         }
 
         private static bool IsMember(Account account, Mobile m)
@@ -241,7 +281,8 @@ def prepare(root):
         "\t\t\tAccounts.Remove(Username);",
         "\t\t\tAccountSharedBank.RemoveAccount(this);\n\t\t\tAccounts.Remove(Username);",
         "Account.Delete reserve cleanup")
-    if custom.exists() and custom.read_text(encoding="utf-8-sig") != SOURCE:
+    legacy = SOURCE.replace("            Mobile.AccountBankBeforeDelete = PreserveBeforeDelete;\n            Server.Commands.CommandSystem.Register(\"BankAudit\", AccessLevel.Player, e =>\n            {\n                var account = e.Mobile.Account as Account;\n                if (account == null || !IsMember(account, e.Mobile) || World.Loading || World.Saving)\n                    return;\n                try\n                {\n                    long coins = 0, checks = 0;\n                    int boxes = 0, items = 0;\n                    for (int i = 0; i < account.Length; i++)\n                    {\n                        Mobile m = account[i];\n                        if (m == null || m.Deleted || !ReferenceEquals(m.Account, account)) continue;\n                        BankBox box = m.FindBankNoCreate();\n                        if (box == null || box.Deleted || box.Owner != m) continue;\n                        boxes++;\n                        items += box.TotalItems;\n                        coins += box.FindItemsByType<Gold>().Sum(o => (long)o.Amount);\n                        checks += box.FindItemsByType<BankCheck>().Sum(o => (long)o.Worth);\n                    }\n                    var reserve = GetReserve(account, false);\n                    if (reserve != null)\n                    {\n                        items += reserve.TotalItems;\n                        coins += reserve.FindItemsByType<Gold>().Sum(o => (long)o.Amount);\n                        checks += reserve.FindItemsByType<BankCheck>().Sum(o => (long)o.Worth);\n                    }\n                    long treasury;\n                    double total;\n                    account.GetGoldBalance(out treasury, out total);\n                    e.Mobile.SendMessage(\"Bank audit: boxes={0}, items={1}, coins={2}, checks={3}, treasury={4:N0}, reserve={5}\",\n                        boxes, items, coins, checks, total, reserve != null);\n                    e.Mobile.SendMessage(\"Backpack gold: {0}\", e.Mobile.Backpack == null ? 0 : e.Mobile.Backpack.TotalGold);\n                }\n                catch (Exception ex)\n                {\n                    Console.WriteLine(\"BankAudit: invalid account storage for {0}: {1}\", e.Mobile.Serial, ex);\n                    e.Mobile.SendMessage(\"Bank storage requires administrator review.\");\n                }\n            });", "            Mobile.AccountBankBeforeDelete = PreserveBeforeDelete;", 1)
+    if custom.exists() and custom.read_text(encoding="utf-8-sig") not in (SOURCE, legacy):
         raise RuntimeError("Refusing to overwrite modified AccountSharedBank.cs")
     return {mobile: m, account: a, custom: SOURCE}
 

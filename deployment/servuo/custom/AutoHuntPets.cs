@@ -290,7 +290,8 @@ namespace Server.Mobiles
         private static void HandleSessionActionRequest(NetState state, PacketReader reader)
         {
             Mobile owner = state == null ? null : state.Mobile;
-            if (owner == null || reader == null || reader.Size - reader.Seek(0, System.IO.SeekOrigin.Current) < 6 || reader.ReadByte() != 2)
+            if (owner == null || owner.NetState != state || !state.Running || state.IsDisposing || World.Saving || World.Loading || Core.Closing ||
+                reader == null || reader.Size - reader.Seek(0, System.IO.SeekOrigin.Current) < 6 || reader.ReadByte() != 2)
                 return;
             uint token = reader.ReadUInt32();
             int count = reader.ReadByte();
@@ -543,11 +544,12 @@ namespace Server.Mobiles
 
         private static void TickGoldLoot()
         {
+            if (World.Saving || World.Loading || Core.Closing) return;
             // Snapshot connected clients only; never scan every offline character.
             foreach (NetState state in NetState.Instances)
             {
                 PlayerMobile owner = state.Mobile as PlayerMobile;
-                if (owner == null || owner.Deleted || owner.NetState != state) continue;
+                if (!state.Running || state.IsDisposing || owner == null || owner.Deleted || owner.NetState != state) continue;
                 if (!owner.Alive)
                 {
                     LastAutoRecoveredCorpse.Remove(owner.Serial);
