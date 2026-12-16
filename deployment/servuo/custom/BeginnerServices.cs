@@ -462,14 +462,14 @@ namespace Server.Custom
         private static readonly List<SourceRow> OtherRows = new List<SourceRow>();
         private static readonly HashSet<string> SeenRows = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private static int _fileIndex;
-        private static int _existing, _added, _failed, _special, _cemeteryAdded;
+        private static int _existing, _added, _failed, _special, _cemeteryAdded, _dungeonTuned;
         private sealed class SourceRow
         {
             internal System.Xml.XmlElement Xml;
             internal string File, Id, Name;
             internal Map Map;
             internal int X, Y, Z;
-            internal bool Cemetery;
+            internal bool Cemetery, Dungeon;
         }
 
         private static string Value(System.Xml.XmlElement row, string field)
@@ -496,6 +496,49 @@ namespace Server.Custom
             xml.MinDelay = min;
             xml.MaxDelay = max;
             Console.WriteLine("Britain cemetery: {0} respawn interval set to 1-2 minutes.", xml.Map);
+        }
+
+        // Restrict the timing change to ordinary creature rows in native dungeon regions.
+        private static readonly HashSet<string> BossTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "AbyssalInfernal", "Barracoon", "ChiefParoxysmus", "CrimsonDragon", "DreadHorn",
+            "Harrower", "HarrowerTentacles", "LadyMelisande", "LordOaks", "Medusa", "Mephitis",
+            "MonstrousInterredGrizzle", "EyeOfNavrey", "Navrey", "Neira", "PrimevalLich", "Rikktor",
+            "Semidar", "Serado", "ServantOfSemidar", "ShimmeringEffusion", "Silvani", "SlasherOfVeils",
+            "StygianDragon", "Travesty"
+        };
+
+        private static bool IsOrdinaryDungeon(Map map, int x, int y, int z, XmlSpawner.SpawnObject[] objects)
+        {
+            if (map == null || map == Map.Internal || objects == null || objects.Length == 0) return false;
+            Region region = Region.Find(new Point3D(x, y, z), map);
+            if (region == null || !region.IsPartOf<Server.Regions.DungeonRegion>() ||
+                region.IsPartOf(typeof(Server.Engines.CannedEvil.ChampionSpawnRegion))) return false;
+            foreach (var obj in objects)
+            {
+                string name = obj.TypeName;
+                if (string.IsNullOrWhiteSpace(name)) return false;
+                foreach (char c in name)
+                    if (!char.IsLetterOrDigit(c) && c != '_' && c != '.') return false;
+                Type type = ScriptCompiler.FindTypeByName(name);
+                if (type == null || type.IsAbstract || !typeof(BaseCreature).IsAssignableFrom(type) ||
+                    typeof(BaseVendor).IsAssignableFrom(type) || typeof(BaseChampion).IsAssignableFrom(type) ||
+                    typeof(BasePeerless).IsAssignableFrom(type) || BossTypes.Contains(type.Name)) return false;
+            }
+            return true;
+        }
+
+        private static void TuneDungeon(XmlSpawner xml, SourceRow row)
+        {
+            if (!row.Dungeon || xml.Map != row.Map || xml.X != row.X || xml.Y != row.Y || xml.Z != row.Z ||
+                !xml.Running || xml.ExternalTriggering || xml.SpawnOnTrigger || xml.ProximityRange >= 0 ||
+                xml.SequentialSpawn >= 0 || !IsOrdinaryDungeon(xml.Map, xml.X, xml.Y, xml.Z, xml.SpawnObjects)) return;
+            TimeSpan min = TimeSpan.FromMinutes(3), max = TimeSpan.FromMinutes(4);
+            if (xml.MinDelay == min && xml.MaxDelay == max) return;
+            if (xml.MaxDelay < min) xml.MaxDelay = max;
+            xml.MinDelay = min;
+            xml.MaxDelay = max;
+            _dungeonTuned++;
         }
 
         private static string PositionKey(Map map, int x, int y)
@@ -612,8 +655,21 @@ namespace Server.Custom
                                 row["MaxDelay"].InnerText = "2";
                                 row["DelayInSec"].InnerText = "False";
                             }
+                            bool dungeon = !cemetery && IsOrdinaryDungeon(map, x, y, z,
+                                XmlSpawner.SpawnObject.LoadSpawnObjectsFromString2(Value(row, "Objects2")));
+                            if (dungeon)
+                            {
+                                if (row["MinDelay"] == null || row["MaxDelay"] == null || row["DelayInSec"] == null)
+                                    dungeon = false;
+                                else
+                                {
+                                    row["MinDelay"].InnerText = "3";
+                                    row["MaxDelay"].InnerText = "4";
+                                    row["DelayInSec"].InnerText = "False";
+                                }
+                            }
                             var entry = new SourceRow { Xml = row, File = file, Id = id.ToString(),
-                                Name = Value(row, "Name"), Map = map, X = x, Y = y, Z = z, Cemetery = cemetery };
+                                Name = Value(row, "Name"), Map = map, X = x, Y = y, Z = z, Cemetery = cemetery, Dungeon = dungeon };
                             (cemetery ? GraveyardRows : OtherRows).Add(entry);
                             accepted++;
                         }
@@ -637,6 +693,7 @@ namespace Server.Custom
             {
                 if (World.Saving || World.Loading || Core.Closing) return;
                 var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var savedXml = new Dictionary<string, XmlSpawner>(StringComparer.OrdinalIgnoreCase);
                 var nativePositions = new HashSet<string>(StringComparer.Ordinal);
                 var xmlPositions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (Item item in World.Items.Values)
@@ -645,7 +702,11 @@ namespace Server.Custom
                     if (item is XmlSpawner xml)
                     {
                         TuneGraveyard(xml);
-                        if (!string.IsNullOrEmpty(xml.UniqueId)) ids.Add(xml.UniqueId);
+                        if (!string.IsNullOrEmpty(xml.UniqueId))
+                        {
+                            ids.Add(xml.UniqueId);
+                            if (!savedXml.ContainsKey(xml.UniqueId)) savedXml.Add(xml.UniqueId, xml);
+                        }
                         if (item.Map != null && item.Map != Map.Internal)
                             xmlPositions.Add(PositionKey(item.Map, item.X, item.Y) + ":" + item.Z + ":" + item.Name);
                     }
@@ -662,6 +723,7 @@ namespace Server.Custom
                 {
                     var row = Pending.Dequeue();
                     string pos = PositionKey(row.Map, row.X, row.Y);
+                    if (savedXml.TryGetValue(row.Id, out XmlSpawner existingXml)) TuneDungeon(existingXml, row);
                     if (ids.Contains(row.Id) || nativePositions.Contains(pos)
                         || xmlPositions.Contains(pos + ":" + row.Z + ":" + row.Name))
                     {
@@ -709,8 +771,8 @@ namespace Server.Custom
                 if (Pending.Count > 0 && !Core.Closing)
                     Timer.DelayCall(TimeSpan.FromSeconds(1), Process);
                 else
-                    Console.WriteLine("MissingWorldCreatureSpawns: completed existing={0}, restored={1}, failed={2}, excluded={3}, Britain cemetery restored={4}.",
-                        _existing, _added, _failed, _special, _cemeteryAdded);
+                    Console.WriteLine("MissingWorldCreatureSpawns: completed existing={0}, restored={1}, failed={2}, excluded={3}, Britain cemetery restored={4}, ordinary dungeon intervals updated={5}.",
+                        _existing, _added, _failed, _special, _cemeteryAdded, _dungeonTuned);
             }
         }
     }
