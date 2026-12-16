@@ -98,10 +98,22 @@ class MobileControlRegressionTests(unittest.TestCase):
         self.assertIn("public void ResetMobileInputAfterPause()", source)
         self.assertIn("TouchScreenKeyboard.active = false", source)
         self.assertIn("TouchScreenKeyboard.Status.Canceled", source)
-        self.assertIn("if (firstControlUnderFinger != null && firstControlUnderFinger == secondControlUnderFinger)", source)
+        self.assertIn("if (firstControlUnderFinger != null && firstControlUnderFinger == secondControlUnderFinger &&", source)
+        self.assertIn("!(firstControlUnderFinger is UseSpellButtonGump)", source)
         runner = CLIENT_RUNNER_SOURCE.read_text(encoding="utf-8-sig")
         self.assertIn("private void OnApplicationPause(bool paused)", runner)
         self.assertIn("Client.Game?.ResetMobileInputAfterPause()", runner)
+
+    def test_spell_icon_long_press_requires_explicit_delete_confirmation(self):
+        native = (ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client/Game/UI/Gumps/UseSpellButtonGump.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("DeleteHoldMilliseconds = 1000", native)
+        self.assertIn("_mobilePressed && !_mobileDragged", native)
+        self.assertIn("PressClock.ElapsedMilliseconds - _mobilePressStarted >= DeleteHoldMilliseconds", native)
+        self.assertIn("UIManager.Add(new MobileSpellDeleteGump(World, this));", native)
+        self.assertIn("if (id == 2) _icon.DeleteMobileShortcut();", native)
+        self.assertIn('ButtonAction.Activate, "취소"', native)
+        self.assertIn('ButtonAction.Activate, "삭제"', native)
+        self.assertLess(native.index("if (PressClock.ElapsedMilliseconds - _mobilePressStarted"), native.index("if (TryRegisterMobileAttack()) return;"))
 
     def test_mobile_native_spell_icons_cast_and_register_without_covering_icon(self):
         gumps = ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client/Game/UI/Gumps"
