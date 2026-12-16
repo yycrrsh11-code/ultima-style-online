@@ -19,3 +19,65 @@ jobs:
         run: python -m unittest discover -s MobileUO/Tools -p test_auto_hunt_regressions.py -v
       - name: Complete historical source and Python regression suite
         run: python -m unittest discover -s MobileUO/Tools -v
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Roslyn syntax audit of all Unity CSharp sources in four configurations
+        shell: bash
+        run: |
+          set -euo pipefail
+          AUDIT_DIR="$(mktemp -d)"
+          cat > "$AUDIT_DIR/Audit.csproj" <<'XML'
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <OutputType>Exe</OutputType>
+              <TargetFramework>net8.0</TargetFramework>
+              <ImplicitUsings>enable</ImplicitUsings>
+            </PropertyGroup>
+            <ItemGroup>
+              <Reference Include="Microsoft.CodeAnalysis"><HintPath>$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.dll</HintPath></Reference>
+              <Reference Include="Microsoft.CodeAnalysis.CSharp"><HintPath>$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll</HintPath></Reference>
+            </ItemGroup>
+          </Project>
+          XML
+          cat > "$AUDIT_DIR/Program.cs" <<'CS'
+          using Microsoft.CodeAnalysis;
+          using Microsoft.CodeAnalysis.CSharp;
+
+          var root = Path.GetFullPath(args[0]);
+          var files = new[] { "Assets", "Packages" }
+              .Select(p => Path.Combine(root, p))
+              .Where(Directory.Exists)
+              .SelectMany(p => Directory.EnumerateFiles(p, "*.cs", SearchOption.AllDirectories))
+              .OrderBy(p => p, StringComparer.Ordinal).ToArray();
+          if (files.Length == 0) return 2;
+          var common = new[] { "UNITY_6000_0_OR_NEWER", "UNITY_6000_3_OR_NEWER", "UNITY_2022_3_OR_NEWER", "UNITY_2021_3_OR_NEWER", "UNITY_2019_4_OR_NEWER", "UNITY_2018_4_OR_NEWER", "NET_STANDARD_2_1" };
+          var profiles = new Dictionary<string, string[]> {
+              ["Android player"] = new[] { "UNITY_ANDROID", "ENABLE_IL2CPP" },
+              ["Android editor"] = new[] { "UNITY_ANDROID", "UNITY_EDITOR", "UNITY_EDITOR_WIN" },
+              ["Windows editor"] = new[] { "UNITY_STANDALONE", "UNITY_STANDALONE_WIN", "UNITY_EDITOR", "UNITY_EDITOR_WIN" },
+              ["iOS player"] = new[] { "UNITY_IOS", "ENABLE_IL2CPP" }
+          };
+          int totalErrors = 0;
+          foreach (var profile in profiles)
+          {
+              var opts = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.CSharp9)
+                  .WithPreprocessorSymbols(common.Concat(profile.Value));
+              int errors = 0;
+              foreach (string file in files)
+              {
+                  var tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file), opts, file);
+                  foreach (var d in tree.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error))
+                  {
+                      Console.WriteLine(d);
+                      errors++;
+                  }
+              }
+              Console.WriteLine($"{profile.Key}: {files.Length} C# files parsed, {errors} syntax errors.");
+              totalErrors += errors;
+          }
+          Console.WriteLine($"Syntax audit total: {files.Length} unique files, {profiles.Count} configurations, {totalErrors} syntax errors.");
+          return totalErrors == 0 ? 0 : 1;
+          CS
+          dotnet run --project "$AUDIT_DIR/Audit.csproj" --configuration Release -- "$GITHUB_WORKSPACE/MobileUO"
+
