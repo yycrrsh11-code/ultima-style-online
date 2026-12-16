@@ -13,7 +13,7 @@ namespace Server.Custom
     {
         private const int StopButton = 50;
         private const int GainFixedPoint = 1; // 0.1 skill
-        private static readonly TimeSpan GainInterval = TimeSpan.FromSeconds(30.0);
+        private const long GainIntervalMilliseconds = 30000;
         private static readonly Dictionary<Serial, TrainingSession> Sessions = new Dictionary<Serial, TrainingSession>();
         private static readonly TrainingSkill[] Skills =
         {
@@ -103,7 +103,8 @@ namespace Server.Custom
 
         internal static void Start(PlayerMobile player, SkillName skillName)
         {
-            if (player == null || player.Deleted || player.NetState == null)
+            if (player == null || player.Deleted || player.NetState == null ||
+                !player.NetState.Running || player.NetState.IsDisposing || World.Loading || World.Saving || Core.Closing)
             {
                 return;
             }
@@ -114,7 +115,7 @@ namespace Server.Custom
                 return;
             }
 
-            if (!player.Alive || player.Combatant != null)
+            if (!player.Alive || player.Combatant != null || Server.Spells.SpellHelper.CheckCombat(player))
             {
                 player.SendMessage("생존 상태이며 전투 중이 아닐 때 자동수련을 시작할 수 있습니다.");
                 return;
@@ -146,7 +147,7 @@ namespace Server.Custom
                 return;
             }
 
-            Sessions[player.Serial] = new TrainingSession(player, skillName, DateTime.UtcNow.Add(GainInterval));
+            Sessions[player.Serial] = new TrainingSession(player, skillName, Core.TickCount + GainIntervalMilliseconds);
             player.SendMessage(String.Format("{0} 자동수련을 시작했습니다. 마을에 머무는 동안 30초마다 0.1 상승합니다.", GetSkillName(skillName)));
         }
 
@@ -184,7 +185,7 @@ namespace Server.Custom
             }
 
             Region region = Region.Find(player.Location, player.Map);
-            return region != null && region.IsPartOf(typeof(TownRegion));
+            return region != null && region.IsPartOf(typeof(TownRegion)) && !region.IsPartOf<Jail>();
         }
 
         private static void OnDisconnected(DisconnectedEventArgs args)
@@ -197,19 +198,21 @@ namespace Server.Custom
 
         private static void TickSessions()
         {
-            DateTime now = DateTime.UtcNow;
+            if (World.Loading || World.Saving || Core.Closing) return;
+            long now = Core.TickCount;
             List<TrainingSession> snapshot = new List<TrainingSession>(Sessions.Values);
 
             foreach (TrainingSession session in snapshot)
             {
                 PlayerMobile player = session.Player;
-                if (player == null || player.Deleted || player.NetState == null)
+                if (player == null || player.Deleted || player.NetState == null || player.NetState != session.Connection ||
+                    !session.Connection.Running || session.Connection.IsDisposing)
                 {
                     Sessions.Remove(session.PlayerSerial);
                     continue;
                 }
 
-                if (!player.Alive || player.Combatant != null)
+                if (!player.Alive || player.Combatant != null || Server.Spells.SpellHelper.CheckCombat(player))
                 {
                     StopSession(session, "전투 또는 사망으로 자동수련이 중지되었습니다.");
                     continue;
@@ -240,7 +243,9 @@ namespace Server.Custom
                     continue;
                 }
 
+                // Preserve the exact 0.1 gain, without normal random/accelerated multipliers.
                 skill.BaseFixedPoint = nextFixedPoint;
+                EventSink.InvokeSkillGain(new SkillGainEventArgs(player, skill, GainFixedPoint));
                 player.SendMessage(String.Format("{0} 숙련도가 {1:0.0}이 되었습니다.", GetSkillName(session.Skill), skill.Base));
                 if (skill.BaseFixedPoint >= skill.CapFixedPoint || player.Skills.Total >= player.Skills.Cap)
                 {
@@ -248,7 +253,7 @@ namespace Server.Custom
                     continue;
                 }
 
-                session.NextGainAt = now.Add(GainInterval);
+                session.NextGainAt = now + GainIntervalMilliseconds;
             }
         }
 
@@ -278,11 +283,13 @@ namespace Server.Custom
             public readonly PlayerMobile Player;
             public readonly Serial PlayerSerial;
             public readonly SkillName Skill;
-            public DateTime NextGainAt;
+            public readonly NetState Connection;
+            public long NextGainAt;
 
-            public TrainingSession(PlayerMobile player, SkillName skill, DateTime nextGainAt)
+            public TrainingSession(PlayerMobile player, SkillName skill, long nextGainAt)
             {
                 Player = player;
+                Connection = player.NetState;
                 PlayerSerial = player.Serial;
                 Skill = skill;
                 NextGainAt = nextGainAt;
@@ -346,7 +353,8 @@ namespace Server.Custom
 
         public override void OnResponse(NetState sender, RelayInfo info)
         {
-            if (sender.Mobile != _owner || _owner.Deleted || info.ButtonID == 0)
+            if (sender.Mobile != _owner || _owner.Deleted || _owner.NetState != sender ||
+                !sender.Running || sender.IsDisposing || World.Saving || World.Loading || Core.Closing || info.ButtonID == 0)
             {
                 return;
             }
