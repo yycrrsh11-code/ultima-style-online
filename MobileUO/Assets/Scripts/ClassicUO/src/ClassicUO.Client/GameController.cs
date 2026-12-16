@@ -1052,7 +1052,8 @@ namespace ClassicUO
                     firstControlUnderFinger = firstControlUnderFinger?.RootParent ?? firstControlUnderFinger;
                     secondControlUnderFinger = secondControlUnderFinger?.RootParent ?? secondControlUnderFinger;
 
-                    if (firstControlUnderFinger != null && firstControlUnderFinger == secondControlUnderFinger)
+                    if (firstControlUnderFinger != null && firstControlUnderFinger == secondControlUnderFinger &&
+                        !(firstControlUnderFinger is UseSpellButtonGump))
                     {
                         // Simulate the right click over the first finger position
                         Mouse.Position = firstMousePositionPoint;
