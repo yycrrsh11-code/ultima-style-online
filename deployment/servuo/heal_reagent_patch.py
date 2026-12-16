@@ -1,12 +1,13 @@
-"""Pool the eight ordinary Magery reagents, preserving each spell\'s native total.
-Migrate the old Heal-only patch; preserve NPC, scroll, SpellStone, LRC,
+"""Consume one of the eight ordinary Magery reagents per reagent-requiring cast.
+Migrate both the Heal-only and native-total pooled patches; preserve NPC, scroll, SpellStone, LRC,
 arcane charge fallback and other magic schools. Apply idempotently.
 """
 import argparse
 from pathlib import Path
 
 OLD_MARKER = "// UltimaStyle: one reagent for Heal and Greater Heal."
-MARKER = "// UltimaStyle: pooled eight Magery reagents; native total cost."
+POOLED_MARKER = "// UltimaStyle: pooled eight Magery reagents; native total cost."
+MARKER = "// UltimaStyle: one of eight Magery reagents per cast."
 ANCHOR = "if (pack.ConsumeTotal(m_Info.Reagents, m_Info.Amounts) == -1)"
 OLD_BLOCK = """// UltimaStyle: one reagent for Heal and Greater Heal.
 			if (this is Server.Spells.First.HealSpell || this is Server.Spells.Fourth.GreaterHealSpell)
@@ -20,7 +21,7 @@ OLD_BLOCK = """// UltimaStyle: one reagent for Heal and Greater Heal.
 			}
 
 			"""
-BLOCK = """// UltimaStyle: pooled eight Magery reagents; native total cost.
+POOLED_BLOCK = """// UltimaStyle: pooled eight Magery reagents; native total cost.
 			if (this is MagerySpell)
 			{
 				int remaining = m_Info.Amounts.Sum();
@@ -50,6 +51,25 @@ BLOCK = """// UltimaStyle: pooled eight Magery reagents; native total cost.
 
 			"""
 
+BLOCK = """// UltimaStyle: one of eight Magery reagents per cast.
+			if (this is MagerySpell)
+			{
+				if (m_Info.Amounts.Sum() <= 0)
+					return m_Info.Amounts.Sum() == 0;
+
+				Type[] pool = { Reagent.BlackPearl, Reagent.Bloodmoss, Reagent.Garlic,
+					Reagent.Ginseng, Reagent.MandrakeRoot, Reagent.Nightshade,
+					Reagent.SpidersSilk, Reagent.SulfurousAsh };
+				foreach (Type reagent in pool)
+				{
+					if (pack.ConsumeTotal(reagent, 1))
+						return true;
+				}
+				return false;
+			}
+
+			"""
+
 def apply(root):
     path = root / "Scripts/Spells/Base/Spell.cs"
     raw = path.read_bytes()
@@ -59,16 +79,18 @@ def apply(root):
     normalized = source.replace("\r\n", "\n")
     if normalized.count(ANCHOR) != 1:
         raise SystemExit("Unexpected native reagent consumption anchor")
-    if normalized.count(OLD_MARKER) > 1 or normalized.count(MARKER) > 1:
-        raise SystemExit("Duplicate reagent patch")
-    if OLD_MARKER in normalized:
-        if OLD_BLOCK + ANCHOR not in normalized or MARKER in normalized:
-            raise SystemExit("Unexpected existing legacy heal patch")
-        normalized = normalized.replace(OLD_BLOCK + ANCHOR, ANCHOR, 1)
+    present = [marker for marker in (OLD_MARKER, POOLED_MARKER, MARKER) if marker in normalized]
+    if len(present) > 1 or any(normalized.count(marker) != 1 for marker in present):
+        raise SystemExit("Duplicate or mixed reagent patches")
+    for marker, previous in ((OLD_MARKER, OLD_BLOCK), (POOLED_MARKER, POOLED_BLOCK)):
+        if marker in normalized:
+            if previous + ANCHOR not in normalized:
+                raise SystemExit("Unexpected existing reagent patch: " + marker)
+            normalized = normalized.replace(previous + ANCHOR, ANCHOR, 1)
     if MARKER in normalized:
         if BLOCK + ANCHOR not in normalized:
-            raise SystemExit("Unexpected existing pooled reagent patch")
-        print("Pooled Magery reagent patch already applied")
+            raise SystemExit("Unexpected existing one-reagent patch")
+        print("One-reagent Magery patch already applied")
         return
     start = normalized.index("public virtual bool ConsumeReagents()")
     end = normalized.index("public virtual double GetInscribeSkill", start)
@@ -78,7 +100,7 @@ def apply(root):
             raise SystemExit("Missing native guard: " + guard)
     normalized = normalized.replace(ANCHOR, BLOCK + ANCHOR, 1)
     path.write_bytes(normalized.replace("\n", newline).encode("utf-8-sig" if bom else "utf-8"))
-    print("Magery: pooled eight reagents, native total cost; other schools unchanged")
+    print("Magery: one of eight reagents per cast; other schools unchanged")
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
