@@ -1,7 +1,7 @@
 name: Mobile source regression checks
 on:
   push:
-    branches: [unity-client]
+    branches: [unity-client, fix/mobile-attack-registration-target]
   workflow_dispatch:
 permissions:
   contents: read
