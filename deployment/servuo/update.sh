@@ -30,6 +30,7 @@ LOCK_FILE=/run/servuo-update.lock
 SUCCESS=0
 STOPPED=0
 BACKUP_READY=0
+NEW_START_ATTEMPTED=0
 
 # Keep the descriptor open for the whole process so two updates cannot overlap.
 exec 9>"$LOCK_FILE"
@@ -53,6 +54,14 @@ rollback() {
   local rc=$?
   if [[ "$SUCCESS" -ne 1 ]]; then
     echo "Update failed; restoring the previous source, configuration, and build (exit $rc)." >&2
+
+    if [[ "$NEW_START_ATTEMPTED" -eq 1 ]]; then
+      # Never replace binaries or source under a running/restarting process.
+      if ! systemctl stop servuo.service || [[ "$(systemctl show -p MainPID --value servuo.service)" != 0 ]]; then
+        echo "Cannot verify failed build is stopped; automatic rollback aborted. Backup: $UPDATE_DIR" >&2
+        exit "$rc"
+      fi
+    fi
 
     if [[ "$BACKUP_READY" -eq 1 ]] && tar -tzf "$SOURCE_ARCHIVE" >/dev/null 2>&1; then
       tar -xzf "$SOURCE_ARCHIVE" -C "$SERVUO_DIR"
@@ -80,7 +89,10 @@ apt-get install -y zlib1g zlib1g-dev libgdiplus
 ldconfig -p | grep -q 'libz.so.1'
 
 echo 'Requesting a graceful ServUO shutdown; this is the world-save point.'
-systemctl stop servuo.service || true
+if ! systemctl stop servuo.service; then
+  echo 'Graceful stop failed; refusing to patch or back up a potentially incomplete save.' >&2
+  exit 1
+fi
 for _ in {1..30}; do
   if ! systemctl is-active --quiet servuo.service; then
     STOPPED=1
@@ -88,7 +100,7 @@ for _ in {1..30}; do
   fi
   sleep 1
 done
-if [[ "$STOPPED" -ne 1 ]]; then
+if [[ "$STOPPED" -ne 1 ]] || [[ "$(systemctl show -p MainPID --value servuo.service)" != 0 ]]; then
   echo 'ServUO did not stop safely; no backup or update was attempted.' >&2
   exit 1
 fi
@@ -152,6 +164,7 @@ test -s "$SERVUO_DIR/ServUO.exe" && test -s "$SERVUO_DIR/Scripts.dll"
 chown -R "$OWNER_UID:$OWNER_GID" "$SERVUO_DIR"
 
 systemctl daemon-reload
+NEW_START_ATTEMPTED=1
 systemctl start servuo.service
 for _ in {1..30}; do
   if systemctl is-active --quiet servuo.service && ss -ltnH 2>/dev/null | awk '$4 ~ /:2593$/ {found=1} END{exit !found}'; then

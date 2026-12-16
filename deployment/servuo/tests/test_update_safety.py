@@ -40,6 +40,17 @@ class UpdateSafetyTests(unittest.TestCase):
         self.assertEqual(self.source.count("-nodeReuse:false -v:minimal 9>&-"), 2)
         self.assertIn("restore ServUO.sln --ignore-failed-sources 9>&-", self.source)
 
+    def test_failed_new_process_stops_before_restoring_files(self):
+        rollback = self.source[self.source.index("rollback() {"):self.source.index("trap rollback EXIT")]
+        self.assertLess(rollback.index("systemctl stop servuo.service"), rollback.index('tar -xzf "$SOURCE_ARCHIVE"'))
+        self.assertIn("MainPID", rollback)
+        self.assertIn("automatic rollback aborted", rollback)
+        self.assertIn("NEW_START_ATTEMPTED=1", self.source)
+
+    def test_stop_failure_does_not_continue_to_backup(self):
+        self.assertNotIn("systemctl stop servuo.service || true", self.source)
+        self.assertIn("Graceful stop failed", self.source)
+
     def test_update_never_runs_world_creation(self):
         self.assertNotIn("CreateWorld", self.source)
         self.assertNotIn("rm -rf /srv/servuo", self.source)

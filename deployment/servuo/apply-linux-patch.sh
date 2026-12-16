@@ -344,4 +344,8 @@ python3 "$PATCH_TMP/heal_reagent_patch.py" "$SERVUO_DIR" --apply
 curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/reliable_tcp_send_patch.py" -o "$PATCH_TMP/reliable_tcp_send_patch.py"
 python3 "$PATCH_TMP/reliable_tcp_send_patch.py" "$SERVUO_DIR" --apply
 
+# Save on Linux service stop, on the main world thread.
+curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/graceful_save_patch.py" -o "$PATCH_TMP/graceful_save_patch.py"
+python3 "$PATCH_TMP/graceful_save_patch.py" "$SERVUO_DIR" --apply
+
 echo "ServUO Linux compatibility patch applied to $SERVUO_DIR"
