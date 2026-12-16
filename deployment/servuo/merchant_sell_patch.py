@@ -32,7 +32,9 @@ HELPER = """        // Unified merchant fallback: register concrete equipment ty
                 (typeof(BaseArmor).IsAssignableFrom(t) || typeof(BaseWeapon).IsAssignableFrom(t) ||
                  typeof(BaseJewel).IsAssignableFrom(t) || typeof(BaseClothing).IsAssignableFrom(t) ||
                  typeof(BaseTalisman).IsAssignableFrom(t) || typeof(Spellbook).IsAssignableFrom(t) ||
-                 typeof(BaseInstrument).IsAssignableFrom(t) || typeof(BaseDecorationArtifact).IsAssignableFrom(t))).ToArray());
+                 typeof(BaseInstrument).IsAssignableFrom(t) || typeof(BaseDecorationArtifact).IsAssignableFrom(t) ||
+                 typeof(BaseDecorationContainerArtifact).IsAssignableFrom(t) ||
+                 (typeof(Item).IsAssignableFrom(t) && typeof(IArtifact).IsAssignableFrom(t)))).ToArray());
 
         public void AddUnifiedEquipmentFallback()
         {
@@ -41,7 +43,7 @@ HELPER = """        // Unified merchant fallback: register concrete equipment ty
             {
                 if (IsInList(type)) continue;
                 int price = typeof(BaseArmor).IsAssignableFrom(type) || typeof(BaseWeapon).IsAssignableFrom(type) ? 50 :
-                    typeof(BaseDecorationArtifact).IsAssignableFrom(type) ? 100 :
+                    typeof(BaseDecorationArtifact).IsAssignableFrom(type) || typeof(BaseDecorationContainerArtifact).IsAssignableFrom(type) ? 100 :
                     typeof(BaseJewel).IsAssignableFrom(type) || typeof(BaseTalisman).IsAssignableFrom(type) ? 10 : 5;
                 Add(type, price);
             }
