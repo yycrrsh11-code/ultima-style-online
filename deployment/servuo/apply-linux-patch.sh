@@ -337,7 +337,7 @@ python3 "$PATCH_TMP/account_shared_bank_patch.py" "$SERVUO_DIR" --apply
 curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/autoloot_range_patch.py" -o "$PATCH_TMP/autoloot_range_patch.py"
 python3 "$PATCH_TMP/autoloot_range_patch.py" "$SERVUO_DIR" --apply
 
-# Pool ordinary Magery reagents while preserving native total costs.
+# Consume one of the eight ordinary Magery reagents per reagent-requiring cast.
 curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/heal_reagent_patch.py" -o "$PATCH_TMP/heal_reagent_patch.py"
 python3 "$PATCH_TMP/heal_reagent_patch.py" "$SERVUO_DIR" --apply
 
