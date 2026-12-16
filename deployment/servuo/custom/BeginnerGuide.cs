@@ -31,6 +31,10 @@ namespace Server.Custom
             if (session == null || !session.Running)
                 return;
 
+            Console.WriteLine("LoginWire: serial={0} version={1} container25={2} map={3} backpackGold={4}",
+                player.Serial, session.Version, session.ContainerGridLines ? 21 : 20,
+                player.Map, player.Backpack == null ? 0 : player.Backpack.TotalGold);
+
             Timer.DelayCall(TimeSpan.FromSeconds(1.5), () =>
             {
                 if (player.Deleted || player.NetState != session ||
