@@ -5,7 +5,7 @@ using ClassicUO.Game.UI.Controls;
 
 namespace ClassicUO.Game.UI.Gumps
 {
-    internal sealed class AutoHuntBardGump : Gump
+    internal sealed class AutoHuntBardGump : RememberedAutomationGump
     {
         private const int Discordance = 1;
         private const int Peacemaking = 2;
@@ -59,7 +59,7 @@ namespace ClassicUO.Game.UI.Gumps
             AddButton("위협 수 +", 178, 360, 160, 28, ThreatUp);
             AddButton("행동 우선순위 편집", 12, 406, 326, 30, PriorityButtonId);
             UpdateSummary();
-            SetInScreen();
+            RestoreWindowPosition();
         }
 
         public override void OnButtonClick(int buttonID)
