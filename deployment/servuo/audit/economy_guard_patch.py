@@ -77,8 +77,17 @@ def patch_bank(text):
         raise ValueError("Missing existing LINQ import")
     return text[:start] + method + text[end:]
 
+OLD_VENDOR_RETURN_1 = "if (AccountGold.Enabled)\n                            {\n                                Banker.Deposit(Owner, HoldGold, true);\n                            }\n                            else\n                            {\n                                Banker.Deposit(House.MovingCrate, HoldGold);\n                            }"
+NEW_VENDOR_RETURN_1 = "if (!AccountGold.Enabled || Owner == null || !Banker.Deposit(Owner, HoldGold, true))\n                            {\n                                Banker.Deposit(House.MovingCrate, HoldGold);\n                            }"
+OLD_VENDOR_RETURN_2 = "if (AccountGold.Enabled && Owner != null)\n                        {\n                            Banker.Deposit(Owner, HoldGold, true);\n                        }\n                        else\n                        {\n                            Banker.Deposit(backpack, HoldGold);\n                        }"
+NEW_VENDOR_RETURN_2 = "if (!AccountGold.Enabled || Owner == null || !Banker.Deposit(Owner, HoldGold, true))\n                        {\n                            Banker.Deposit(backpack, HoldGold);\n                        }"
+
+
 def patch_vendor(text):
-    return change(change(text, OLD_VENDOR, NEW_VENDOR), OLD_LIMIT, NEW_LIMIT)
+    text = change(change(text, OLD_VENDOR, NEW_VENDOR), OLD_LIMIT, NEW_LIMIT)
+    # Preserve held funds if account/bank deposit fails during vendor destruction.
+    text = change(text, OLD_VENDOR_RETURN_1, NEW_VENDOR_RETURN_1)
+    return change(text, OLD_VENDOR_RETURN_2, NEW_VENDOR_RETURN_2)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
