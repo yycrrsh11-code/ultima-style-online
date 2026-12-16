@@ -45,6 +45,8 @@ jobs:
           python -m unittest discover -s deployment/servuo/tests -p test_update_safety.py
           python deployment/servuo/taming_guard_patch.py upstream --apply
           python deployment/servuo/taming_guard_patch.py upstream --apply
+          python deployment/servuo/combat_guard_patch.py upstream --apply
+          python deployment/servuo/combat_guard_patch.py upstream --apply
           mkdir -p upstream/Scripts/Custom
           cp deployment/servuo/custom/*.cs upstream/Scripts/Custom/
           git -C upstream -c core.whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol diff --check

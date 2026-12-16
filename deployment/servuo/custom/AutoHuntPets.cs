@@ -109,9 +109,17 @@ namespace Server.Mobiles
             }
         }
 
+        private static bool ActiveOwner(NetState state, Mobile owner)
+        {
+            return state != null && state.Running && !state.IsDisposing &&
+                owner != null && !owner.Deleted && owner.NetState == state &&
+                !World.Saving && !World.Loading && !Core.Closing;
+        }
+
         private static void HandleRosterRequest(NetState state, PacketReader reader)
         {
             Mobile owner = state == null ? null : state.Mobile;
+            if (!ActiveOwner(state, owner)) return;
             if (owner == null || !owner.Alive || owner.Map == null || owner.Map == Map.Internal || !TryPassRateLimit(owner.Serial))
             {
                 return;
@@ -180,6 +188,7 @@ namespace Server.Mobiles
         private static void HandlePetOrderRequest(NetState state, PacketReader reader)
         {
             Mobile owner = state == null ? null : state.Mobile;
+            if (!ActiveOwner(state, owner)) return;
             if (owner == null || reader == null || reader.Size - reader.Seek(0, System.IO.SeekOrigin.Current) < 10)
             {
                 return;
@@ -200,6 +209,7 @@ namespace Server.Mobiles
         private static void HandleSessionRequest(NetState state, PacketReader reader)
         {
             Mobile owner = state == null ? null : state.Mobile;
+            if (!ActiveOwner(state, owner)) return;
             if (owner == null || reader == null || reader.Size - reader.Seek(0, System.IO.SeekOrigin.Current) < 7 || reader.ReadByte() != 2) return;
             byte operation = reader.ReadByte();
             byte radius = reader.ReadByte();
@@ -249,6 +259,7 @@ namespace Server.Mobiles
         private static void HandleSessionPetOrderRequest(NetState state, PacketReader reader)
         {
             Mobile owner = state == null ? null : state.Mobile;
+            if (!ActiveOwner(state, owner)) return;
             if (owner == null || reader == null || reader.Size - reader.Seek(0, System.IO.SeekOrigin.Current) < 14 || reader.ReadByte() != 1) return;
             uint token = reader.ReadUInt32();
             byte order = reader.ReadByte();
@@ -746,6 +757,7 @@ namespace Server.Mobiles
         private static void HandleBardStatusRequest(NetState state, PacketReader reader)
         {
             Mobile owner = state == null ? null : state.Mobile;
+            if (!ActiveOwner(state, owner)) return;
             if (owner == null || reader == null || reader.Size - reader.Seek(0, System.IO.SeekOrigin.Current) < 5 || reader.ReadByte() != 1)
             {
                 return;
@@ -770,6 +782,7 @@ namespace Server.Mobiles
         private static void HandleInstrumentSelectRequest(NetState state, PacketReader reader)
         {
             Mobile owner = state == null ? null : state.Mobile;
+            if (!ActiveOwner(state, owner)) return;
             if (owner == null || reader == null || reader.Size - reader.Seek(0, System.IO.SeekOrigin.Current) < 5 || reader.ReadByte() != 1)
             {
                 return;
@@ -790,6 +803,7 @@ namespace Server.Mobiles
         private static void HandleAggressorRequest(NetState state, PacketReader reader)
         {
             Mobile owner = state == null ? null : state.Mobile;
+            if (!ActiveOwner(state, owner)) return;
             if (owner == null || reader == null || reader.Size - reader.Seek(0, System.IO.SeekOrigin.Current) < 1 || reader.ReadByte() != 1
                 || !owner.Alive || owner.Map == null || owner.Map == Map.Internal
                 || !TryPassTimedRequest(LastAggressorRequests, owner.Serial, TimeSpan.FromSeconds(1)))
@@ -829,6 +843,7 @@ namespace Server.Mobiles
         private static void HandleMasteryStatusRequest(NetState state, PacketReader reader)
         {
             Mobile owner = state == null ? null : state.Mobile;
+            if (!ActiveOwner(state, owner)) return;
             if (owner == null || reader == null || reader.Size - reader.Seek(0, System.IO.SeekOrigin.Current) < 5 || reader.ReadByte() != 1)
             {
                 return;
@@ -875,6 +890,7 @@ namespace Server.Mobiles
         private static void HandleSlayerInstrumentRequest(NetState state, PacketReader reader)
         {
             Mobile owner = state == null ? null : state.Mobile;
+            if (!ActiveOwner(state, owner)) return;
             if (owner == null || reader == null || reader.Size - reader.Seek(0, System.IO.SeekOrigin.Current) < 13 || reader.ReadByte() != 1)
             {
                 return;
@@ -1076,7 +1092,8 @@ namespace Server.Mobiles
                 return false;
             }
 
-            return target.Map == owner.Map && owner.InRange(target, QueryRange) && owner.InLOS(target) && owner.CanBeHarmful(target, false);
+            return target.Map == owner.Map && owner.InRange(target, QueryRange) && owner.CanSee(target) &&
+                owner.InLOS(target) && owner.CanBeHarmful(target, false);
         }
 
         private static bool TryPassPetOrderRateLimit(Serial ownerSerial, Serial petSerial, byte order, uint targetSerial)
@@ -1230,18 +1247,23 @@ namespace Server.Mobiles
         {
             private readonly Mobile _owner;
             private readonly BaseCreature _pet;
+            private readonly NetState _session;
 
             public AutoHuntAttackTarget(Mobile owner, BaseCreature pet)
                 : base(QueryRange, false, TargetFlags.Harmful)
             {
                 _owner = owner;
                 _pet = pet;
+                _session = owner.NetState;
             }
 
             protected override void OnTarget(Mobile from, object targeted)
             {
                 Mobile target = targeted as Mobile;
-                if (from != _owner || _pet == null || _pet.Deleted || _pet.AIObject == null || _pet.ControlMaster != from || !IsSafeAttackTarget(from, target, _pet))
+                if (from != _owner || !ActiveOwner(_session, from) || !from.Alive ||
+                    _pet == null || _pet.Deleted || !_pet.Alive || _pet.IsDeadPet ||
+                    !_pet.Controlled || !_pet.Commandable || _pet.AIObject == null ||
+                    _pet.ControlMaster != from || !IsSafeAttackTarget(from, target, _pet))
                 {
                     from.SendLocalizedMessage(501857); // You can't use that.
                     return;
