@@ -123,6 +123,7 @@ class MobileControlRegressionTests(unittest.TestCase):
         self.assertIn("HasExplicitCloseButton => UnityEngine.Application.isMobilePlatform", native)
         self.assertIn("_mobilePressed && !_mobileDragged", native)
         self.assertIn("if (TryRegisterMobileAttack()) return;", native)
+        self.assertIn("if (UnityEngine.Application.isMobilePlatform && button == MouseButtonType.Left)\n                return false;", native)
         self.assertIn("GameActions.CastSpell(_spell.ID);", native)
         self.assertIn("profile.MobileAttackMode = slot + 1;", native)
         self.assertIn("UseSpellButtonGump.ToggleMobileRegistration(World);", topbar)
