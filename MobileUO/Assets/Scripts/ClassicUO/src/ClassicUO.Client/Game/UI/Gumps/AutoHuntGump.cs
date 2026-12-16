@@ -10,7 +10,7 @@ using ClassicUO.Network;
 
 namespace ClassicUO.Game.UI.Gumps
 {
-    internal sealed class AutoHuntGump : Gump
+    internal sealed class AutoHuntGump : RememberedAutomationGump
     {
         protected override bool HasExplicitCloseButton => true;
         private const int ButtonWarrior = 1;
@@ -131,7 +131,7 @@ namespace ClassicUO.Game.UI.Gumps
             _reason = AddLabel(string.Empty, 15, 170, 0x0481, 1);
 
             UpdateText();
-            SetInScreen();
+            RestoreWindowPosition();
         }
 
         public override void Update()
