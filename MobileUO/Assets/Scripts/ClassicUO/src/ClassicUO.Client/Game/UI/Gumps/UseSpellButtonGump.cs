@@ -305,8 +305,10 @@ namespace ClassicUO.Game.UI.Gumps
 
         protected override bool OnMouseDoubleClick(int x, int y, MouseButtonType button)
         {
+            // On mobile the next touch still needs its own down/up pair, even
+            // when the global mouse timer classified it as a double-click.
             if (UnityEngine.Application.isMobilePlatform && button == MouseButtonType.Left)
-                return true;
+                return false;
             if (
                 !ProfileManager.CurrentProfile.CastSpellsByOneClick
                 && button == MouseButtonType.Left
