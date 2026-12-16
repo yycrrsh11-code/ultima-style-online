@@ -79,5 +79,10 @@ jobs:
           Console.WriteLine($"Syntax audit total: {files.Length} unique files, {profiles.Count} configurations, {totalErrors} syntax errors.");
           return totalErrors == 0 ? 0 : 1;
           CS
-          dotnet run --project "$AUDIT_DIR/Audit.csproj" --configuration Release -- "$GITHUB_WORKSPACE/MobileUO"
+          SDK_VERSION="$(dotnet --list-sdks | awk '$1 ~ /^8[.]0[.]/{print $1}' | sort -V | tail -1)"
+          test -n "$SDK_VERSION"
+          printf '{"sdk":{"version":"%s","rollForward":"disable"}}\n' "$SDK_VERSION" > "$AUDIT_DIR/global.json"
+          cd "$AUDIT_DIR"
+          dotnet --version
+          dotnet run --project Audit.csproj --configuration Release -- "$GITHUB_WORKSPACE/MobileUO"
 
