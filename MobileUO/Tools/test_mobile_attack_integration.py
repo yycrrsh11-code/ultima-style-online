@@ -31,10 +31,13 @@ class MobileAttackChecks(unittest.TestCase):
         manual = m.split("private bool ManualAttackable", 1)[1].split("public void Update()", 1)[0]
         for guard in ("mobile.IsDead", "mobile.IsHuman", "mobile.IsRenamable", "IsOwnedPetSerial", "IsPartyMember", "ClientViewRange"):
             self.assertIn(guard, manual)
-        for guard in ("TargetType.Harmful", "CursorTarget.Object", "CanSelectSpell(spellId)", "Mana < spell.ManaCost",
+        for guard in ("TargetType.Harmful", "CursorTarget.Object", "spell.ID != spellId", "Mana < spell.ManaCost",
                       "_manualSpellDeadline", "IsRunning || _awaitingServerSession", "PrimaryAbility == Ability.Invalid"):
             self.assertIn(guard, manual)
         self.assertIn("GameActions.CastSpell(spellId)", manual)
+        self.assertNotIn("CanSelectSpell(spellId)", manual)
+        self.assertNotIn("다시 눌러 대상을 변경하세요", manual)
+        self.assertIn("_world.TargetManager.SelectedTarget = target.Serial;", manual)
         self.assertIn("_manualSpellCursorReceived", manual)
         self.assertIn("ManualSpellBusy", manual)
         self.assertIn("pets.Length != 1", manual)
@@ -66,6 +69,10 @@ class MobileAttackChecks(unittest.TestCase):
         self.assertIn("public int MobileAttackMode", profile)
         self.assertIn("profile.MobileAttackMode", manager)
         self.assertIn("SaveAutomationSettingsIfChanged(immediate: true)", gump)
+        quick = gump.split("class MobileQuickSlotsGump", 1)[1].split("class MobileAttackGump", 1)[0]
+        self.assertNotIn("CanSelectSpell(code)", quick)
+        self.assertIn("new MobileQuickSlotsGump(World, false)", gump)
+        self.assertIn("_ownerProfile.MobileAttackMode = 0;", gump)
 
     def test_5_apk_update_and_resume(self):
         apk = read("MobileUO/Assets/Scripts/ApkUpdateGate.cs")
