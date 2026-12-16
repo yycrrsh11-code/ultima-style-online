@@ -321,16 +321,35 @@ namespace Server.Custom
                     player.SendMessage(38, "현재 지역의 순간이동 제한으로 이동할 수 없습니다. 비용은 차감하지 않았습니다.");
                     return;
                 }
+                // The original mine entrance is a world teleporter endpoint, not
+                // necessarily a free standing tile. Resolve a nearby player landing
+                // before checking destination restrictions or withdrawing gold.
+                bool mineLanding = map == Map.Trammel && location == BeginnerServices.MineEntry;
+                if (mineLanding && !TryFindMineLanding(map, location, out location))
+                {
+                    player.SendMessage(38, "광산 입구 주변에 안전한 빈 자리가 없습니다. 비용은 차감하지 않았습니다.");
+                    Console.WriteLine("DungeonTravel: no safe landing within six tiles of mine entrance.");
+                    return;
+                }
+
                 if (!SpellHelper.CheckTravel(player, map, location, TravelCheckType.RecallTo))
                 {
                     player.SendMessage(38, "목적지의 순간이동 제한으로 이동할 수 없습니다. 비용은 차감하지 않았습니다.");
                     return;
                 }
 
-                if (!map.CanFit(location, 16, true, false) || !map.CanSpawnMobile(x, y, z) || SpellHelper.CheckMulti(location, map))
+                if (!map.CanFit(location, 16, true, mineLanding) ||
+                    (!mineLanding && !map.CanSpawnMobile(location.X, location.Y, location.Z)) ||
+                    SpellHelper.CheckMulti(location, map))
                 {
                     player.SendMessage(38, "목적지 좌표가 안전하지 않아 이동할 수 없습니다. 비용은 차감하지 않았습니다.");
                     Console.WriteLine("DungeonTravel blocked destination {0}: {1},{2},{3} on {4}", name, x, y, z, map);
+                    return;
+                }
+
+                if (player.Map == map && player.InRange(location, 2))
+                {
+                    player.SendMessage(38, "이미 목적지 근처에 있습니다. 비용은 차감하지 않았습니다.");
                     return;
                 }
 
@@ -364,6 +383,59 @@ namespace Server.Custom
                 lock (_travelLock)
                     _traveling.Remove(player);
             }
+        }
+
+        private static bool TryFindMineLanding(Map map, Point3D entrance, out Point3D result)
+        {
+            // Keep the landing in the entrance region and within the six-tile
+            // free return route. Never land directly on an active teleporter.
+            Region entranceRegion = Region.Find(entrance, map);
+            for (int radius = 1; radius <= 6; radius++)
+            {
+                for (int dx = -radius; dx <= radius; dx++)
+                {
+                    for (int dy = -radius; dy <= radius; dy++)
+                    {
+                        if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != radius) continue;
+                        int x = entrance.X + dx, y = entrance.Y + dy;
+                        if (x < 0 || y < 0 || x >= map.Width || y >= map.Height) continue;
+                        int ground = map.GetAverageZ(x, y);
+                        // Dungeon floors are often static surfaces rather than land Z.
+                        var heights = new List<int> { entrance.Z, ground };
+                        for (int dz = 1; dz <= 8; dz++)
+                        {
+                            heights.Add(entrance.Z + dz);
+                            heights.Add(entrance.Z - dz);
+                        }
+                        foreach (int z in heights)
+                        {
+                            if (Math.Abs(z - entrance.Z) > 8) continue;
+                            Point3D candidate = new Point3D(x, y, z);
+                            if (Region.Find(candidate, map) != entranceRegion ||
+                                !map.CanFit(candidate, 16, true, true) ||
+                                SpellHelper.CheckMulti(candidate, map)) continue;
+                            bool portal = false;
+                            var items = map.GetItemsInRange(candidate, 0);
+                            try
+                            {
+                                foreach (Item item in items)
+                                    if (item is Teleporter && Math.Abs(item.Z - z) <= 16)
+                                    {
+                                        portal = true;
+                                        break;
+                                    }
+                            }
+                            finally { items.Free(); }
+                            if (portal) continue;
+                            result = candidate;
+                            Console.WriteLine("DungeonTravel: mine landing resolved {0} -> {1}", entrance, result);
+                            return true;
+                        }
+                    }
+                }
+            }
+            result = entrance;
+            return false;
         }
 
         private static bool TryWithdraw(PlayerMobile player, int amount)
