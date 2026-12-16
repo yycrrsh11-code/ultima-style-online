@@ -182,7 +182,7 @@ class MobileControlRegressionTests(unittest.TestCase):
         self.assertEqual(login.count("GameController.FinishLoginKeyboard();"), 2)
 
     def test_ui_touch_and_canceled_gesture_do_not_trigger_combat(self):
-        client = ROOT / "MobileUO/Assets/Scripts/ClassicUO/src/ClassicUO.Client"
+        client = ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client"
         controller = (client / "GameController.cs").read_text(encoding="utf-8-sig")
         ui = (client / "Game/Managers/UIManager.cs").read_text(encoding="utf-8-sig")
         scene = (client / "Game/Scenes/GameSceneInputHandler.cs").read_text(encoding="utf-8-sig")
