@@ -1331,7 +1331,9 @@ namespace Server.Custom
         }
         public override void OnResponse(NetState sender, RelayInfo info)
         {
-            if (sender.Mobile != _owner || _owner.Deleted || info.ButtonID == 0) return;
+            if (sender.Mobile != _owner || _owner.Deleted || _owner.NetState != sender ||
+                !sender.Running || sender.IsDisposing || World.Saving || World.Loading || Core.Closing ||
+                info.ButtonID == 0) return;
             if (info.ButtonID == 2) { _owner.SendGump(new ConvenienceGump(_owner)); return; }
             if (!Convenience.Safe(_owner)) return;
             AnimalTrainer trainer = Convenience.FindTrainer(_owner);
