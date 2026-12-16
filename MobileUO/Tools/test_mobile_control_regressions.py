@@ -103,6 +103,30 @@ class MobileControlRegressionTests(unittest.TestCase):
         self.assertIn("private void OnApplicationPause(bool paused)", runner)
         self.assertIn("Client.Game?.ResetMobileInputAfterPause()", runner)
 
+    def test_automation_windows_keep_drag_position_and_release_joystick(self):
+        gumps = ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client/Game/UI/Gumps"
+        picker = (gumps / "AutoHuntSpellPickerGump.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("ConditionalWeakTable<Profile,", picker)
+        self.assertIn("Positions.GetOrCreateValue(_positionProfile)[GetType()] = Location", picker)
+        self.assertIn("Location = position;", picker)
+        self.assertIn("if (!IsDisposed) RememberWindowPosition();", picker)
+        for filename, classes in [
+            ("AutoHuntSpellPickerGump.cs", ["AutoHuntSpellPickerGump", "MobileQuickPickerGump"]),
+            ("AutoHuntPriorityGump.cs", ["AutoHuntPriorityGump", "AutoHuntActionConditionsGump"]),
+            ("AutoHuntSkillPickerGump.cs", ["AutoHuntSkillPickerGump"]),
+            ("AutoHuntGump.cs", ["AutoHuntGump"]),
+            ("AutoHuntPetGump.cs", ["AutoHuntPetGump"]),
+            ("AutoHuntBardGump.cs", ["AutoHuntBardGump"]),
+        ]:
+            source = (gumps / filename).read_text(encoding="utf-8-sig")
+            for name in classes:
+                self.assertIn("class " + name + " : RememberedAutomationGump", source)
+            self.assertGreaterEqual(source.count("RestoreWindowPosition();"), len(classes))
+        runner = CLIENT_RUNNER_SOURCE.read_text(encoding="utf-8-sig")
+        self.assertIn("&& !editingAutomation", runner)
+        self.assertIn("movementJoystick.gameObject.activeSelf != visible", runner)
+        self.assertIn("UIManager.GetGump<MobileQuickPickerGump>() != null", runner)
+
     def test_mobile_context_menu_taming_is_touch_selectable(self):
         client = ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client"
         actions = (client / "Game/GameActions.cs").read_text(encoding="utf-8-sig")
