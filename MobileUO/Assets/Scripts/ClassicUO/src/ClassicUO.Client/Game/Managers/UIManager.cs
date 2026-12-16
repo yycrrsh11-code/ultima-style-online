@@ -401,6 +401,16 @@ namespace ClassicUO.Game.Managers
             }
         }
 
+        internal static void CancelMobilePointerCapture()
+        {
+            // A canceled gesture is not a click. Do not invoke MouseUp or buttons.
+            Array.Clear(_mouseDownControls, 0, _mouseDownControls.Length);
+            DraggingControl = null;
+            _isDraggingControl = false;
+            _dragOrigin = Point.Zero;
+            MouseOverControl = null;
+        }
+
         public static void Clear()
         {
             foreach (Gump s in Gumps)
