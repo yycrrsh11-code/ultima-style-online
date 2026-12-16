@@ -22,6 +22,50 @@ namespace ClassicUO.Game.UI.Gumps
         private SpellDefinition _spell;
 
         private readonly MacroManager _mm;
+        private static Profile _registrationProfile;
+        private bool _mobilePressed;
+        private bool _mobileDragged;
+
+        // Native floating spell icons have no overlapping close button on mobile.
+        protected override bool HasExplicitCloseButton => UnityEngine.Application.isMobilePlatform;
+
+        internal static void ToggleMobileRegistration(World world)
+        {
+            var profile = ProfileManager.CurrentProfile;
+            if (profile == null) return;
+            bool cancel = _registrationProfile == profile;
+            _registrationProfile = cancel ? null : profile;
+            GameActions.Print(world, cancel ? "마법 등록 취소" :
+                "공격 마법 등록: 주문책에서 아이콘을 끌어낸 뒤 원하는 아이콘을 누르세요. 두 손가락 터치로 아이콘을 닫습니다.");
+        }
+
+        private bool TryRegisterMobileAttack()
+        {
+            var profile = ProfileManager.CurrentProfile;
+            if (profile == null || _registrationProfile != profile) return false;
+            if (_spell == null || _spell.TargetType != TargetType.Harmful)
+            {
+                GameActions.Print(World, "공격 마법을 선택하세요. 회복·보조 마법은 아이콘으로 직접 사용합니다.");
+                return true;
+            }
+            int[] slots = MobileQuickSlotsGump.Slots;
+            int slot = Array.IndexOf(slots, _spell.ID);
+            if (slot < 0) slot = Array.IndexOf(slots, 0);
+            // When all legacy slots are occupied, replace only the active attack assignment.
+            if (slot < 0 && profile.MobileAttackMode > 0 && profile.MobileAttackMode <= slots.Length)
+                slot = profile.MobileAttackMode - 1;
+            if (slot < 0)
+            {
+                GameActions.Print(World, "기존 공격 설정에서 교체할 마법 슬롯을 먼저 선택하세요.");
+                return true;
+            }
+            slots[slot] = _spell.ID;
+            profile.MobileAttackMode = slot + 1;
+            _registrationProfile = null;
+            MobileQuickSlotsGump.SaveSettings();
+            GameActions.Print(World, "공격 마법 등록: " + KoreanGameNames.Spell(_spell.Name));
+            return true;
+        }
 
         public bool ShowEdit =>
             Keyboard.Ctrl && Keyboard.Alt && ProfileManager.CurrentProfile.FastSpellsAssign;
@@ -171,9 +215,47 @@ namespace ClassicUO.Game.UI.Gumps
             return 0;
         }
 
+        protected override void OnMouseDown(int x, int y, MouseButtonType button)
+        {
+            if (UnityEngine.Application.isMobilePlatform && button == MouseButtonType.Left)
+            {
+                _mobilePressed = true;
+                _mobileDragged = false;
+            }
+            base.OnMouseDown(x, y, button);
+        }
+
+        protected override void OnDragBegin(int x, int y)
+        {
+            _mobileDragged = true;
+            base.OnDragBegin(x, y);
+        }
+
+        protected override void OnDragEnd(int x, int y)
+        {
+            base.OnDragEnd(x, y);
+            if (UnityEngine.Application.isMobilePlatform) SetInScreen();
+        }
+
         protected override void OnMouseUp(int x, int y, MouseButtonType button)
         {
             base.OnMouseUp(x, y, button);
+            if (UnityEngine.Application.isMobilePlatform)
+            {
+                if (button != MouseButtonType.Left) return;
+                bool tap = _mobilePressed && !_mobileDragged && x >= 0 && y >= 0 && x < Width && y < Height;
+                _mobilePressed = false;
+                if (!tap || IsDisposed || _spell == null || World.Player == null ||
+                    World.Player.IsDead || !ClassicUO.Network.NetClient.Socket.IsConnected) return;
+                if (TryRegisterMobileAttack()) return;
+                if (World.TargetManager.IsTargeting)
+                {
+                    GameActions.Print(World, "현재 대상 지정을 먼저 완료하세요.");
+                    return;
+                }
+                GameActions.CastSpell(_spell.ID);
+                return;
+            }
 
             Point offset = Mouse.LDragOffset;
 
@@ -204,6 +286,8 @@ namespace ClassicUO.Game.UI.Gumps
 
         protected override bool OnMouseDoubleClick(int x, int y, MouseButtonType button)
         {
+            if (UnityEngine.Application.isMobilePlatform && button == MouseButtonType.Left)
+                return true;
             if (
                 !ProfileManager.CurrentProfile.CastSpellsByOneClick
                 && button == MouseButtonType.Left
