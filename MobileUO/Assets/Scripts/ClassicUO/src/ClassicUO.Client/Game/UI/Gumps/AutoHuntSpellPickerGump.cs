@@ -323,11 +323,13 @@ namespace ClassicUO.Game.UI.Gumps
             if (code > 0)
             {
                 SpellDefinition spell = SpellDefinition.FullIndexGetSpell(code);
-                if (spell == null || spell.ID != code || !World.AutoHuntManager.CanSelectSpell(code))
+                if (spell == null || spell.ID != code)
                 {
-                    _notice.Text = "주문책을 확인하거나 슬롯을 다시 등록하세요";
+                    _notice.Text = "저장된 주문 번호가 올바르지 않습니다";
                     return;
                 }
+                // A registered manual shortcut is not invalidated by an unloaded book.
+                // The native server casting request validates actual spell ownership.
                 if (World.Player.Mana < spell.ManaCost)
                 {
                     _notice.Text = "마나 부족: " + NameOf(World, code);
@@ -579,13 +581,21 @@ namespace ClassicUO.Game.UI.Gumps
                     }
                 }
             }
-            MobileQuickSlotsGump.Slots[_slot] = id == 5 ? 0 : _entries[index];
+            int selectedCode = id == 5 ? 0 : _entries[index];
+            MobileQuickSlotsGump.Slots[_slot] = selectedCode;
+            // Never leave attack mode pointing at a removed or non-harmful shortcut.
+            if (_ownerProfile.MobileAttackMode == _slot + 1)
+            {
+                SpellDefinition attackSpell = selectedCode > 0 ? SpellDefinition.FullIndexGetSpell(selectedCode) : null;
+                if (attackSpell == null || attackSpell.ID != selectedCode || attackSpell.TargetType != TargetType.Harmful)
+                    _ownerProfile.MobileAttackMode = 0;
+            }
             MobileQuickSlotsGump.SaveSettings();
             var previous = UIManager.GetGump<MobileQuickSlotsGump>();
-            bool editing = previous?.IsEditing ?? false;
             Dispose();
             previous?.Dispose();
-            UIManager.Add(new MobileQuickSlotsGump(World, editing));
+            // After a successful registration, the next tap executes the shortcut.
+            UIManager.Add(new MobileQuickSlotsGump(World, false));
         }
     }
 }
