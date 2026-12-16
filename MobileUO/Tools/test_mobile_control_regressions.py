@@ -103,6 +103,22 @@ class MobileControlRegressionTests(unittest.TestCase):
         self.assertIn("private void OnApplicationPause(bool paused)", runner)
         self.assertIn("Client.Game?.ResetMobileInputAfterPause()", runner)
 
+    def test_login_keyboard_preserves_original_field_and_handles_dismissal(self):
+        controller = GAME_CONTROLLER_SOURCE.read_text(encoding="utf-8-sig")
+        client = ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client"
+        textbox = (client / "Game/UI/Controls/StbTextBox.cs").read_text(encoding="utf-8-sig")
+        login = (client / "Game/UI/Gumps/Login/LoginGump.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("RootParent is LoginGump", textbox)
+        self.assertIn("GameController.OpenLoginKeyboard(this, this is LoginGump.PasswordStbTextBox)", textbox)
+        self.assertIn("_loginKeyboardOwner = field", controller)
+        self.assertIn("TouchScreenKeyboard.characterLimit = 16", controller)
+        self.assertIn("TouchScreenKeyboard != null && _loginKeyboardOwner == null", controller)
+        finish = controller.split("internal static void FinishLoginKeyboard()", 1)[1].split("public GameController(", 1)[0]
+        self.assertIn("field.SetText(keyboard.text", finish)
+        self.assertIn("Status.Canceled", finish)
+        self.assertNotIn("InvokeTextInput", finish)
+        self.assertEqual(login.count("GameController.FinishLoginKeyboard();"), 2)
+
     def test_mobile_windows_are_clamped_after_viewport_size_changes(self):
         gump = (ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client/Game/UI/Gumps/Gump.cs").read_text(encoding="utf-8-sig")
         runner = CLIENT_RUNNER_SOURCE.read_text(encoding="utf-8-sig")
