@@ -180,6 +180,26 @@ class MobileControlRegressionTests(unittest.TestCase):
         self.assertNotIn("InvokeTextInput", finish)
         self.assertEqual(login.count("GameController.FinishLoginKeyboard();"), 2)
 
+    def test_mobile_combat_ui_compact_and_keyboard_startup_grace(self):
+        gumps = ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client/Game/UI/Gumps"
+        hunt = (gumps / "AutoHuntGump.cs").read_text(encoding="utf-8-sig")
+        pets = (gumps / "AutoHuntPetGump.cs").read_text(encoding="utf-8-sig")
+        icons = (gumps / "UseSpellButtonGump.cs").read_text(encoding="utf-8-sig")
+        popup = (gumps / "PopupMenuGump.cs").read_text(encoding="utf-8-sig")
+        controller = (gumps.parents[2] / "GameController.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("MobileCompact ? 244 : 360", hunt)
+        self.assertIn("MobileCompact ? 94", hunt)
+        self.assertIn("_compactStatus.IsVisible = MobileCompact", hunt)
+        self.assertIn("ConfigureMobilePages();", pets)
+        self.assertIn("_mobileSettings ? 252 : 354", pets)
+        self.assertIn("foreach (Control control in _mobileRoster) control.IsVisible = false;", pets)
+        self.assertIn("_registrationExpiresAt = cancel ? 0 : PressClock.ElapsedMilliseconds + 60000", icons)
+        self.assertIn("HasExplicitCloseButton => UnityEngine.Application.isMobilePlatform", popup)
+        self.assertIn("_loginKeyboardWasVisible", controller)
+        self.assertIn("UnityEngine.Time.realtimeSinceStartup - _loginKeyboardOpenedAt >= 1.5f", controller)
+        runner = CLIENT_RUNNER_SOURCE.read_text(encoding="utf-8-sig")
+        self.assertIn("UIManager.GetGump<MobileSpellDeleteGump>() != null", runner)
+
     def test_mobile_windows_are_clamped_after_viewport_size_changes(self):
         gump = (ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client/Game/UI/Gumps/Gump.cs").read_text(encoding="utf-8-sig")
         runner = CLIENT_RUNNER_SOURCE.read_text(encoding="utf-8-sig")
