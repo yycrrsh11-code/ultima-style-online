@@ -55,6 +55,7 @@ def set_player_caps():
         'DexCap': '125',
         'IntCap': '125',
         'StatCap': '125',
+        'PlayerChanceToGainStats': '15',
     }
     lines = text.splitlines()
     for key, value in values.items():
