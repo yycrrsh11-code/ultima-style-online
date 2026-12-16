@@ -703,7 +703,8 @@ namespace ClassicUO.Game
         {
             shift = shift || Keyboard.Shift;
 
-            if (ProfileManager.CurrentProfile.HoldShiftForContext && !shift)
+            // Touch-only clients cannot hold a physical Shift key while tapping.
+            if (ProfileManager.CurrentProfile.HoldShiftForContext && !shift && !UnityEngine.Application.isMobilePlatform)
             {
                 return;
             }
