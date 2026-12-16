@@ -979,7 +979,12 @@ namespace ClassicUO.Game.UI.Controls
                 UpdateCaretScreenPosition();
             }
 
-            if (UnityEngine.Application.isMobilePlatform && IsEditable &&
+            if (button == MouseButtonType.Left && UnityEngine.Application.isMobilePlatform &&
+                IsEditable && RootParent is LoginGump)
+            {
+                GameController.OpenLoginKeyboard(this, this is LoginGump.PasswordStbTextBox);
+            }
+            else if (button == MouseButtonType.Left && UnityEngine.Application.isMobilePlatform && IsEditable &&
                 UserPreferences.DisableTouchscreenKeyboardOnMobile.CurrentValue == (int) PreferenceEnums.DisableTouchscreenKeyboardOnMobile.Off)
             {
                 // MobileUO: NOTE: Show touchscreen keyboard when abstract text box is selected
