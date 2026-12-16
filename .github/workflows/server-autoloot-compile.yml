@@ -47,6 +47,8 @@ jobs:
           python deployment/servuo/taming_guard_patch.py upstream --apply
           python deployment/servuo/combat_guard_patch.py upstream --apply
           python deployment/servuo/combat_guard_patch.py upstream --apply
+          python deployment/servuo/merchant_sell_patch.py upstream
+          python deployment/servuo/merchant_sell_patch.py upstream
           mkdir -p upstream/Scripts/Custom
           cp deployment/servuo/custom/*.cs upstream/Scripts/Custom/
           git -C upstream -c core.whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol diff --check
