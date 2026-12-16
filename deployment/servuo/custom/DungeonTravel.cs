@@ -270,7 +270,11 @@ namespace Server.Custom
                     return;
                 }
 
-                if (player.Combatant != null || SpellHelper.CheckCombat(player))
+                // A dead, deleted, or out-of-range old NPC target must not lock travel forever.
+                Mobile combatant = player.Combatant as Mobile;
+                bool activeTarget = player.Combatant != null && (combatant == null ||
+                    (!combatant.Deleted && combatant.Alive && combatant.Map == player.Map && player.InRange(combatant, 18)));
+                if (activeTarget || SpellHelper.CheckCombat(player))
                 {
                     player.SendMessage(38, "전투 중에는 이동할 수 없습니다.");
                     return;
@@ -297,19 +301,36 @@ namespace Server.Custom
                     return;
                 }
 
-                if ((map == Map.Felucca && player.Young) || (SpellHelper.RestrictRedTravel && player.Murderer && map.Rules != MapRules.FeluccaRules))
+                if (map == Map.Felucca && player.Young)
                 {
-                    player.SendMessage(38, "현재 캐릭터는 해당 지역에 이동할 수 없습니다.");
+                    player.SendMessage(38, "펠루카 던전은 초보자 보호 상태에서는 이동할 수 없습니다. 보호 해제는 선택 사항이며 계정 전체에 적용됩니다.");
+                    player.SendMessage(38, "보호 해제에 동의하면 확인창에서 승인한 후 던전을 다시 선택하세요. 비용은 차감하지 않았습니다.");
+                    player.CloseGump(typeof(RenounceYoungGump));
+                    player.SendGump(new RenounceYoungGump());
                     return;
                 }
 
-                if (!SpellHelper.CheckTravel(player, TravelCheckType.RecallFrom)
-                    || !SpellHelper.CheckTravel(player, map, location, TravelCheckType.RecallTo))
+                if (SpellHelper.RestrictRedTravel && player.Murderer && map.Rules != MapRules.FeluccaRules)
+                {
+                    player.SendMessage(38, "살인자 상태에서는 해당 지역에 이동할 수 없습니다.");
                     return;
+                }
+
+                if (!SpellHelper.CheckTravel(player, TravelCheckType.RecallFrom))
+                {
+                    player.SendMessage(38, "현재 지역의 순간이동 제한으로 이동할 수 없습니다. 비용은 차감하지 않았습니다.");
+                    return;
+                }
+                if (!SpellHelper.CheckTravel(player, map, location, TravelCheckType.RecallTo))
+                {
+                    player.SendMessage(38, "목적지의 순간이동 제한으로 이동할 수 없습니다. 비용은 차감하지 않았습니다.");
+                    return;
+                }
 
                 if (!map.CanFit(location, 16, true, false) || !map.CanSpawnMobile(x, y, z) || SpellHelper.CheckMulti(location, map))
                 {
-                    player.SendMessage(38, "목적지 좌표가 안전하지 않아 이동할 수 없습니다.");
+                    player.SendMessage(38, "목적지 좌표가 안전하지 않아 이동할 수 없습니다. 비용은 차감하지 않았습니다.");
+                    Console.WriteLine("DungeonTravel blocked destination {0}: {1},{2},{3} on {4}", name, x, y, z, map);
                     return;
                 }
 
@@ -2178,7 +2199,7 @@ namespace Server.Custom
             _offset = offset;
             _index = index;
             _sourceMap = player.Map;
-            _expiresAt = DateTime.UtcNow.AddSeconds(30);
+            _expiresAt = DateTime.UtcNow.AddSeconds(90);
             if (page == 0)
             {
                 _name = DungeonTravel.GetTownName(index);
