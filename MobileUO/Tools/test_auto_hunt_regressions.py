@@ -248,6 +248,16 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
         self.assertIn("settings.SelectedPetSerials.Any(serial => previouslyKnown.Contains(serial) && !IsOwnedPetSerial(serial))", self.manager)
         self.assertIn("deadPet != null && Settings.StopOnPetDeath", self.manager)
 
+    def test_fleeing_monster_cancels_retreat_and_refreshes_pursuit(self):
+        self.assertIn("if (_retreatMoveUntil != 0)", self.manager)
+        self.assertIn("_approachPlayerX != _world.Player.X || _approachPlayerY != _world.Player.Y", self.manager)
+        self.assertIn("goalChanged || !_world.Player.Pathfinder.AutoWalking", self.manager)
+        self.assertIn("_approachPathFailures >= 3", self.manager)
+        self.assertIn("_nextPathAttempt = Now + 750", self.manager)
+        self.assertIn("if (target == null && (previousTarget != 0 || _approachTarget != 0 || _retreatMoveUntil != 0))", self.manager)
+        self.assertIn("if (Settings.ReturnToStart && Settings.MoveToTarget", self.manager)
+        self.assertIn('Stop("서버 승인 사냥 반경을 벗어났습니다")', self.manager)
+
     def test_pet_recovery_orders_danger_retreat_cure_then_lowest_health(self):
         healing = self.manager.split("private bool UpdateHealing()", 1)[1].split("private bool TryUsePetSpell", 1)[0]
         self.assertIn("EnsurePetRetreat(snapshot, pet)", healing)
