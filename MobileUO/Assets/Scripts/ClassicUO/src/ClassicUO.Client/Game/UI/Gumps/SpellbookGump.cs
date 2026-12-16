@@ -877,7 +877,7 @@ namespace ClassicUO.Game.UI.Gumps
         {
             for (LinkedListNode<Gump> i = UIManager.Gumps.Last; i != null; i = i.Previous)
             {
-                if (i.Value is UseSpellButtonGump g && g.SpellID == id)
+                if (i.Value is UseSpellButtonGump g && !g.IsDisposed && g.SpellID == id)
                 {
                     return g;
                 }
