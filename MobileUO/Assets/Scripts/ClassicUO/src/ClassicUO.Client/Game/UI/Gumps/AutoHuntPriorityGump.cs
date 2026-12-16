@@ -8,7 +8,7 @@ using ClassicUO.Game.UI.Controls;
 
 namespace ClassicUO.Game.UI.Gumps
 {
-    internal sealed class AutoHuntPriorityGump : Gump
+    internal sealed class AutoHuntPriorityGump : RememberedAutomationGump
     {
         private const int PageSize = 4;
         private const int PreviousPage = 90;
@@ -68,7 +68,7 @@ namespace ClassicUO.Game.UI.Gumps
             AddButton("기본 복원", 254, 306, 92, 26, RestoreDefaults);
             AddButton("주문 아이콘 등록", 12, 338, 158, 26, AddSpells);
             AddButton("숙련 기술 등록", 178, 338, 160, 26, AddSkills);
-            SetInScreen();
+            RestoreWindowPosition();
         }
 
         public override void OnButtonClick(int buttonID)
@@ -198,7 +198,7 @@ namespace ClassicUO.Game.UI.Gumps
         }
     }
 
-    internal sealed class AutoHuntActionConditionsGump : Gump
+    internal sealed class AutoHuntActionConditionsGump : RememberedAutomationGump
     {
         private const int Mana = 1;
         private const int Health = 2;
@@ -261,7 +261,7 @@ namespace ClassicUO.Game.UI.Gumps
             }
             AddButton("우선순위로 돌아가기", 12, backY, 326, 28, Back);
             UpdateValues();
-            SetInScreen();
+            RestoreWindowPosition();
         }
 
         public override void OnButtonClick(int buttonID)
