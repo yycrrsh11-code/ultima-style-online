@@ -9,7 +9,7 @@ using ClassicUO.Game.UI.Controls;
 
 namespace ClassicUO.Game.UI.Gumps
 {
-    internal sealed class AutoHuntSkillPickerGump : Gump
+    internal sealed class AutoHuntSkillPickerGump : RememberedAutomationGump
     {
         private const int PageSize = 7;
         private const int PreviousPage = 1;
@@ -71,7 +71,7 @@ namespace ClassicUO.Game.UI.Gumps
             AddButton("이전", 12, 350, 76, 28, PreviousPage);
             AddButton("다음", 94, 350, 76, 28, NextPage);
             AddButton("닫기", 272, 350, 76, 28, 3);
-            SetInScreen();
+            RestoreWindowPosition();
         }
 
         public override void OnButtonClick(int buttonID)
