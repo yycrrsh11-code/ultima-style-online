@@ -25,6 +25,9 @@ namespace ClassicUO.Game.UI.Gumps
         private static Profile _registrationProfile;
         private bool _mobilePressed;
         private bool _mobileDragged;
+        private long _mobilePressStarted;
+        private static readonly System.Diagnostics.Stopwatch PressClock = System.Diagnostics.Stopwatch.StartNew();
+        private const int DeleteHoldMilliseconds = 1000;
 
         // Native floating spell icons have no overlapping close button on mobile.
         protected override bool HasExplicitCloseButton => UnityEngine.Application.isMobilePlatform;
@@ -36,7 +39,7 @@ namespace ClassicUO.Game.UI.Gumps
             bool cancel = _registrationProfile == profile;
             _registrationProfile = cancel ? null : profile;
             GameActions.Print(world, cancel ? "마법 등록 취소" :
-                "공격 마법 등록: 주문책에서 아이콘을 끌어낸 뒤 원하는 아이콘을 누르세요. 두 손가락 터치로 아이콘을 닫습니다.");
+                "공격 마법 등록: 주문책에서 아이콘을 끌어낸 뒤 원하는 아이콘을 누르세요. 아이콘을 1초간 길게 누른 뒤 떼면 삭제 확인창이 열립니다.");
         }
 
         private bool TryRegisterMobileAttack()
@@ -221,6 +224,7 @@ namespace ClassicUO.Game.UI.Gumps
             {
                 _mobilePressed = true;
                 _mobileDragged = false;
+                _mobilePressStarted = PressClock.ElapsedMilliseconds;
             }
             base.OnMouseDown(x, y, button);
         }
@@ -245,8 +249,15 @@ namespace ClassicUO.Game.UI.Gumps
                 if (button != MouseButtonType.Left) return;
                 bool tap = _mobilePressed && !_mobileDragged && x >= 0 && y >= 0 && x < Width && y < Height;
                 _mobilePressed = false;
-                if (!tap || IsDisposed || _spell == null || World.Player == null ||
-                    World.Player.IsDead || !ClassicUO.Network.NetClient.Socket.IsConnected) return;
+                if (!tap || IsDisposed || _spell == null) return;
+                if (PressClock.ElapsedMilliseconds - _mobilePressStarted >= DeleteHoldMilliseconds)
+                {
+                    if (UIManager.GetGump<MobileSpellDeleteGump>() == null)
+                        UIManager.Add(new MobileSpellDeleteGump(World, this));
+                    return;
+                }
+                if (World.Player == null || World.Player.IsDead ||
+                    !ClassicUO.Network.NetClient.Socket.IsConnected) return;
                 if (TryRegisterMobileAttack()) return;
                 if (World.TargetManager.IsTargeting)
                 {
@@ -301,6 +312,13 @@ namespace ClassicUO.Game.UI.Gumps
             return false;
         }
 
+        internal void DeleteMobileShortcut()
+        {
+            if (IsDisposed) return;
+            // Removing an icon does not remove learned magic or auto-hunt settings.
+            Dispose();
+        }
+
         public override void Save(XmlTextWriter writer)
         {
             base.Save(writer);
@@ -314,4 +332,42 @@ namespace ClassicUO.Game.UI.Gumps
             BuildGump();
         }
     }
+
+    internal sealed class MobileSpellDeleteGump : Gump
+    {
+        private readonly UseSpellButtonGump _icon;
+        protected override bool HasExplicitCloseButton => true;
+
+        public MobileSpellDeleteGump(World world, UseSpellButtonGump icon) : base(world, 0, 0)
+        {
+            _icon = icon;
+            CanMove = false;
+            CanCloseWithRightClick = true;
+            CanCloseWithEsc = true;
+            CloseOnDoubleClick = false;
+            AcceptMouseInput = true;
+            IsModal = true;
+            LayerOrder = UILayer.Over;
+            WantUpdateSize = false;
+            Width = 240;
+            Height = 105;
+            X = (Client.Game.Window.ClientBounds.Width - Width) / 2;
+            Y = (Client.Game.Window.ClientBounds.Height - Height) / 2;
+            Add(new ResizePic(0x0BB8) { Width = Width, Height = Height });
+            Add(new Label("마법 아이콘을 삭제할까요?", true, 0x0481, 220, 1) { X = 10, Y = 13 });
+            Add(new NiceButton(10, 55, 105, 36, ButtonAction.Activate, "취소", hue: 0x0481, font: 1)
+                { ButtonParameter = 1, IsSelectable = false, RequireReleaseInside = true });
+            Add(new NiceButton(125, 55, 105, 36, ButtonAction.Activate, "삭제", hue: 0x0481, font: 1)
+                { ButtonParameter = 2, IsSelectable = false, RequireReleaseInside = true });
+            SetInScreen();
+        }
+
+        public override void OnButtonClick(int id)
+        {
+            if (IsDisposed || (id != 1 && id != 2)) return;
+            if (id == 2) _icon.DeleteMobileShortcut();
+            Dispose();
+        }
+    }
+
 }
