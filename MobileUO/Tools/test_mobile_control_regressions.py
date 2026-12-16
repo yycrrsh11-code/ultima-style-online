@@ -103,6 +103,19 @@ class MobileControlRegressionTests(unittest.TestCase):
         self.assertIn("private void OnApplicationPause(bool paused)", runner)
         self.assertIn("Client.Game?.ResetMobileInputAfterPause()", runner)
 
+    def test_mobile_native_spell_icons_cast_and_register_without_covering_icon(self):
+        gumps = ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client/Game/UI/Gumps"
+        native = (gumps / "UseSpellButtonGump.cs").read_text(encoding="utf-8-sig")
+        topbar = (gumps / "TopBarGump.cs").read_text(encoding="utf-8-sig")
+        book = (gumps / "SpellbookGump.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("HasExplicitCloseButton => UnityEngine.Application.isMobilePlatform", native)
+        self.assertIn("_mobilePressed && !_mobileDragged", native)
+        self.assertIn("if (TryRegisterMobileAttack()) return;", native)
+        self.assertIn("GameActions.CastSpell(_spell.ID);", native)
+        self.assertIn("profile.MobileAttackMode = slot + 1;", native)
+        self.assertIn("UseSpellButtonGump.ToggleMobileRegistration(World);", topbar)
+        self.assertIn("!g.IsDisposed && g.SpellID == id", book)
+
     def test_automation_windows_keep_drag_position_and_release_joystick(self):
         gumps = ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client/Game/UI/Gumps"
         picker = (gumps / "AutoHuntSpellPickerGump.cs").read_text(encoding="utf-8-sig")
