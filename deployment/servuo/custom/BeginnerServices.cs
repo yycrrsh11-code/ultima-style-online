@@ -458,6 +458,10 @@ namespace Server.Custom
         };
         private static readonly Queue<SourceRow> Pending = new Queue<SourceRow>();
         private static bool _started;
+        private static readonly List<SourceRow> GraveyardRows = new List<SourceRow>();
+        private static readonly List<SourceRow> OtherRows = new List<SourceRow>();
+        private static readonly HashSet<string> SeenRows = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static int _fileIndex;
         private static int _existing, _added, _failed, _special, _cemeteryAdded;
         private sealed class SourceRow
         {
@@ -517,18 +521,45 @@ namespace Server.Custom
                 Console.WriteLine("MissingWorldCreatureSpawns: disabled by operator.");
                 return;
             }
-            var graveyard = new List<SourceRow>();
-            var other = new List<SourceRow>();
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (string file in Files)
+            Timer.DelayCall(TimeSpan.FromSeconds(1), ReadNextFile);
+        }
+
+        private static void ReadNextFile()
+        {
+            if (Core.Closing) return;
+            if (World.Saving || World.Loading)
             {
+                Timer.DelayCall(TimeSpan.FromSeconds(1), ReadNextFile);
+                return;
+            }
+            // Parse at most one source file per tick; keep cemetery-first import order.
+            if (_fileIndex < Files.Length)
+            {
+                string file = Files[_fileIndex++];
+                ReadFile(file);
+                Timer.DelayCall(TimeSpan.FromSeconds(1), ReadNextFile);
+                return;
+            }
+            int cemeteryCount = GraveyardRows.Count;
+            foreach (var row in GraveyardRows) Pending.Enqueue(row);
+            foreach (var row in OtherRows) Pending.Enqueue(row);
+            GraveyardRows.Clear();
+            OtherRows.Clear();
+            SeenRows.Clear();
+            Console.WriteLine("MissingWorldCreatureSpawns: queued {0}, Britain cemetery={1}, excluded special/noncreature={2}.",
+                Pending.Count, cemeteryCount, _special);
+            Timer.DelayCall(TimeSpan.FromSeconds(1), Process);
+        }
+
+        private static void ReadFile(string file)
+        {
                 try
                 {
                     string path = System.IO.Path.Combine("Spawns", file);
                     if (!System.IO.File.Exists(path))
                     {
                         Console.WriteLine("MissingWorldCreatureSpawns: source not found: {0}", path);
-                        continue;
+                        return;
                     }
                     var doc = new System.Xml.XmlDocument { XmlResolver = null };
                     var settings = new System.Xml.XmlReaderSettings
@@ -551,12 +582,12 @@ namespace Server.Custom
                             Map map = Map.Parse(Value(row, "Map"));
                             if (map == null || map == Map.Internal || x < 0 || y < 0
                                 || x >= map.Width || y >= map.Height) { _failed++; continue; }
-                            if (!seen.Add(id.ToString())) continue;
+                            if (!SeenRows.Add(id.ToString())) continue;
                             bool cemetery = (map == Map.Trammel || map == Map.Felucca)
                                 && x >= 1333 && x < 1417 && y >= 1441 && y < 1523;
                             var entry = new SourceRow { Xml = row, File = file, Id = id.ToString(),
                                 Name = Value(row, "Name"), Map = map, X = x, Y = y, Z = z, Cemetery = cemetery };
-                            (cemetery ? graveyard : other).Add(entry);
+                            (cemetery ? GraveyardRows : OtherRows).Add(entry);
                             accepted++;
                         }
                         catch (Exception ex)
@@ -571,19 +602,13 @@ namespace Server.Custom
                 {
                     Console.WriteLine("MissingWorldCreatureSpawns: {0}: {1}", file, ex.Message);
                 }
-            }
-            foreach (var row in graveyard) Pending.Enqueue(row);
-            foreach (var row in other) Pending.Enqueue(row);
-            Console.WriteLine("MissingWorldCreatureSpawns: queued {0}, Britain cemetery={1}, excluded special/noncreature={2}.",
-                Pending.Count, graveyard.Count, _special);
-            Timer.DelayCall(TimeSpan.FromSeconds(1), Process);
         }
 
         private static void Process()
         {
             try
             {
-                if (World.Saving) return;
+                if (World.Saving || World.Loading || Core.Closing) return;
                 var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var nativePositions = new HashSet<string>(StringComparer.Ordinal);
                 var xmlPositions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -653,7 +678,7 @@ namespace Server.Custom
             }
             finally
             {
-                if (Pending.Count > 0)
+                if (Pending.Count > 0 && !Core.Closing)
                     Timer.DelayCall(TimeSpan.FromSeconds(1), Process);
                 else
                     Console.WriteLine("MissingWorldCreatureSpawns: completed existing={0}, restored={1}, failed={2}, excluded={3}, Britain cemetery restored={4}.",

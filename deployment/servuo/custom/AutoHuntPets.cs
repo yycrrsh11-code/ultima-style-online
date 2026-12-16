@@ -547,6 +547,7 @@ namespace Server.Mobiles
         {
             if (World.Saving || World.Loading || Core.Closing) return;
             // Snapshot connected clients only; never scan every offline character.
+            var watch = System.Diagnostics.Stopwatch.StartNew();
             foreach (NetState state in NetState.Instances)
             {
                 PlayerMobile owner = state.Mobile as PlayerMobile;
@@ -572,7 +573,14 @@ namespace Server.Mobiles
                     owner.SendMessage("자동 습득 오류로 이번 접속 중 기능이 중지되었습니다.");
                 }
             }
+            if (watch.ElapsedMilliseconds >= 100 && Core.TickCount >= _nextLootSlowLog)
+            {
+                _nextLootSlowLog = Core.TickCount + 60000;
+                Console.WriteLine("AutoLootPerf: sweep took {0} ms.", watch.ElapsedMilliseconds);
+            }
         }
+
+        private static long _nextLootSlowLog;
 
         private static bool TryAutoRecoverCorpse(PlayerMobile owner)
         {
@@ -611,6 +619,10 @@ namespace Server.Mobiles
 
         private static void TryCollectGold(Mobile owner)
         {
+            // A full pack cannot accept any eligible loot under the existing cap.
+            // Own-corpse recovery has already run separately.
+            if (owner.Backpack == null || owner.Backpack.TotalItems >= 120 ||
+                owner.TotalWeight >= owner.MaxWeight * 0.90) return;
             Item candidate = null;
             bool goldOnly = AutoLootItemsDisabled.Contains(owner.Serial);
             IPooledEnumerable nearby = owner.Map.GetItemsInRange(owner.Location, AutoGoldRange);
@@ -619,22 +631,23 @@ namespace Server.Mobiles
                 foreach (Item item in nearby)
                 {
                     Corpse corpse = item as Corpse;
-                    if (!CanReachLoot(owner, corpse, AutoGoldRange) || !HasMonsterLootRights(owner, corpse)) continue;
+                    if (corpse == null || corpse.Deleted || corpse.Items.Count == 0 ||
+                        !HasMonsterLootRights(owner, corpse) || !CanReachLoot(owner, corpse, AutoGoldRange)) continue;
                     bool near = owner.InRange(corpse.GetWorldLocation(), AutoItemRange);
                     foreach (Item content in corpse.Items)
                     {
                         if (content == null || content.Deleted || !content.Movable || content.Nontransferable ||
                             content.QuestItem || content.Insured || content.BlessedFor != null ||
-                            content.IsLockedDown || content.IsSecure || !owner.CanSee(content) ||
-                            !owner.InLOS(content) || !corpse.IsChildVisibleTo(owner, content) ||
-                            !corpse.CanLoot(owner, content) ||
-                            !owner.Backpack.CheckHold(owner, content, false, true)) continue;
-                        if (owner.TotalWeight + content.TotalWeight + content.PileWeight >= owner.MaxWeight * 0.90 ||
-                            owner.Backpack.TotalItems + content.TotalItems + 1 > 120) continue;
+                            content.IsLockedDown || content.IsSecure) continue;
                         bool gold = content is Gold;
                         if (!gold && (goldOnly || !near ||
                             !(Server.Custom.Convenience.Gear(content) || content is BaseClothing ||
                               AutoLootMaterial(content)))) continue;
+                        if (owner.TotalWeight + content.TotalWeight + content.PileWeight >= owner.MaxWeight * 0.90 ||
+                            owner.Backpack.TotalItems + content.TotalItems + 1 > 120) continue;
+                        if (!owner.CanSee(content) || !owner.InLOS(content) ||
+                            !corpse.IsChildVisibleTo(owner, content) || !corpse.CanLoot(owner, content) ||
+                            !owner.Backpack.CheckHold(owner, content, false, true)) continue;
                         if (gold)
                         {
                             candidate = content;

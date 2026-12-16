@@ -843,6 +843,7 @@ namespace Server.Custom
         }
         private static void Tick()
         {
+            if (World.Saving || World.Loading || Core.Closing) return;
             var stale = new List<Serial>();
             foreach (var pair in Options)
                 if (pair.Value.Connection == null || pair.Value.Connection.Mobile == null ||
@@ -854,7 +855,7 @@ namespace Server.Custom
             {
                 NetState state = entry.Connection;
                 PlayerMobile owner = state == null ? null : state.Mobile as PlayerMobile;
-                if (owner == null || owner.Deleted || owner.NetState != state || !owner.Alive || owner.Hidden ||
+                if (state == null || !state.Running || state.IsDisposing || owner == null || owner.Deleted || owner.NetState != state || !owner.Alive || owner.Hidden ||
                     owner.Map == null || owner.Map == Map.Internal || owner.Target != null ||
                     owner.Spell != null || owner.Holding != null || owner.Backpack == null ||
                     !Options.TryGetValue(owner.Serial, out Settings options) || options.Connection != state ||
@@ -1079,11 +1080,12 @@ namespace Server.Custom
         }
         private static void Tick()
         {
+            if (World.Saving || World.Loading || Core.Closing) return;
             var stale = new List<Serial>();
             foreach (var pair in Sessions)
             {
                 NetState state = pair.Value.Connection;
-                if (state == null || state.Mobile == null || state.Mobile.NetState != state)
+                if (state == null || !state.Running || state.IsDisposing || state.Mobile == null || state.Mobile.NetState != state)
                     stale.Add(pair.Key);
             }
             foreach (Serial serial in stale) Sessions.Remove(serial);
