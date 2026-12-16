@@ -46,12 +46,15 @@ namespace ClassicUO
         public UltimaBatcher2D Batcher => _uoSpriteBatch;
         public static UnityEngine.TouchScreenKeyboard TouchScreenKeyboard;
         private static StbTextBox _loginKeyboardOwner;
+        private static float _loginKeyboardOpenedAt;
+        private static bool _loginKeyboardWasVisible;
 
         internal static void OpenLoginKeyboard(StbTextBox field, bool secure)
         {
             if (field == null || field.IsDisposed || !field.IsEditable) return;
             if (_loginKeyboardOwner == field && TouchScreenKeyboard != null &&
-                TouchScreenKeyboard.status == UnityEngine.TouchScreenKeyboard.Status.Visible) return;
+                (TouchScreenKeyboard.status == UnityEngine.TouchScreenKeyboard.Status.Visible ||
+                 UnityEngine.Time.realtimeSinceStartup - _loginKeyboardOpenedAt < 1.5f)) return;
 
             FinishLoginKeyboard();
             field.SetKeyboardFocus();
@@ -61,6 +64,8 @@ namespace ClassicUO
             {
                 TouchScreenKeyboard.characterLimit = 16;
                 _loginKeyboardOwner = field;
+                _loginKeyboardOpenedAt = UnityEngine.Time.realtimeSinceStartup;
+                _loginKeyboardWasVisible = false;
             }
         }
 
@@ -74,7 +79,9 @@ namespace ClassicUO
             if (keyboard == null) return;
             // Keep credentials in their original field; never route them through scene/chat input.
             if (!field.IsDisposed && field.IsEditable &&
-                keyboard.status != UnityEngine.TouchScreenKeyboard.Status.Canceled)
+                keyboard.status != UnityEngine.TouchScreenKeyboard.Status.Canceled &&
+                (_loginKeyboardWasVisible || keyboard.status == UnityEngine.TouchScreenKeyboard.Status.Done ||
+                 keyboard.status == UnityEngine.TouchScreenKeyboard.Status.Visible || !string.IsNullOrEmpty(keyboard.text)))
                 field.SetText(keyboard.text ?? string.Empty);
             keyboard.active = false;
         }
@@ -1220,9 +1227,18 @@ namespace ClassicUO
             // Login fields own their mobile keyboard independently of transient focus.
             if (_loginKeyboardOwner != null)
             {
-                if (TouchScreenKeyboard == null || _loginKeyboardOwner.IsDisposed ||
-                    TouchScreenKeyboard.status != UnityEngine.TouchScreenKeyboard.Status.Visible)
+                if (TouchScreenKeyboard == null || _loginKeyboardOwner.IsDisposed)
                     FinishLoginKeyboard();
+                else
+                {
+                    var status = TouchScreenKeyboard.status;
+                    if (status == UnityEngine.TouchScreenKeyboard.Status.Visible)
+                        _loginKeyboardWasVisible = true;
+                    else if (status == UnityEngine.TouchScreenKeyboard.Status.Done ||
+                             status == UnityEngine.TouchScreenKeyboard.Status.Canceled ||
+                             _loginKeyboardWasVisible || UnityEngine.Time.realtimeSinceStartup - _loginKeyboardOpenedAt >= 1.5f)
+                        FinishLoginKeyboard();
+                }
                 return;
             }
 
