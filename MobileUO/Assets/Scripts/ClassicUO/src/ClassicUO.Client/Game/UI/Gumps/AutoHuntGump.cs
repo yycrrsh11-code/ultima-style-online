@@ -53,6 +53,8 @@ namespace ClassicUO.Game.UI.Gumps
         private readonly Profile _ownerProfile;
         private readonly Label _status;
         private readonly Label _reason;
+        private readonly Label _compactStatus;
+        private bool MobileCompact => _compactMode && UnityEngine.Application.isMobilePlatform;
         private bool _layoutDirty = true;
         private readonly Label _settings;
         private readonly Label _title;
@@ -129,6 +131,9 @@ namespace ClassicUO.Game.UI.Gumps
             };
             Add(_status);
             _reason = AddLabel(string.Empty, 15, 170, 0x0481, 1);
+            _compactStatus = new Label(string.Empty, true, 0x0481, 228, 1, FontStyle.Cropped)
+                { X = 8, Y = 70, IsVisible = false, AcceptMouseInput = false };
+            Add(_compactStatus);
 
             UpdateText();
             RestoreWindowPosition();
@@ -284,7 +289,11 @@ namespace ClassicUO.Game.UI.Gumps
             int registeredSpells = settings.ActionPriority.Count(rule => rule != null && rule.Action == AutoHuntActionId.AttackSpell && rule.SpellID > 0);
             int registeredSkills = settings.ActionPriority.Count(rule => rule != null && rule.Action == AutoHuntActionId.RegisteredSkill);
             var hunt = World.AutoHuntManager;
-            if (_compactMode)
+            if (MobileCompact)
+            {
+                SetText(_compactStatus, $"{hunt.StatusTitle} · {hunt.Kills:N0}마리 · {hunt.StatusDetail}");
+            }
+            else if (_compactMode)
             {
                 var player = World.Player;
                 SetText(_status, $"상태: {hunt.StatusTitle}  /  {hunt.StatusElapsedText}\n대상: {hunt.StatusTargetName}\n행동: {hunt.StatusDetail}\n처치 {hunt.Kills:N0}  /  전리품 서버 자동 습득\n체력 {player?.Hits ?? 0}/{player?.HitsMax ?? 0}  마나 {player?.Mana ?? 0}/{player?.ManaMax ?? 0}  무게 {player?.Weight ?? 0}/{player?.WeightMax ?? 0}");
@@ -295,7 +304,7 @@ namespace ClassicUO.Game.UI.Gumps
             }
             SetText(_reason, "최근 안내: " + (string.IsNullOrEmpty(hunt.LastReason) ? "없음" : hunt.LastReason));
             _reason.Y = _status.Y + _status.Height + 6;
-            int requiredHeight = Math.Max(_compactMode ? 200 : 340, _reason.Y + _reason.Height + 12);
+            int requiredHeight = MobileCompact ? 94 : Math.Max(_compactMode ? 200 : 340, _reason.Y + _reason.Height + 12);
             if (Height != requiredHeight)
             {
                 Height = _background.Height = requiredHeight;
@@ -388,11 +397,21 @@ namespace ClassicUO.Game.UI.Gumps
 
             _settings.IsVisible = false;
             _background.Height = Height = _compactMode ? 200 : 340;
+            _background.Width = Width = MobileCompact ? 244 : 360;
+            _status.IsVisible = _reason.IsVisible = !MobileCompact;
+            _compactStatus.IsVisible = MobileCompact;
             SetText(_title, _compactMode ? "자동사냥" : "자동사냥 설정");
             SetText(_toggleSettingsButton.TextLabel, _compactMode ? "설정" : "접기");
             Place(ButtonToggleSettings, 188, 8, 64, 26);
             Place(ButtonClose, 258, 8, 65, 26);
-            if (_compactMode)
+            if (MobileCompact)
+            {
+                Place(ButtonToggleSettings, 112, 5, 64, 29);
+                Place(ButtonClose, 180, 5, 58, 29);
+                Place(ButtonStartPause, 6, 37, 112, 30);
+                Place(ButtonStop, 124, 37, 114, 30);
+            }
+            else if (_compactMode)
             {
                 Place(ButtonStartPause, 12, 40, 158, 30);
                 Place(ButtonStop, 178, 40, 160, 30);
