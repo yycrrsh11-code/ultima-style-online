@@ -348,4 +348,7 @@ python3 "$PATCH_TMP/reliable_tcp_send_patch.py" "$SERVUO_DIR" --apply
 curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/graceful_save_patch.py" -o "$PATCH_TMP/graceful_save_patch.py"
 python3 "$PATCH_TMP/graceful_save_patch.py" "$SERVUO_DIR" --apply
 
+curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/taming_guard_patch.py" -o "$PATCH_TMP/taming_guard_patch.py"
+python3 "$PATCH_TMP/taming_guard_patch.py" "$SERVUO_DIR" --apply
+
 echo "ServUO Linux compatibility patch applied to $SERVUO_DIR"

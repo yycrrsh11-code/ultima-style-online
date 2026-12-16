@@ -956,7 +956,9 @@ namespace Server.Mobiles
 
         private static bool TryApplyPetOrder(Mobile owner, byte order, uint petSerial, uint targetSerial)
         {
-            if (!owner.Alive || owner.Map == null || owner.Map == Map.Internal || petSerial == 0 || petSerial > Int32.MaxValue)
+            if (!owner.Alive || owner.NetState == null || !owner.NetState.Running || owner.NetState.IsDisposing ||
+                World.Saving || World.Loading || Core.Closing || owner.Map == null || owner.Map == Map.Internal ||
+                petSerial == 0 || petSerial > Int32.MaxValue)
             {
                 return false;
             }
@@ -967,6 +969,7 @@ namespace Server.Mobiles
                 return false;
             }
 
+            if (pet.IsDeadPet && (order == 1 || order == 4)) return false;
             if (!TryPassPetOrderRateLimit(owner.Serial, pet.Serial, order, targetSerial))
             {
                 return false;

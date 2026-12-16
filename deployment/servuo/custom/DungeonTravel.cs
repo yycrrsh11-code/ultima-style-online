@@ -319,8 +319,17 @@ namespace Server.Custom
                     return;
                 }
 
-                // Use the same controlled-pet transport path as ServUO Recall.
-                BaseCreature.TeleportPets(player, location, map, true);
+                // Preserve native three-tile/order rules; ordinary newly tamed
+                // pets can accompany the paid travel without requiring a bond.
+                var followers = PetCare.Roster(player);
+                foreach (BaseCreature pet in followers)
+                {
+                    if (pet.Map == player.Map && player.InRange(pet, 3) &&
+                        (pet.ControlOrder == OrderType.Guard || pet.ControlOrder == OrderType.Follow ||
+                         pet.ControlOrder == OrderType.Come) &&
+                        (pet.Alive || pet.IsDeadPet))
+                        pet.MoveToWorld(location, map);
+                }
                 player.MoveToWorld(location, map);
                 player.Warmode = false;
                 lock (_travelLock)
@@ -824,8 +833,29 @@ namespace Server.Custom
         }
         internal static void Register()
         {
+            EventSink.TameCreature += OnTamed;
             Timer.DelayCall(TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3), Tick);
         }
+        private static void OnTamed(TameCreatureEventArgs e)
+        {
+            var owner = e.Mobile as PlayerMobile;
+            var pet = e.Creature as BaseCreature;
+            if (owner == null || !Owned(owner, pet)) return;
+            var session = owner.NetState;
+            if (session == null || !session.Running || session.IsDisposing) return;
+            Timer.DelayCall(TimeSpan.FromMilliseconds(750), () =>
+            {
+                if (World.Loading || World.Saving || Core.Closing || owner.Deleted || !owner.Alive ||
+                    owner.NetState != session || !session.Running || session.IsDisposing ||
+                    !Owned(owner, pet) || pet.Map != owner.Map) return;
+                var pets = Roster(owner);
+                int index = pets.IndexOf(pet);
+                if (index < 0) return;
+                owner.CloseGump(typeof(PetCareGump));
+                owner.SendGump(new PetCareGump(owner, index));
+            });
+        }
+
         internal static void OnSpawn(BaseCreature pet, Point3D location, Map map)
         {
             if (pet == null || pet.Controlled || pet.Summoned || pet.Allured || pet.LastOwner != null ||
@@ -1000,7 +1030,8 @@ namespace Server.Custom
         }
         public override void OnResponse(NetState sender, RelayInfo info)
         {
-            if (sender.Mobile != _owner || _owner.Deleted) return;
+            if (sender.Mobile != _owner || _owner.Deleted || _owner.NetState != sender ||
+                !sender.Running || sender.IsDisposing || !_owner.Alive || World.Saving || World.Loading || Core.Closing) return;
             int id = info.ButtonID;
             if (id == 0) return;
             if (id == 5) { _owner.SendGump(new DungeonTravelGump(_owner)); return; }
