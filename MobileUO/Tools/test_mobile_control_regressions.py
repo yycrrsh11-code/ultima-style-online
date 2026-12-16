@@ -180,6 +180,22 @@ class MobileControlRegressionTests(unittest.TestCase):
         self.assertNotIn("InvokeTextInput", finish)
         self.assertEqual(login.count("GameController.FinishLoginKeyboard();"), 2)
 
+    def test_ui_touch_and_canceled_gesture_do_not_trigger_combat(self):
+        client = ROOT / "MobileUO/Assets/Scripts/ClassicUO/src/ClassicUO.Client"
+        controller = (client / "GameController.cs").read_text(encoding="utf-8-sig")
+        ui = (client / "Game/Managers/UIManager.cs").read_text(encoding="utf-8-sig")
+        scene = (client / "Game/Scenes/GameSceneInputHandler.cs").read_text(encoding="utf-8-sig")
+        cancel = ui[ui.index("internal static void CancelMobilePointerCapture()"):ui.index("public static void Clear()")]
+        self.assertIn("Array.Clear(_mouseDownControls", cancel)
+        self.assertNotIn(".InvokeMouseUp(", cancel)
+        self.assertIn("UIManager.CancelMobilePointerCapture();", controller)
+        self.assertIn("gameScene.CancelMobilePointerGesture();", controller)
+        for start, end in [("private bool OnLeftMouseDown()", "private bool OnLeftMouseUp()"),
+                           ("private bool OnRightMouseDown()", "private bool OnRightMouseUp()")]:
+            body = scene[scene.index(start):scene.index(end)]
+            self.assertLess(body.index("if (!UIManager.IsMouseOverWorld)"), body.index("NotifyManualInput();"))
+        self.assertIn("SelectedObject.LastLeftDownObject = null;", scene)
+
     def test_mobile_combat_ui_compact_and_keyboard_startup_grace(self):
         gumps = ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client/Game/UI/Gumps"
         hunt = (gumps / "AutoHuntGump.cs").read_text(encoding="utf-8-sig")
