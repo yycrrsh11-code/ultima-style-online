@@ -599,7 +599,8 @@ namespace ClassicUO
                 return;
             }
 
-            if (Scene is GameScene gameScene) gameScene.JoystickInput = Vector2.Zero;
+            if (Scene is GameScene gameScene) gameScene.CancelMobilePointerGesture();
+            UIManager.CancelMobilePointerCapture();
             _mobilePointerCanceled = _activeMobileFingerIndex >= 0;
             _activeMobileFingerIndex = -1;
             Mouse.ButtonRelease(MouseButtonType.Left);
@@ -1076,7 +1077,10 @@ namespace ClassicUO
                 var finger = GetActiveMobileFinger();
                 if (_mobilePointerCanceled)
                 {
-                    SimulateMouse(false, true, false, false, false, false);
+                    UIManager.CancelMobilePointerCapture();
+                    if (Scene is GameScene gameScene) gameScene.CancelMobilePointerGesture();
+                    Mouse.ButtonRelease(MouseButtonType.Left);
+                    Mouse.LastLeftButtonClickTime = 0;
                     _mobilePointerCanceled = false;
                 }
                 else if (finger != null)
