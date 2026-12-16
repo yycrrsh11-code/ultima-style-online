@@ -102,6 +102,8 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
 
     def test_attacks_are_not_sent_once_per_frame(self):
         self.assertIn("_attackRequestedTarget == target.Serial", self.manager)
+        self.assertIn("Now < _nextBasicAttackRequest", self.manager)
+        self.assertIn("_nextBasicAttackRequest = Now + 3500;", self.manager)
         self.assertIn("_attackRequestedTarget = target.Serial", self.manager)
         self.assertIn("_nextTick = tick + 200", self.manager)
         self.assertIn("_nextScan = Now + ScanIntervalMs", self.manager)
@@ -140,7 +142,9 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
         self.assertNotIn("new AutoHuntLootGump", self.gump)
         self.assertNotIn("ButtonLootGold", self.gump)
         self.assertNotIn("ButtonLootSettings", self.gump)
-        self.assertIn("if (State == AutoHuntState.Looting) State = AutoHuntState.Searching;", self.manager)
+        self.assertIn("if (State == AutoHuntState.Looting)", self.manager)
+        self.assertIn("if (Now < _serverLootUntil)", self.manager)
+        self.assertIn("_serverLootUntil = Now + 3000;", self.manager)
 
     def test_manual_game_actions_pause_but_manager_actions_are_guarded(self):
         self.assertIn("NotifyManualInput()", self.actions)
