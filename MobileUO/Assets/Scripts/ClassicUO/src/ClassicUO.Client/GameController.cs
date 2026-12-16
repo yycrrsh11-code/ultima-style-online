@@ -45,6 +45,39 @@ namespace ClassicUO
         // MobileUO: Batcher and TouchScreenKeyboard
         public UltimaBatcher2D Batcher => _uoSpriteBatch;
         public static UnityEngine.TouchScreenKeyboard TouchScreenKeyboard;
+        private static StbTextBox _loginKeyboardOwner;
+
+        internal static void OpenLoginKeyboard(StbTextBox field, bool secure)
+        {
+            if (field == null || field.IsDisposed || !field.IsEditable) return;
+            if (_loginKeyboardOwner == field && TouchScreenKeyboard != null &&
+                TouchScreenKeyboard.status == UnityEngine.TouchScreenKeyboard.Status.Visible) return;
+
+            FinishLoginKeyboard();
+            field.SetKeyboardFocus();
+            TouchScreenKeyboard = UnityEngine.TouchScreenKeyboard.Open(field.Text ?? string.Empty,
+                UnityEngine.TouchScreenKeyboardType.ASCIICapable, false, false, secure);
+            if (TouchScreenKeyboard != null)
+            {
+                TouchScreenKeyboard.characterLimit = 16;
+                _loginKeyboardOwner = field;
+            }
+        }
+
+        internal static void FinishLoginKeyboard()
+        {
+            var field = _loginKeyboardOwner;
+            if (field == null) return;
+            var keyboard = TouchScreenKeyboard;
+            _loginKeyboardOwner = null;
+            TouchScreenKeyboard = null;
+            if (keyboard == null) return;
+            // Keep credentials in their original field; never route them through scene/chat input.
+            if (!field.IsDisposed && field.IsEditable &&
+                keyboard.status != UnityEngine.TouchScreenKeyboard.Status.Canceled)
+                field.SetText(keyboard.text ?? string.Empty);
+            keyboard.active = false;
+        }
 
         public GameController(IPluginHost pluginHost)
         {
@@ -567,7 +600,9 @@ namespace ClassicUO
             Mouse.IsDragging = false;
             zoomCounter = 0;
 
-            if (TouchScreenKeyboard != null)
+            // Android IMEs can suspend the app while editing. Keep login input
+            // attached to its original field until the keyboard reports a terminal state.
+            if (TouchScreenKeyboard != null && _loginKeyboardOwner == null)
             {
                 TouchScreenKeyboard.active = false;
                 TouchScreenKeyboard = null;
@@ -1179,6 +1214,15 @@ namespace ClassicUO
                     Scene.OnKeyUp(key);
                     Plugin.ProcessHotkeys(0, 0, false);
                 }
+            }
+
+            // Login fields own their mobile keyboard independently of transient focus.
+            if (_loginKeyboardOwner != null)
+            {
+                if (TouchScreenKeyboard == null || _loginKeyboardOwner.IsDisposed ||
+                    TouchScreenKeyboard.status != UnityEngine.TouchScreenKeyboard.Status.Visible)
+                    FinishLoginKeyboard();
+                return;
             }
 
             //Input text handling
