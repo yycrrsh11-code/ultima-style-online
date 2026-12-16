@@ -356,38 +356,8 @@ curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/combat_guard_patch.p
 python3 "$PATCH_TMP/combat_guard_patch.py" "$SERVUO_DIR" --apply
 
 
-# Extend general merchant sell tables using existing native prices.
-python3 - "$SERVUO_DIR" <<'PY'
-from pathlib import Path
-import re
-import sys
-root = Path(sys.argv[1]) / "Scripts/VendorInfo"
-sources = ("SBBlacksmith", "SBPlateArmor", "SBChainmailArmor", "SBRingmailArmor", "SBStuddedArmor", "SBLeatherArmor", "SBHelmetArmor", "SBMetalShields", "SBWoodenShields", "SBWeaponSmith", "SBSwordWeapon", "SBAxeWeapon", "SBMaceWeapon", "SBKnifeWeapon", "SBPoleArmWeapon", "SBSpearForkWeapon", "SBStavesWeapon", "SBRangedWeapon", "SBCarpenter", "SBMiner", "SBTanner", "SBLeatherWorker", "SBTailor", "SBWeaver", "SBFisherman", "SBButcher", "SBFurtrader", "SBJewel", "SBMage", "SBScribe", "SBVarietyDealer")
-marker = "                // Unified native sell tables"
-for target in ("SBProvisioner", "SBVarietyDealer"):
-    p = root / (target + ".cs")
-    text = p.read_text(encoding="utf-8-sig")
-    if marker in text:
-        continue
-    start = text.index("{", text.index("public InternalSellInfo()")) + 1
-    # Native sell info objects retain expansion conditions and original prices.
-    # Copy only types with explicit native price entries; do not instantiate items.
-    existing = set(re.findall(r'Add\(typeof\((\w+)\),\s*\d+\);', text[start:]))
-    additions = {}
-    for name in sources:
-        if name == target:
-            continue
-        source = (root / (name + ".cs")).read_text(encoding="utf-8-sig")
-        if "public InternalSellInfo()" not in source:
-            continue
-        sell = source[source.index("public InternalSellInfo()"):]
-        for item, price in re.findall(r'Add\(typeof\((\w+)\),\s*(\d+)\);', sell):
-            if item not in existing and not any(s in item.lower() for s in ("deed", "contract", "key", "rune", "bag", "box")):
-                additions[item] = min(int(price), additions.get(item, int(price)))
-    if not additions:
-        raise SystemExit("No native merchant prices found")
-    lines = "\n" + marker + "\n" + "\n".join("                Add(typeof(%s), %d);" % (k,v) for k,v in sorted(additions.items())) + "\n"
-    p.write_text(text[:start] + lines + text[start:], encoding="utf-8")
-PY
+# Upgrade both general merchant purchase tables, including previously patched servers.
+curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/merchant_sell_patch.py" -o "$PATCH_TMP/merchant_sell_patch.py"
+python3 "$PATCH_TMP/merchant_sell_patch.py" "$SERVUO_DIR"
 
 echo "ServUO Linux compatibility patch applied to $SERVUO_DIR"
