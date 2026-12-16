@@ -61,6 +61,9 @@ namespace ClassicUO.Game.Managers
         private readonly Dictionary<uint, uint> _deathCorpseSerials = new Dictionary<uint, uint>();
         private uint _approachTarget;
         private int _approachDistance;
+        private int _approachPlayerX, _approachPlayerY;
+        private int _approachGoalX, _approachGoalY, _approachGoalZ;
+        private int _approachPathFailures;
         private long _approachProgressAt;
         private long _retreatMoveUntil;
         private readonly Dictionary<uint, int> _corpseMoveFailures = new Dictionary<uint, int>();
@@ -1856,7 +1859,18 @@ namespace ClassicUO.Game.Managers
                 State = AutoHuntState.Searching;
             }
 
+            uint previousTarget = _targetSerial;
             Mobile target = GetCurrentTarget();
+            if (target == null && (previousTarget != 0 || _approachTarget != 0 || _retreatMoveUntil != 0))
+            {
+                // A fleeing target can disappear or leave the approved radius.
+                // Stop its stale approach/retreat path before choosing another.
+                _world.Player.Pathfinder.StopAutoWalk();
+                _approachTarget = 0;
+                _retreatMoveUntil = 0;
+                _nextPathAttempt = 0;
+                _nextScan = 0;
+            }
             if (target == null && Now >= _nextScan)
             {
                 _nextScan = Now + ScanIntervalMs;
@@ -1879,7 +1893,7 @@ namespace ClassicUO.Game.Managers
                 {
                     return;
                 }
-                if (Settings.ReturnToStart && _kills > 0 && Settings.MoveToTarget
+                if (Settings.ReturnToStart && Settings.MoveToTarget
                     && (_world.Player.X != _startX || _world.Player.Y != _startY))
                 {
                     BeginReturn(false);
@@ -1904,41 +1918,68 @@ namespace ClassicUO.Game.Managers
             }
 
             int combatRange = Clamp(Settings.PreferredCombatRange, 1, 10);
-            if (_retreatMoveUntil > Now && _world.Player.Pathfinder.AutoWalking && target.Distance < combatRange)
-                return;
-            _retreatMoveUntil = 0;
+            if (_retreatMoveUntil != 0)
+            {
+                if (_retreatMoveUntil > Now && _world.Player.Pathfinder.AutoWalking && target.Distance < combatRange)
+                    return;
+
+                // Do not continue moving away from a monster that has started fleeing.
+                _world.Player.Pathfinder.StopAutoWalk();
+                _retreatMoveUntil = 0;
+                _nextPathAttempt = 0;
+                _approachTarget = 0;
+            }
             if (Settings.MoveToTarget && target.Distance > combatRange)
             {
-                if (_approachTarget != target.Serial || target.Distance < _approachDistance)
+                if (_approachTarget != target.Serial)
                 {
                     _approachTarget = target.Serial;
                     _approachDistance = target.Distance;
+                    _approachPlayerX = _world.Player.X;
+                    _approachPlayerY = _world.Player.Y;
+                    _approachGoalX = _approachGoalY = _approachGoalZ = -1;
                     _approachProgressAt = Now;
+                    _approachPathFailures = 0;
+                    _nextPathAttempt = 0;
                 }
-                else if (Now - _approachProgressAt >= 10000)
+                // A moving monster may keep the same separation even while we
+                // are successfully pursuing it. Count actual player movement.
+                if (target.Distance < _approachDistance ||
+                    _approachPlayerX != _world.Player.X || _approachPlayerY != _world.Player.Y)
+                {
+                    _approachDistance = target.Distance;
+                    _approachPlayerX = _world.Player.X;
+                    _approachPlayerY = _world.Player.Y;
+                    _approachProgressAt = Now;
+                    _approachPathFailures = 0;
+                }
+                if (Now - _approachProgressAt >= 10000 || _approachPathFailures >= 3)
                 {
                     _world.Player.Pathfinder.StopAutoWalk();
                     ClearAutomaticAttack();
                     _blockedTargets[target.Serial] = Now + BlockedTargetTimeoutMs;
                     _targetSerial = _attackRequestedTarget = _approachTarget = 0;
+                    _nextPathAttempt = _nextScan = 0;
                     State = AutoHuntState.Searching;
-                    _lastReason = "접근 이동이 막혀 다른 몬스터를 탐색합니다";
+                    _lastReason = "추격 경로가 막혀 다른 몬스터를 탐색합니다";
                     return;
                 }
                 State = AutoHuntState.Moving;
-                _action = "대상에게 이동";
-                if (Now >= _nextPathAttempt)
+                _action = "몬스터 추격 중";
+                bool goalChanged = _approachGoalX != target.X ||
+                    _approachGoalY != target.Y || _approachGoalZ != target.Z;
+                if (Now >= _nextPathAttempt && (goalChanged || !_world.Player.Pathfinder.AutoWalking))
                 {
-                    _nextPathAttempt = Now + 1500;
+                    _nextPathAttempt = Now + 750;
+                    _approachGoalX = target.X;
+                    _approachGoalY = target.Y;
+                    _approachGoalZ = target.Z;
                     if (!_world.Player.Pathfinder.WalkTo(target.X, target.Y, target.Z, combatRange))
                     {
-                        ClearAutomaticAttack();
-                        _blockedTargets[target.Serial] = Now + BlockedTargetTimeoutMs;
-                        _targetSerial = 0;
-                        _attackRequestedTarget = 0;
-                        _lastReason = "경로를 찾지 못해 대상을 잠시 제외했습니다";
-                        State = AutoHuntState.Searching;
+                        _approachPathFailures++;
+                        _lastReason = "추격 경로 재탐색 (" + _approachPathFailures + "/3)";
                     }
+                    else _approachPathFailures = 0;
                 }
                 return;
             }
@@ -3521,7 +3562,8 @@ namespace ClassicUO.Game.Managers
             // Never replace a selected monster with a player or an unrelated entity.
             if (!CanUseCursorTarget(serial, TargetType.Harmful))
             {
-                if (Now <= _cursorDeadline) return false;
+                // The owned cursor is already here; a lost/invalid monster must
+                // not keep hunting blocked until the full casting timeout.
                 CancelPendingAutomaticTarget();
                 ClearPendingTarget();
                 State = AutoHuntState.Searching;
