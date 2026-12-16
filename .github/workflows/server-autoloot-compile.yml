@@ -1,7 +1,7 @@
 name: Server automatic loot compile check
 on:
   push:
-    branches: [server-autoloot-improvements, fix/server-always-on-autoloot]
+    branches: [servuo-production, server-autoloot-improvements, fix/server-always-on-autoloot]
     paths:
       - deployment/servuo/**
       - .github/workflows/server-autoloot-compile.yml
