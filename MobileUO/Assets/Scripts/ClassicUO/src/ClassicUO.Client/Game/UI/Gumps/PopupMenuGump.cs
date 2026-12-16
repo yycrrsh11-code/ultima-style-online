@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 
+using System;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.UI.Controls;
 using ClassicUO.Input;
@@ -11,7 +12,7 @@ namespace ClassicUO.Game.UI.Gumps
 {
     internal class PopupMenuGump : Gump
     {
-        private ushort _selectedItem;
+        private int _pressedItem = -1;
         private readonly PopupMenuData _data;
 
         public PopupMenuGump(World world, PopupMenuData data) : base(world, 0, 0)
@@ -34,7 +35,7 @@ namespace ClassicUO.Game.UI.Gumps
             {
                 ref PopupMenuItem item = ref data.Items[i];
 
-                string text = Client.Game.UO.FileManager.Clilocs.GetString(item.Cliloc);
+                string text = item.Cliloc == 3006130 ? "길들이기" : Client.Game.UO.FileManager.Clilocs.GetString(item.Cliloc);
 
                 ushort hue = item.Hue;
 
@@ -53,14 +54,11 @@ namespace ClassicUO.Game.UI.Gumps
 
                 Client.Game.UO.FileManager.Fonts.SetUseHTML(false);
 
-                HitBox box = new HitBox(10, offsetY, label.Width, label.Height)
+                int rowHeight = UnityEngine.Application.isMobilePlatform ? Math.Max(36, label.Height + 10) : label.Height;
+                if (UnityEngine.Application.isMobilePlatform) label.Y = offsetY + (rowHeight - label.Height) / 2;
+                HitBox box = new HitBox(10, offsetY, label.Width, rowHeight)
                 {
                     Tag = item.Index
-                };
-
-                box.MouseEnter += (sender, e) =>
-                {
-                    _selectedItem = (ushort)(sender as HitBox).Tag;
                 };
 
                 Add(box);
@@ -83,17 +81,10 @@ namespace ClassicUO.Game.UI.Gumps
                     height += 20;
                 }
 
-                offsetY += label.Height;
-
-                if (!arrowAdded)
-                {
-                    height += label.Height;
-
-                    if (width < label.Width)
-                    {
-                        width = label.Width;
-                    }
-                }
+                offsetY += rowHeight;
+                height += rowHeight;
+                width = Math.Max(width, label.Width);
+                if (UnityEngine.Application.isMobilePlatform) width = Math.Max(width, 140);
             }
 
             width += 20;
@@ -114,13 +105,37 @@ namespace ClassicUO.Game.UI.Gumps
             }
         }
 
-        protected override void OnMouseUp(int x, int y, MouseButtonType button)
+        private int ItemAt(int x, int y)
+        {
+            foreach (HitBox box in FindControls<HitBox>())
+            {
+                if (x < box.X || y < box.Y || x >= box.X + box.Width || y >= box.Y + box.Height)
+                    continue;
+                ushort index = (ushort)box.Tag;
+                foreach (PopupMenuItem item in _data.Items)
+                    if (item.Index == index && (item.Flags & 0x01) == 0)
+                        return index;
+            }
+            return -1;
+        }
+
+        protected override void OnMouseDown(int x, int y, MouseButtonType button)
         {
             if (button == MouseButtonType.Left)
+                _pressedItem = ItemAt(x, y);
+            base.OnMouseDown(x, y, button);
+        }
+
+        protected override void OnMouseUp(int x, int y, MouseButtonType button)
+        {
+            if (button != MouseButtonType.Left) return;
+            int selected = ItemAt(x, y);
+            if (selected >= 0 && selected == _pressedItem)
             {
-                GameActions.ResponsePopupMenu(_data.Serial, _selectedItem);
+                GameActions.ResponsePopupMenu(_data.Serial, (ushort)selected);
                 Dispose();
             }
+            _pressedItem = -1;
         }
     }
 }
