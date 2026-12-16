@@ -23,6 +23,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         private readonly MacroManager _mm;
         private static Profile _registrationProfile;
+        private static long _registrationExpiresAt;
         private bool _mobilePressed;
         private bool _mobileDragged;
         private long _mobilePressStarted;
@@ -36,8 +37,9 @@ namespace ClassicUO.Game.UI.Gumps
         {
             var profile = ProfileManager.CurrentProfile;
             if (profile == null) return;
-            bool cancel = _registrationProfile == profile;
+            bool cancel = _registrationProfile == profile && PressClock.ElapsedMilliseconds < _registrationExpiresAt;
             _registrationProfile = cancel ? null : profile;
+            _registrationExpiresAt = cancel ? 0 : PressClock.ElapsedMilliseconds + 60000;
             GameActions.Print(world, cancel ? "마법 등록 취소" :
                 "공격 마법 등록: 주문책에서 아이콘을 끌어낸 뒤 원하는 아이콘을 누르세요. 아이콘을 1초간 길게 누른 뒤 떼면 삭제 확인창이 열립니다.");
         }
@@ -46,6 +48,11 @@ namespace ClassicUO.Game.UI.Gumps
         {
             var profile = ProfileManager.CurrentProfile;
             if (profile == null || _registrationProfile != profile) return false;
+            if (PressClock.ElapsedMilliseconds >= _registrationExpiresAt)
+            {
+                _registrationProfile = null;
+                return false;
+            }
             if (_spell == null || _spell.TargetType != TargetType.Harmful)
             {
                 GameActions.Print(World, "공격 마법을 선택하세요. 회복·보조 마법은 아이콘으로 직접 사용합니다.");
@@ -65,6 +72,7 @@ namespace ClassicUO.Game.UI.Gumps
             slots[slot] = _spell.ID;
             profile.MobileAttackMode = slot + 1;
             _registrationProfile = null;
+            _registrationExpiresAt = 0;
             MobileQuickSlotsGump.SaveSettings();
             GameActions.Print(World, "공격 마법 등록: " + KoreanGameNames.Spell(_spell.Name));
             return true;
