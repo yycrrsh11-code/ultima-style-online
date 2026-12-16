@@ -64,6 +64,13 @@ namespace ClassicUO.Game.Managers
         private int _approachPlayerX, _approachPlayerY;
         private int _approachGoalX, _approachGoalY, _approachGoalZ;
         private int _approachPathFailures;
+        private int _patrolIndex;
+        private bool _patrolActive;
+        private int _patrolLastX, _patrolLastY;
+        private long _patrolProgressAt, _nextPatrolAttempt;
+        // Clockwise circuit around the fixed start, including diagonal sectors.
+        private static readonly int[] PatrolX = { 0, 1, 1, 1, 0, -1, -1, -1, 0 };
+        private static readonly int[] PatrolY = { -1, -1, 0, 1, 1, 1, 0, -1, 0 };
         private long _approachProgressAt;
         private long _retreatMoveUntil;
         private readonly Dictionary<uint, int> _corpseMoveFailures = new Dictionary<uint, int>();
@@ -396,6 +403,9 @@ namespace ClassicUO.Game.Managers
             _approachTarget = 0;
             _approachProgressAt = 0;
             _retreatMoveUntil = 0;
+            _patrolIndex = 0;
+            _patrolActive = false;
+            _nextPatrolAttempt = _patrolProgressAt = 0;
             _corpseMoveFailures.Clear();
             _corpseLastDistance.Clear();
             _nextRetreatAttempt.Clear();
@@ -1877,6 +1887,8 @@ namespace ClassicUO.Game.Managers
                 target = FindTarget();
                 if (target != null)
                 {
+                    if (_patrolActive) _world.Player.Pathfinder.StopAutoWalk();
+                    _patrolActive = false;
                     _targetSerial = target.Serial;
                     _nextPathAttempt = 0;
                     _nextBasicAttackRequest = 0;
@@ -1887,16 +1899,22 @@ namespace ClassicUO.Game.Managers
 
             if (target == null)
             {
+                if (State == AutoHuntState.Resting && Now < _nextAction)
+                    return;
                 State = AutoHuntState.Searching;
                 _action = "주변 몬스터 탐색";
                 if (TryUseMeditationPriority())
                 {
+                    _world.Player.Pathfinder.StopAutoWalk();
+                    _patrolActive = false;
                     return;
                 }
-                if (Settings.ReturnToStart && Settings.MoveToTarget
-                    && (_world.Player.X != _startX || _world.Player.Y != _startY))
+                if (Settings.MoveToTarget)
+                    UpdatePatrol();
+                else if (_patrolActive)
                 {
-                    BeginReturn(false);
+                    _world.Player.Pathfinder.StopAutoWalk();
+                    _patrolActive = false;
                 }
                 return;
             }
@@ -1974,7 +1992,7 @@ namespace ClassicUO.Game.Managers
                     _approachGoalX = target.X;
                     _approachGoalY = target.Y;
                     _approachGoalZ = target.Z;
-                    if (!_world.Player.Pathfinder.WalkTo(target.X, target.Y, target.Z, combatRange, run: true))
+                    if (!_world.Player.Pathfinder.WalkTo(target.X, target.Y, target.Z, combatRange, true, Settings.CenterX, Settings.CenterY, Settings.Radius))
                     {
                         _approachPathFailures++;
                         _lastReason = "추격 경로 재탐색 (" + _approachPathFailures + "/3)";
@@ -2111,7 +2129,7 @@ namespace ClassicUO.Game.Managers
 
             if (x >= 0 && y >= 0 && x < 0x10000 && y < 0x10000
                 && Distance(x, y, Settings.CenterX, Settings.CenterY) <= Settings.Radius
-                && _world.Player.Pathfinder.WalkTo(x, y, _world.Player.Z, 0, run: true))
+                && _world.Player.Pathfinder.WalkTo(x, y, _world.Player.Z, 0, true, Settings.CenterX, Settings.CenterY, Settings.Radius))
             {
                 return true;
             }
@@ -4403,6 +4421,56 @@ namespace ClassicUO.Game.Managers
             public uint BagAmountBefore { get; }
             public bool DropAccepted { get; set; }
             public bool Denied { get; set; }
+        }
+
+        private void UpdatePatrol()
+        {
+            long now = Now;
+            var player = _world.Player;
+            if (_patrolActive)
+            {
+                if (_patrolLastX != player.X || _patrolLastY != player.Y)
+                {
+                    _patrolLastX = player.X;
+                    _patrolLastY = player.Y;
+                    _patrolProgressAt = now;
+                }
+                if (player.Pathfinder.AutoWalking && now - _patrolProgressAt < 5000)
+                {
+                    State = AutoHuntState.Moving;
+                    _action = "시작 지점 주변 순찰 중";
+                    return;
+                }
+                player.Pathfinder.StopAutoWalk();
+                _patrolActive = false;
+            }
+            if (now < _nextPatrolAttempt) return;
+            _nextPatrolAttempt = now + 750;
+
+            int radius = Settings.Radius;
+            // Alternate outer and inner circuits; include the center each round.
+            int index = _patrolIndex % PatrolX.Length;
+            int ring = (_patrolIndex / PatrolX.Length) % 2;
+            _patrolIndex = (_patrolIndex + 1) % (PatrolX.Length * 2);
+            int reach = ring == 0 ? Math.Max(1, radius - 1) : Math.Max(1, radius / 2);
+            int x = Settings.CenterX + PatrolX[index] * reach;
+            int y = Settings.CenterY + PatrolY[index] * reach;
+            if (x < 0 || y < 0 || x >= 0x10000 || y >= 0x10000 ||
+                Distance(player.X, player.Y, x, y) <= 1) return;
+
+            if (!player.Pathfinder.WalkTo(x, y, _startZ, 1, true,
+                Settings.CenterX, Settings.CenterY, radius))
+            {
+                _lastReason = "순찰 경로가 막혀 다음 지점을 탐색합니다";
+                return;
+            }
+
+            _patrolActive = true;
+            _patrolLastX = player.X;
+            _patrolLastY = player.Y;
+            _patrolProgressAt = now;
+            State = AutoHuntState.Moving;
+            _action = "시작 지점 주변 순찰 중";
         }
 
         private Mobile FindTarget()
