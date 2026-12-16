@@ -261,6 +261,14 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
         self.assertIn("SpeedMode >= CharacterSpeedType.CantRun", player)
         self.assertIn("Stamina <= 1", player)
 
+    def test_patrol_waits_for_healing_or_meditation_recovery(self):
+        condition = "if ((State == AutoHuntState.Healing || State == AutoHuntState.Resting) && Now < _nextAction)"
+        self.assertIn(condition, self.manager)
+        pos = self.manager.index(condition)
+        self.assertLess(pos, self.manager.index("if (UpdateHealing())", pos))
+        self.assertIn("_world.Player.Pathfinder.StopAutoWalk();", self.manager[pos:pos + 350])
+        self.assertIn("_patrolActive = false;", self.manager[pos:pos + 350])
+
     def test_idle_patrol_stays_centered_and_interrupts_for_combat(self):
         pathfinder = source("Game/Pathfinder.cs")
         self.assertIn("SetCenterToPlayer();", self.manager)
