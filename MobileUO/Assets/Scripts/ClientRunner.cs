@@ -299,6 +299,7 @@ public class ClientRunner : MonoBehaviour
 
         if (Client.Game.Scene is GameScene gameScene)
         {
+            UpdateMovementJoystick();
             var input = movementJoystick.isActiveAndEnabled ? movementJoystick.Input : UnityEngine.Vector2.zero;
             if (input != UnityEngine.Vector2.zero)
                 Client.Game.UO.World?.AutoHuntManager?.NotifyManualInput();
@@ -504,9 +505,16 @@ public class ClientRunner : MonoBehaviour
 
     private void UpdateMovementJoystick()
     {
-	    movementJoystick.gameObject.SetActive((Application.isMobilePlatform || showMovementJoystickOnNonMobilePlatforms)
-	                                          && Client.Game != null && Client.Game.Scene is GameScene
-	                                          && UserPreferences.UseMouseOnMobile.CurrentValue == 0);
+        bool editingAutomation = Application.isMobilePlatform &&
+            (UIManager.GetGump<MobileQuickPickerGump>() != null ||
+             UIManager.GetGump<AutoHuntSpellPickerGump>() != null ||
+             UIManager.GetGump<AutoHuntSkillPickerGump>() != null ||
+             UIManager.GetGump<AutoHuntActionConditionsGump>() != null);
+        bool visible = (Application.isMobilePlatform || showMovementJoystickOnNonMobilePlatforms)
+            && Client.Game != null && Client.Game.Scene is GameScene
+            && UserPreferences.UseMouseOnMobile.CurrentValue == 0 && !editingAutomation;
+        if (movementJoystick.gameObject.activeSelf != visible)
+            movementJoystick.gameObject.SetActive(visible);
     }
 
     private void ApplyScalingFactor()
