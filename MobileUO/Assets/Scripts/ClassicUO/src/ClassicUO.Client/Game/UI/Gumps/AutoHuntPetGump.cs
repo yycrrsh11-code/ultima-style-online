@@ -7,7 +7,7 @@ using ClassicUO.Game.UI.Controls;
 
 namespace ClassicUO.Game.UI.Gumps
 {
-    internal sealed class AutoHuntPetGump : Gump
+    internal sealed class AutoHuntPetGump : RememberedAutomationGump
     {
         protected override bool HasExplicitCloseButton => true;
         private const int ButtonUsePets = 1;
@@ -135,7 +135,7 @@ namespace ClassicUO.Game.UI.Gumps
             World.AutoHuntManager.RefreshPetRoster();
             UpdateText();
             _nextRefresh = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond + 500;
-            SetInScreen();
+            RestoreWindowPosition();
         }
 
         public override void Update()
