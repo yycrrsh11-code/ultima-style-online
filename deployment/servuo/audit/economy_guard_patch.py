@@ -89,14 +89,38 @@ def patch_vendor(text):
     text = change(text, OLD_VENDOR_RETURN_1, NEW_VENDOR_RETURN_1)
     return change(text, OLD_VENDOR_RETURN_2, NEW_VENDOR_RETURN_2)
 
+TRADE = "Server/SecureTrade.cs"
+TRADE_CHANGES = [
+    ("\t\t\t\tvar allowed = true;", "\t\t\t\tvar allowed = m_From.Gold >= 0 && m_From.Plat >= 0 && m_To.Gold >= 0 && m_To.Plat >= 0;\n\t\t\t\tif ((m_From.Gold != 0 || m_From.Plat != 0 || m_To.Gold != 0 || m_To.Plat != 0) &&\n\t\t\t\t\t(!AccountGold.Enabled || m_From.Mobile.Account == null || m_To.Mobile.Account == null))\n\t\t\t\t{\n\t\t\t\t\tallowed = false;\n\t\t\t\t}"),
+    ("\t\t\tUpdateCurrency(m_From, m_To);", "\t\t\tif (!m_Valid || m_From.IsDisposed || m_To.IsDisposed)\n\t\t\t\treturn;\n\t\t\tm_From.Container.ClearChecks();\n\t\t\tUpdateCurrency(m_From, m_To);"),
+    ("\t\t\tUpdateCurrency(m_To, m_From);", "\t\t\tif (!m_Valid || m_From.IsDisposed || m_To.IsDisposed)\n\t\t\t\treturn;\n\t\t\tm_To.Container.ClearChecks();\n\t\t\tUpdateCurrency(m_To, m_From);"),
+    ("if (ls != null && ls.NewSecureTrading)", "if (ls != null && ls.NewSecureTrading && left.Mobile.Account != null)"),
+]
+
+def patch_trade(text):
+    for old, new in TRADE_CHANGES:
+        text = change(text, old, new)
+    return text
+
+HARVEST = "Scripts/Services/Harvest/HarvestSystem.cs"
+HARVEST_CHANGES = [
+    ("                                Caddellite.OnHarvest(from, tool, this, bonusItem);\n\n                                if (Give(from, bonusItem, true))", "                                if (bonusItem != null)\n                                    Caddellite.OnHarvest(from, tool, this, bonusItem);\n\n                                if (bonusItem != null && Give(from, bonusItem, true))"),
+    ("                                    bonusItem.Delete();", "                                    if (bonusItem != null)\n                                        bonusItem.Delete();"),
+]
+
+def patch_harvest(text):
+    for old, new in HARVEST_CHANGES:
+        text = change(text, old, new)
+    return text
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source_root", type=Path)
     parser.add_argument("--apply", action="store_true")
     args = parser.parse_args()
     plans = []
-    # Validate both files before writing either.
-    for rel, patch in [(BANK, patch_bank), (VENDOR, patch_vendor)]:
+    # Validate every source file before writing any.
+    for rel, patch in [(BANK, patch_bank), (VENDOR, patch_vendor), (TRADE, patch_trade), (HARVEST, patch_harvest)]:
         path = args.source_root / rel
         raw = path.read_bytes()
         original = raw.decode("utf-8")
