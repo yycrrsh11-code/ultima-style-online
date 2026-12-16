@@ -477,6 +477,27 @@ namespace Server.Custom
             return row[field] == null ? string.Empty : row[field].InnerText.Trim();
         }
 
+        // Only the two original Britain graveyard spawners; do not touch
+        // nearby livestock, other dungeons, or custom/event spawners.
+        private static bool IsBritainGraveyard(Map map, string id, int x, int y)
+        {
+            if (x != 1369 || y != 1475) return false;
+            return (map == Map.Trammel && string.Equals(id, "d7b1139b-0764-4254-b783-50cc8a92a7cb", StringComparison.OrdinalIgnoreCase))
+                || (map == Map.Felucca && string.Equals(id, "3665f70c-a0df-4d6d-aa47-33d5c256a902", StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static void TuneGraveyard(XmlSpawner xml)
+        {
+            if (!IsBritainGraveyard(xml.Map, xml.UniqueId, xml.X, xml.Y)) return;
+            TimeSpan min = TimeSpan.FromMinutes(1), max = TimeSpan.FromMinutes(2);
+            if (xml.MinDelay == min && xml.MaxDelay == max) return;
+            // Avoid an inverted range during the native setter's timer reset.
+            if (xml.MaxDelay < min) xml.MaxDelay = max;
+            xml.MinDelay = min;
+            xml.MaxDelay = max;
+            Console.WriteLine("Britain cemetery: {0} respawn interval set to 1-2 minutes.", xml.Map);
+        }
+
         private static string PositionKey(Map map, int x, int y)
         {
             return map.MapID + ":" + x + ":" + y;
@@ -585,6 +606,12 @@ namespace Server.Custom
                             if (!SeenRows.Add(id.ToString())) continue;
                             bool cemetery = (map == Map.Trammel || map == Map.Felucca)
                                 && x >= 1333 && x < 1417 && y >= 1441 && y < 1523;
+                            if (IsBritainGraveyard(map, id.ToString(), x, y))
+                            {
+                                row["MinDelay"].InnerText = "1";
+                                row["MaxDelay"].InnerText = "2";
+                                row["DelayInSec"].InnerText = "False";
+                            }
                             var entry = new SourceRow { Xml = row, File = file, Id = id.ToString(),
                                 Name = Value(row, "Name"), Map = map, X = x, Y = y, Z = z, Cemetery = cemetery };
                             (cemetery ? GraveyardRows : OtherRows).Add(entry);
@@ -617,6 +644,7 @@ namespace Server.Custom
                     if (item == null || item.Deleted) continue;
                     if (item is XmlSpawner xml)
                     {
+                        TuneGraveyard(xml);
                         if (!string.IsNullOrEmpty(xml.UniqueId)) ids.Add(xml.UniqueId);
                         if (item.Map != null && item.Map != Map.Internal)
                             xmlPositions.Add(PositionKey(item.Map, item.X, item.Y) + ":" + item.Z + ":" + item.Name);
