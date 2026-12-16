@@ -104,7 +104,7 @@ namespace ClassicUO.Game.UI.Gumps
                 "마을·던전",
                 "자동사냥",
                 "자동수련",
-                "단축키"
+                UnityEngine.Application.isMobilePlatform ? "마법등록" : "단축키"
             };
 
             ResizePic background;
@@ -330,7 +330,12 @@ namespace ClassicUO.Game.UI.Gumps
                     break;
 
                 case Buttons.QuickSlots:
-                    if (!CloseLocalMenu<MobileQuickSlotsGump>()) UIManager.Add(new MobileQuickSlotsGump(World));
+                    if (UnityEngine.Application.isMobilePlatform)
+                    {
+                        CloseLocalMenu<MobileQuickSlotsGump>();
+                        UseSpellButtonGump.ToggleMobileRegistration(World);
+                    }
+                    else if (!CloseLocalMenu<MobileQuickSlotsGump>()) UIManager.Add(new MobileQuickSlotsGump(World));
                     break;
 
                 case Buttons.Help:
