@@ -64,7 +64,7 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
             self.assertIn("AutoHuntState." + state, self.manager)
         self.assertIn("ScanIntervalMs = 750", self.manager)
         self.assertIn("Now + 1500", self.manager)
-        self.assertIn("WalkTo(target.X, target.Y, target.Z, combatRange, run: true)", self.manager)
+        self.assertIn("WalkTo(target.X, target.Y, target.Z, combatRange, true, Settings.CenterX, Settings.CenterY, Settings.Radius)", self.manager)
         self.assertIn("Distance(mobile.X, mobile.Y, settings.CenterX, settings.CenterY) <= settings.Radius", self.manager)
 
     def test_target_scan_excludes_players_followers_party_and_nonhostile(self):
@@ -251,8 +251,8 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
     def test_combat_chase_and_retreat_request_run_before_first_step(self):
         pathfinder = source("Game/Pathfinder.cs")
         player = source("Game/GameObjects/PlayerMobile.cs")
-        self.assertIn("WalkTo(target.X, target.Y, target.Z, combatRange, run: true)", self.manager)
-        self.assertIn("WalkTo(x, y, _world.Player.Z, 0, run: true)", self.manager)
+        self.assertIn("WalkTo(target.X, target.Y, target.Z, combatRange, true, Settings.CenterX, Settings.CenterY, Settings.Radius)", self.manager)
+        self.assertIn("WalkTo(x, y, _world.Player.Z, 0, true, Settings.CenterX, Settings.CenterY, Settings.Radius)", self.manager)
         self.assertIn("return WalkTo(x, y, z, distance, false);", pathfinder)
         method = pathfinder[pathfinder.index("public bool WalkTo(int x, int y, int z, int distance, bool run)"):pathfinder.index("public void ProcessAutoWalk()")]
         self.assertLess(method.index("StopAutoWalk();"), method.index("_run = run;"))
@@ -261,6 +261,19 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
         self.assertIn("SpeedMode >= CharacterSpeedType.CantRun", player)
         self.assertIn("Stamina <= 1", player)
 
+    def test_idle_patrol_stays_centered_and_interrupts_for_combat(self):
+        pathfinder = source("Game/Pathfinder.cs")
+        self.assertIn("SetCenterToPlayer();", self.manager)
+        self.assertIn("if (_patrolActive) _world.Player.Pathfinder.StopAutoWalk();", self.manager)
+        self.assertIn("UpdatePatrol();", self.manager)
+        self.assertIn("Settings.CenterX + PatrolX[index] * reach", self.manager)
+        self.assertIn("Settings.CenterY + PatrolY[index] * reach", self.manager)
+        self.assertIn("_patrolIndex = (_patrolIndex + 1) % (PatrolX.Length * 2)", self.manager)
+        self.assertIn("Settings.CenterX, Settings.CenterY, radius))", self.manager)
+        self.assertIn("now - _patrolProgressAt < 5000", self.manager)
+        self.assertIn("Math.Max(Math.Abs(x - _routeCenterX), Math.Abs(y - _routeCenterY)) > _routeRadius", pathfinder)
+        self.assertIn("_routeRadius = -1;", pathfinder)
+
     def test_fleeing_monster_cancels_retreat_and_refreshes_pursuit(self):
         self.assertIn("if (_retreatMoveUntil != 0)", self.manager)
         self.assertIn("_approachPlayerX != _world.Player.X || _approachPlayerY != _world.Player.Y", self.manager)
@@ -268,7 +281,7 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
         self.assertIn("_approachPathFailures >= 3", self.manager)
         self.assertIn("_nextPathAttempt = Now + 750", self.manager)
         self.assertIn("if (target == null && (previousTarget != 0 || _approachTarget != 0 || _retreatMoveUntil != 0))", self.manager)
-        self.assertIn("if (Settings.ReturnToStart && Settings.MoveToTarget", self.manager)
+        self.assertIn("UpdatePatrol();", self.manager)
         self.assertIn('Stop("서버 승인 사냥 반경을 벗어났습니다")', self.manager)
 
     def test_pet_recovery_orders_danger_retreat_cure_then_lowest_health(self):
