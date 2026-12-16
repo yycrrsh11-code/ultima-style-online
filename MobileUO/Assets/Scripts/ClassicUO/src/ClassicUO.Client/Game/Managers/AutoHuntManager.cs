@@ -1974,7 +1974,7 @@ namespace ClassicUO.Game.Managers
                     _approachGoalX = target.X;
                     _approachGoalY = target.Y;
                     _approachGoalZ = target.Z;
-                    if (!_world.Player.Pathfinder.WalkTo(target.X, target.Y, target.Z, combatRange))
+                    if (!_world.Player.Pathfinder.WalkTo(target.X, target.Y, target.Z, combatRange, run: true))
                     {
                         _approachPathFailures++;
                         _lastReason = "추격 경로 재탐색 (" + _approachPathFailures + "/3)";
@@ -2111,7 +2111,7 @@ namespace ClassicUO.Game.Managers
 
             if (x >= 0 && y >= 0 && x < 0x10000 && y < 0x10000
                 && Distance(x, y, Settings.CenterX, Settings.CenterY) <= Settings.Radius
-                && _world.Player.Pathfinder.WalkTo(x, y, _world.Player.Z, 0))
+                && _world.Player.Pathfinder.WalkTo(x, y, _world.Player.Z, 0, run: true))
             {
                 return true;
             }
