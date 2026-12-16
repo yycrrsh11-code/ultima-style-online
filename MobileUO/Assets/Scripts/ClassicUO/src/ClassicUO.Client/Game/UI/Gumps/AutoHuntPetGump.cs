@@ -67,6 +67,10 @@ namespace ClassicUO.Game.UI.Gumps
         private AutoHuntPetOrder _order = AutoHuntPetOrder.Follow;
         private int _page;
         private long _nextRefresh;
+        private readonly List<Control> _mobileOptions = new List<Control>();
+        private readonly List<Control> _mobileRoster = new List<Control>();
+        private NiceButton _mobilePageButton;
+        private bool _mobileSettings;
 
         public AutoHuntPetGump(World world) : base(world, 0, 0)
         {
@@ -82,7 +86,7 @@ namespace ClassicUO.Game.UI.Gumps
 
             Add(_background = new ResizePic(0x0BB8) { Width = Width, Height = Height });
             _title = AddLabel("테이머 펫 관리", 12, 8, 0x0481, 1);
-            AddButton("갱신", 220, 8, 66, 25, ButtonRefresh);
+            _mobilePageButton = AddButton("갱신", 220, 8, 66, 25, ButtonRefresh);
             AddButton("닫기", 292, 8, 64, 25, ButtonClose);
             _usePetsButton = AddButton("펫 사냥", 12, 38, 108, 25, ButtonUsePets);
             _stopOnDeathButton = AddButton("사망 중단", 126, 38, 108, 25, ButtonStopOnDeath);
@@ -132,6 +136,7 @@ namespace ClassicUO.Game.UI.Gumps
             _status = new Label(string.Empty, true, 0x03B2, 340, 1) { X = 14, Y = 452 };
             Add(_status);
 
+            if (UnityEngine.Application.isMobilePlatform) ConfigureMobilePages();
             World.AutoHuntManager.RefreshPetRoster();
             UpdateText();
             _nextRefresh = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond + 500;
@@ -178,7 +183,14 @@ namespace ClassicUO.Game.UI.Gumps
                     case ButtonBandage: settings.UsePetBandages = !settings.UsePetBandages; break;
                     case ButtonHealSpells: settings.UsePetHealingSpells = !settings.UsePetHealingSpells; break;
                     case ButtonCureSpells: settings.UsePetCureSpells = !settings.UsePetCureSpells; break;
-                    case ButtonRefresh: manager.RefreshPetRoster(); break;
+                    case ButtonRefresh:
+                        if (UnityEngine.Application.isMobilePlatform)
+                        {
+                            _mobileSettings = !_mobileSettings;
+                            ApplyMobilePage();
+                        }
+                        manager.RefreshPetRoster();
+                        break;
                     case ButtonHealDown: SetPetHealAt(settings, settings.PetHealAtPercent - 5); break;
                     case ButtonHealUp: SetPetHealAt(settings, settings.PetHealAtPercent + 5); break;
                     case ButtonDangerDown: SetPetDangerAt(settings, settings.PetStopAtPercent - 5); break;
@@ -255,6 +267,34 @@ namespace ClassicUO.Game.UI.Gumps
             return true;
         }
 
+        private void ConfigureMobilePages()
+        {
+            foreach (Control control in Children)
+            {
+                if (control == _orderButton || control == _status) continue;
+                if (control.Y >= 38 && control.Y < 202) _mobileOptions.Add(control);
+                else if (control.Y >= 202)
+                {
+                    _mobileRoster.Add(control);
+                    control.Y -= 166;
+                }
+            }
+            _orderButton.X = 14;
+            _orderButton.Y = 282;
+            _mobileRoster.Add(_orderButton);
+            ApplyMobilePage();
+        }
+
+        private void ApplyMobilePage()
+        {
+            foreach (Control control in _mobileOptions) control.IsVisible = _mobileSettings;
+            foreach (Control control in _mobileRoster) control.IsVisible = !_mobileSettings;
+            _status.Y = _mobileSettings ? 207 : 311;
+            _background.Height = Height = _mobileSettings ? 252 : 354;
+            SetText(_mobilePageButton.TextLabel, _mobileSettings ? "펫 목록" : "설정");
+            SetInScreen();
+        }
+
         private static void SetText(Label label, string text)
         {
             if (label.Text != text) label.Text = text;
@@ -329,6 +369,8 @@ namespace ClassicUO.Game.UI.Gumps
             SetText(_status, manager.LastReason);
             _previousPageButton.IsEnabled = _page > 0;
             _nextPageButton.IsEnabled = _page < MaxPage(manager.PetRoster.Count);
+            if (UnityEngine.Application.isMobilePlatform && _mobileSettings)
+                foreach (Control control in _mobileRoster) control.IsVisible = false;
         }
 
         private NiceButton AddButton(string text, int x, int y, int width, int height, int id)
