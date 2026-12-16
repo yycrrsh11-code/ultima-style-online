@@ -103,6 +103,18 @@ class MobileControlRegressionTests(unittest.TestCase):
         self.assertIn("private void OnApplicationPause(bool paused)", runner)
         self.assertIn("Client.Game?.ResetMobileInputAfterPause()", runner)
 
+    def test_mobile_context_menu_taming_is_touch_selectable(self):
+        client = ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client"
+        actions = (client / "Game/GameActions.cs").read_text(encoding="utf-8-sig")
+        popup = (client / "Game/UI/Gumps/PopupMenuGump.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("HoldShiftForContext && !shift && !UnityEngine.Application.isMobilePlatform", actions)
+        self.assertIn('item.Cliloc == 3006130 ? "길들이기"', popup)
+        self.assertIn("Math.Max(36, label.Height + 10)", popup)
+        self.assertIn("_pressedItem = ItemAt(x, y)", popup)
+        self.assertIn("selected >= 0 && selected == _pressedItem", popup)
+        self.assertIn("(item.Flags & 0x01) == 0", popup)
+        self.assertNotIn("box.MouseEnter +=", popup)
+
     def test_login_keyboard_preserves_original_field_and_handles_dismissal(self):
         controller = GAME_CONTROLLER_SOURCE.read_text(encoding="utf-8-sig")
         client = ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client"
