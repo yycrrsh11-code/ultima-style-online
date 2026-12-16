@@ -69,7 +69,9 @@ rollback() {
     for artifact in "$PREVIOUS_DIR"/*; do
       [[ -e "$artifact" ]] && cp -a "$artifact" "$SERVUO_DIR/"
     done
-    chown -R "$OWNER_UID:$OWNER_GID" "$SERVUO_DIR"
+    if [[ "$BACKUP_READY" -eq 1 ]]; then
+      chown -R "$OWNER_UID:$OWNER_GID" "$SERVUO_DIR"
+    fi
     systemctl daemon-reload || true
     if [[ "$STOPPED" -eq 1 ]]; then
       systemctl start servuo.service || true
@@ -102,6 +104,12 @@ for _ in {1..30}; do
 done
 if [[ "$STOPPED" -ne 1 ]] || [[ "$(systemctl show -p MainPID --value servuo.service)" != 0 ]]; then
   echo 'ServUO did not stop safely; no backup or update was attempted.' >&2
+  exit 1
+fi
+
+if [[ "$(systemctl show -p Result --value servuo.service)" != success ]]; then
+  echo 'Service reported an unsuccessful exit; refusing to update from an uncertain save.' >&2
+  STOPPED=0
   exit 1
 fi
 
