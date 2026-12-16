@@ -323,9 +323,19 @@ namespace ClassicUO.Game.Scenes
             return false;
         }
 
+        internal void CancelMobilePointerGesture()
+        {
+            _isMouseLeftDown = false;
+            _holdMouse2secOverItemTime = 0;
+            _isSelectionActive = false;
+            _rightMousePressed = false;
+            _continueRunning = false;
+            SelectedObject.LastLeftDownObject = null;
+            JoystickInput = Vector2.Zero;
+        }
+
         private bool OnLeftMouseDown()
         {
-            _world.AutoHuntManager.NotifyManualInput();
 
             if (
                 UIManager.PopupMenu != null
@@ -340,6 +350,7 @@ namespace ClassicUO.Game.Scenes
                 return false;
             }
 
+            _world.AutoHuntManager.NotifyManualInput();
             if (_world.CustomHouseManager != null)
             {
                 _isMouseLeftDown = true;
@@ -814,7 +825,6 @@ namespace ClassicUO.Game.Scenes
 
         private bool OnRightMouseDown()
         {
-            _world.AutoHuntManager.NotifyManualInput();
 
             if (
                 UIManager.PopupMenu != null
@@ -829,6 +839,7 @@ namespace ClassicUO.Game.Scenes
                 return false;
             }
 
+            _world.AutoHuntManager.NotifyManualInput();
             _rightMousePressed = true;
             _continueRunning = false;
             StopFollowing();
