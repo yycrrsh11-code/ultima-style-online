@@ -1851,8 +1851,16 @@ namespace ClassicUO.Game.Managers
                 return;
             }
 
+            if ((State == AutoHuntState.Healing || State == AutoHuntState.Resting) && Now < _nextAction)
+            {
+                _world.Player.Pathfinder.StopAutoWalk();
+                _patrolActive = false;
+                return;
+            }
             if (UpdateHealing())
             {
+                _world.Player.Pathfinder.StopAutoWalk();
+                _patrolActive = false;
                 return;
             }
 
