@@ -509,7 +509,8 @@ public class ClientRunner : MonoBehaviour
             (UIManager.GetGump<MobileQuickPickerGump>() != null ||
              UIManager.GetGump<AutoHuntSpellPickerGump>() != null ||
              UIManager.GetGump<AutoHuntSkillPickerGump>() != null ||
-             UIManager.GetGump<AutoHuntActionConditionsGump>() != null);
+             UIManager.GetGump<AutoHuntActionConditionsGump>() != null ||
+             UIManager.GetGump<MobileSpellDeleteGump>() != null);
         bool visible = (Application.isMobilePlatform || showMovementJoystickOnNonMobilePlatforms)
             && Client.Game != null && Client.Game.Scene is GameScene
             && UserPreferences.UseMouseOnMobile.CurrentValue == 0 && !editingAutomation;
