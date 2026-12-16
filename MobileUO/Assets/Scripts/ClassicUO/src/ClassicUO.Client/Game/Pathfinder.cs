@@ -929,6 +929,11 @@ namespace ClassicUO.Game
 
         public bool WalkTo(int x, int y, int z, int distance)
         {
+            return WalkTo(x, y, z, distance, false);
+        }
+
+        public bool WalkTo(int x, int y, int z, int distance, bool run)
+        {
             if (_world.Player == null /*|| World.Player.Stamina == 0*/ || _world.Player.IsParalyzed)
             {
                 return false;
@@ -970,6 +975,8 @@ namespace ClassicUO.Game
             _pathSize = 0;
             PathindingCanBeCancelled = true;
             StopAutoWalk();
+            // Set the requested run mode after StopAutoWalk resets it, before the first step.
+            _run = run;
             AutoWalking = true;
 
             if (FindPath(PATHFINDER_MAX_NODES))
