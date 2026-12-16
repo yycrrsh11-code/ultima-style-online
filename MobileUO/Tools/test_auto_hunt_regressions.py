@@ -64,7 +64,7 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
             self.assertIn("AutoHuntState." + state, self.manager)
         self.assertIn("ScanIntervalMs = 750", self.manager)
         self.assertIn("Now + 1500", self.manager)
-        self.assertIn("WalkTo(target.X, target.Y, target.Z, combatRange)", self.manager)
+        self.assertIn("WalkTo(target.X, target.Y, target.Z, combatRange, run: true)", self.manager)
         self.assertIn("Distance(mobile.X, mobile.Y, settings.CenterX, settings.CenterY) <= settings.Radius", self.manager)
 
     def test_target_scan_excludes_players_followers_party_and_nonhostile(self):
@@ -247,6 +247,19 @@ class AutoHuntSourceRegressionTests(unittest.TestCase):
         self.assertIn('Stop("선택한 펫이 서버 소유 목록에서 사라졌습니다")', self.manager)
         self.assertIn("settings.SelectedPetSerials.Any(serial => previouslyKnown.Contains(serial) && !IsOwnedPetSerial(serial))", self.manager)
         self.assertIn("deadPet != null && Settings.StopOnPetDeath", self.manager)
+
+    def test_combat_chase_and_retreat_request_run_before_first_step(self):
+        pathfinder = source("Game/Pathfinder.cs")
+        player = source("Game/GameObjects/PlayerMobile.cs")
+        self.assertIn("WalkTo(target.X, target.Y, target.Z, combatRange, run: true)", self.manager)
+        self.assertIn("WalkTo(x, y, _world.Player.Z, 0, run: true)", self.manager)
+        self.assertIn("return WalkTo(x, y, z, distance, false);", pathfinder)
+        method = pathfinder[pathfinder.index("public bool WalkTo(int x, int y, int z, int distance, bool run)"):pathfinder.index("public void ProcessAutoWalk()")]
+        self.assertLess(method.index("StopAutoWalk();"), method.index("_run = run;"))
+        self.assertLess(method.index("_run = run;"), method.index("ProcessAutoWalk();"))
+        self.assertIn("_world.Player.Walk((Direction) p.Direction, _run)", pathfinder)
+        self.assertIn("SpeedMode >= CharacterSpeedType.CantRun", player)
+        self.assertIn("Stamina <= 1", player)
 
     def test_fleeing_monster_cancels_retreat_and_refreshes_pursuit(self):
         self.assertIn("if (_retreatMoveUntil != 0)", self.manager)
