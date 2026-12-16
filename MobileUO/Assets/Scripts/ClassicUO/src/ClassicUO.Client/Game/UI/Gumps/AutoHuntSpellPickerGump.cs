@@ -8,7 +8,47 @@ using ClassicUO.Game.UI.Controls;
 
 namespace ClassicUO.Game.UI.Gumps
 {
-    internal sealed class AutoHuntSpellPickerGump : Gump
+    // Per-character, per-window positions survive rebuilding and reopening UI.
+    internal abstract class RememberedAutomationGump : Gump
+    {
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Profile,
+            Dictionary<Type, Microsoft.Xna.Framework.Point>> Positions = new();
+        private readonly Profile _positionProfile;
+
+        protected RememberedAutomationGump(World world, uint local, uint server) : base(world, local, server)
+        {
+            _positionProfile = ProfileManager.CurrentProfile;
+        }
+
+        protected void RestoreWindowPosition()
+        {
+            if (_positionProfile != null &&
+                Positions.GetOrCreateValue(_positionProfile).TryGetValue(GetType(), out var position))
+                Location = position;
+            SetInScreen();
+        }
+
+        protected override void OnDragEnd(int x, int y)
+        {
+            base.OnDragEnd(x, y);
+            SetInScreen();
+            RememberWindowPosition();
+        }
+
+        private void RememberWindowPosition()
+        {
+            if (_positionProfile != null && _positionProfile == ProfileManager.CurrentProfile)
+                Positions.GetOrCreateValue(_positionProfile)[GetType()] = Location;
+        }
+
+        public override void Dispose()
+        {
+            if (!IsDisposed) RememberWindowPosition();
+            base.Dispose();
+        }
+    }
+
+    internal sealed class AutoHuntSpellPickerGump : RememberedAutomationGump
     {
         private const int PageSize = 6;
         private const int PreviousPage = 1;
@@ -73,7 +113,7 @@ namespace ClassicUO.Game.UI.Gumps
             AddButton("이전", 12, 350, 76, 28, PreviousPage);
             AddButton("다음", 94, 350, 76, 28, NextPage);
             AddButton("닫기", 272, 350, 76, 28, 3);
-            SetInScreen();
+            RestoreWindowPosition();
         }
 
         public override void OnButtonClick(int buttonID)
@@ -468,7 +508,7 @@ namespace ClassicUO.Game.UI.Gumps
         }
     }
 
-    internal sealed class MobileQuickPickerGump : Gump
+    internal sealed class MobileQuickPickerGump : RememberedAutomationGump
     {
         protected override bool HasExplicitCloseButton => true;
         private const int PageSize = 5;
@@ -535,7 +575,7 @@ namespace ClassicUO.Game.UI.Gumps
             AddChoice("다음", 126, 280, 60, 28, 4);
             AddChoice("비우기", 194, 280, 62, 28, 5);
             AddChoice("닫기", 260, 280, 56, 28, 6);
-            SetInScreen();
+            RestoreWindowPosition();
         }
 
         private void AddChoice(string text, int x, int y, int w, int h, int id)
