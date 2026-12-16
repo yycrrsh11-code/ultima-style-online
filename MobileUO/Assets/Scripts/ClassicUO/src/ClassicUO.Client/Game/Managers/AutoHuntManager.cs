@@ -1461,11 +1461,8 @@ namespace ClassicUO.Game.Managers
             if (candidates.Count == 0) return "주변에 공격할 몬스터가 없습니다";
             int index = candidates.FindIndex(x => x.Serial == _world.TargetManager.SelectedTarget);
             var target = candidates[next && index >= 0 ? (index + 1) % candidates.Count : index >= 0 ? index : 0];
-            if (IsRunning || _awaitingServerSession)
-            {
-                NotifyManualInput();
-                return "자동사냥 일시정지: 다시 눌러 대상을 변경하세요";
-            }
+            // A selection is local; pause auto-hunt and select in the same press.
+            // Pending cast cursors remain protected by NotifyManualInput.
             NotifyManualInput();
             _world.TargetManager.SelectedTarget = target.Serial;
             _world.TargetManager.NewTargetSystemSerial = target.Serial;
@@ -1502,8 +1499,12 @@ namespace ClassicUO.Game.Managers
             if (mode > 0)
             {
                 spell = spellId > 0 ? SpellDefinition.FullIndexGetSpell(spellId) : null;
-                if (spell == null || spell.ID != spellId || spell.TargetType != TargetType.Harmful || !CanSelectSpell(spellId))
-                    return "단축키에 공격 마법을 등록하세요";
+                if (spellId == 0) return "선택한 공격 단축키가 비어 있습니다";
+                if (spell == null || spell.ID != spellId || spell.TargetType != TargetType.Harmful)
+                    return "공격 설정에서 대상 지정 공격 마법을 선택하세요";
+                // The registered slot survives login and unloaded spellbook contents.
+                // Manual casts use the native server request; the server checks ownership,
+                // reagents, skill and other casting requirements. Keep strict cursor guards.
                 if (_world.Player.Mana < spell.ManaCost) return "마나 부족";
             }
             NotifyManualInput();
