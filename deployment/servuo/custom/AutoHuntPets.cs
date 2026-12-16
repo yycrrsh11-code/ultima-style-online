@@ -460,8 +460,9 @@ namespace Server.Mobiles
 
 
         // Server-side pickup; native loot rights and backpack restrictions still apply.
-        private const int AutoGoldRange = 4;
-        private const int AutoItemRange = 2;
+        // Match maximum configured combat range; only legitimate corpse loot.
+        private const int AutoGoldRange = 10;
+        private const int AutoItemRange = 10;
         private static readonly Dictionary<Serial, DateTime> AutoLootRetryAt = new Dictionary<Serial, DateTime>();
         private static readonly Dictionary<Serial, Serial> LastAutoRecoveredCorpse = new Dictionary<Serial, Serial>();
 
@@ -599,10 +600,8 @@ namespace Server.Mobiles
 
         private static void TryCollectGold(Mobile owner)
         {
-            // A full pack cannot accept any eligible loot under the existing cap.
-            // Own-corpse recovery has already run separately.
-            if (owner.Backpack == null || owner.Backpack.TotalItems >= 120 ||
-                owner.TotalWeight >= owner.MaxWeight * 0.90) return;
+            // Keep the actual backpack and carry limits, not an artificial 90% cutoff.
+            if (owner.Backpack == null || owner.TotalWeight >= owner.MaxWeight) return;
             Item candidate = null;
             IPooledEnumerable nearby = owner.Map.GetItemsInRange(owner.Location, AutoGoldRange);
             try
@@ -621,8 +620,7 @@ namespace Server.Mobiles
                         bool gold = content is Gold;
                         // Collect every eligible item, not just equipment or materials.
                         if (!gold && !near) continue;
-                        if (owner.TotalWeight + content.TotalWeight + content.PileWeight >= owner.MaxWeight * 0.90 ||
-                            owner.Backpack.TotalItems + content.TotalItems + 1 > 120) continue;
+                        if (owner.TotalWeight + content.TotalWeight + content.PileWeight > owner.MaxWeight) continue;
                         if (!owner.CanSee(content) || !owner.InLOS(content) ||
                             !corpse.IsChildVisibleTo(owner, content) || !corpse.CanLoot(owner, content) ||
                             !owner.Backpack.CheckHold(owner, content, false, true)) continue;
@@ -642,16 +640,13 @@ namespace Server.Mobiles
             bool isGold = candidate is Gold;
             if (!CanReachLoot(owner, source, isGold ? AutoGoldRange : AutoItemRange) ||
                 !HasMonsterLootRights(owner, source) || !source.CanLoot(owner, candidate)) return;
-            // Only gold receives the scoped range extension. All other native
-            // lift, loot, visibility, transfer and backpack checks remain intact.
+            // Only server-owned corpse pickup receives the scoped range extension.
+            // Native loot, visibility, transfer and backpack checks remain intact.
             try
             {
                 bool rejected;
                 LRReason reason;
-                if (isGold)
-                    owner.LiftNearbyAutoLootGold(candidate, candidate.Amount, out rejected, out reason);
-                else
-                    owner.Lift(candidate, candidate.Amount, out rejected, out reason);
+                owner.LiftNearbyAutoLootItem(candidate, candidate.Amount, out rejected, out reason);
                 if (!rejected && owner.Holding == candidate)
                 {
                     int before = owner.Backpack.GetAmount(typeof(Gold));
