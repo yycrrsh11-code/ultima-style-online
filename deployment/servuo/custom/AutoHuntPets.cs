@@ -499,9 +499,10 @@ namespace Server.Mobiles
         private static void RecoverOwnCorpse(Server.Commands.CommandEventArgs e)
         {
             Mobile owner = e.Mobile;
-            if (!(owner is PlayerMobile) || owner.NetState == null || !owner.Alive ||
+            if (!(owner is PlayerMobile) || owner.NetState == null || !owner.NetState.Running ||
+                owner.NetState.IsDisposing || !owner.Alive || World.Saving || World.Loading || Core.Closing ||
                 owner.Map == null || owner.Map == Map.Internal || owner.Backpack == null ||
-                owner.Holding != null)
+                owner.Holding != null || owner.HasTrade)
             {
                 owner.SendMessage("부활한 뒤 가방을 비우고 시체 근처에서 다시 시도하세요.");
                 return;
@@ -527,7 +528,7 @@ namespace Server.Mobiles
             }
             // Native self-loot restores equipment and observes backpack capacity.
             // No teleport, resurrection, insurance or corpse-decay changes.
-            chosen.Open(owner, true);
+            chosen.OnDoubleClick(owner);
         }
 
         // Client loot rules are stored locally and are not included in the

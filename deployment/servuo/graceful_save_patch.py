@@ -26,6 +26,23 @@ def apply(root):
             raise SystemExit("Unexpected disposed-session cleanup")
         source = source.replace(old, new, 1)
         state.write_bytes(source.replace("\n", "\r\n" if b"\r\n" in raw else "\n").encode("utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8"))
+    # Guard resurrection replies and recovery of the original death inventory.
+    recovery_changes = [["Scripts/Gumps/ResurrectGump.cs","        private readonly Mobile m_Healer;","        private readonly Mobile m_Healer;\n        private readonly Mobile m_Owner;",1],["Scripts/Gumps/ResurrectGump.cs","            m_Healer = healer;","            m_Owner = owner;\n            m_Healer = healer;",2],["Scripts/Gumps/ResurrectGump.cs","            Mobile from = state.Mobile;\n\n            from.CloseGump(typeof(ResurrectGump));","            Mobile from = state == null ? null : state.Mobile;\n            if (from == null || from != m_Owner || from.Deleted || from.Alive ||\n                from.NetState != state || !state.Running || state.IsDisposing || World.Saving || World.Loading || Core.Closing)\n                return;\n\n            from.CloseGump(typeof(ResurrectGump));",1],["Scripts/Items/Corpses/Corpse.cs","if (!items.Contains(item2) && item2.IsChildOf(from.Backpack))","if (item2 != null && !item2.Deleted && from.Backpack != null &&\n                            !items.Contains(item2) && item2.IsChildOf(from.Backpack))",1],["Scripts/Items/Corpses/Corpse.cs","                        Item item = items[i];\n                        Point3D loc = item.Location;","                        Item item = items[i];\n                        if (item == null || item.Deleted ||\n                            (!ReferenceEquals(item.Parent, this) && (pack == null || !item.IsChildOf(pack))))\n                            continue;\n                        Point3D loc = item.Location;",1],["Scripts/Items/Corpses/Corpse.cs","            if (m_Owner == from)\n            {\n                if (from.Corpse != null)\n                    from.NetState.Send(new RemoveWaypoint(from.Corpse.Serial));\n            }","            // Keep the death marker when capacity prevents complete recovery.\n            if (m_Owner == from && from.Alive && from.Corpse == this && from.NetState != null &&\n                !Items.Any(item => !item.Deleted && item.Movable && item.Layer != Layer.Hair && item.Layer != Layer.FacialHair))\n            {\n                from.NetState.Send(new RemoveWaypoint(Serial));\n            }",1]]
+    planned = {}
+    for rel, old, new, count in recovery_changes:
+        path = root / rel
+        if path not in planned:
+            raw = path.read_bytes()
+            planned[path] = (raw, raw.decode("utf-8-sig").replace("\r\n", "\n"))
+        raw, source = planned[path]
+        if source.count(new) == count:
+            continue
+        if source.count(new) != 0 or source.count(old) != count:
+            raise SystemExit("Unexpected death recovery source: " + rel)
+        planned[path] = (raw, source.replace(old, new))
+    for path, (raw, source) in planned.items():
+        path.write_bytes(source.replace("\n", "\r\n" if b"\r\n" in raw else "\n").encode("utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8"))
+    print("Death recovery and resurrection guards installed")
     print("Linux graceful final-save handler installed")
 
 if __name__ == "__main__":
