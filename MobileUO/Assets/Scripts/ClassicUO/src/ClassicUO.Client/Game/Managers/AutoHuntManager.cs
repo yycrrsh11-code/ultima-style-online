@@ -144,6 +144,8 @@ namespace ClassicUO.Game.Managers
         private uint _targetSerial;
         private uint _attackRequestedTarget;
         private bool _autoAttackInProgress;
+        private long _nextBasicAttackRequest;
+        private long _serverLootUntil;
         private uint _discordanceTargetSerial;
         private uint _abilityTargetSerial;
         private uint _openedCorpseSerial;
@@ -363,6 +365,8 @@ namespace ClassicUO.Game.Managers
             _targetSerial = 0;
             _attackRequestedTarget = 0;
             _autoAttackInProgress = false;
+            _nextBasicAttackRequest = 0;
+            _serverLootUntil = 0;
             _nextBardAction = 0;
             _nextBardStatusRequest = 0;
             _nextIncomingAttackersRequest = 0;
@@ -1320,6 +1324,7 @@ namespace ClassicUO.Game.Managers
                 ClearPendingBardAction();
             }
             State = AutoHuntState.Looting;
+            _serverLootUntil = Now + 3000;
             _nextScan = 0;
         }
 
@@ -1840,9 +1845,16 @@ namespace ClassicUO.Game.Managers
 
             RefreshPacifiedTargets();
 
-            // Server owns all automatic loot for operation-5 sessions.
-            // Never open, inspect, lift, carve or wait for a corpse on the client.
-            if (State == AutoHuntState.Looting) State = AutoHuntState.Searching;
+            // Give server pickup time between kills; never lift items on the client.
+            if (State == AutoHuntState.Looting)
+            {
+                if (Now < _serverLootUntil)
+                {
+                    _action = "서버 전리품 자동 습득 대기";
+                    return;
+                }
+                State = AutoHuntState.Searching;
+            }
 
             Mobile target = GetCurrentTarget();
             if (target == null && Now >= _nextScan)
@@ -1852,6 +1864,8 @@ namespace ClassicUO.Game.Managers
                 if (target != null)
                 {
                     _targetSerial = target.Serial;
+                    _nextPathAttempt = 0;
+                    _nextBasicAttackRequest = 0;
                     State = AutoHuntState.Moving;
                     _lastReason = "공격 가능한 대상을 찾았습니다";
                 }
@@ -1884,6 +1898,8 @@ namespace ClassicUO.Game.Managers
                 _discordanceTargetSerial = 0;
                 _abilityTargetSerial = 0;
                 State = AutoHuntState.Looting;
+                _serverLootUntil = Now + 3000;
+                _world.Player.Pathfinder.StopAutoWalk();
                 return;
             }
 
@@ -2000,8 +2016,10 @@ namespace ClassicUO.Game.Managers
 
         private bool TryUseBasicAttack(Mobile target, AutoHuntActionPriority rule)
         {
-            if (!CanUseBasicAttack() || target == null || _attackRequestedTarget == target.Serial)
+            if (!CanUseBasicAttack() || target == null || Now < _nextBasicAttackRequest)
                 return false;
+            // Refresh the native attack request at a bounded interval if the first was lost.
+            _nextBasicAttackRequest = Now + 3500;
             _attackRequestedTarget = target.Serial;
             _autoAttackInProgress = true;
             State = AutoHuntState.Combat;
@@ -2016,6 +2034,7 @@ namespace ClassicUO.Game.Managers
         {
             if (!_autoAttackInProgress) return;
             _autoAttackInProgress = false;
+            _nextBasicAttackRequest = 0;
             _attackRequestedTarget = 0;
             // Native attack persists on the server even after the local target
             // is cleared. Leave war mode to actually stop our automatic attack.
@@ -2808,11 +2827,8 @@ namespace ClassicUO.Game.Managers
                 _lastReason = "마나 부족: " + KoreanGameNames.Spell(spell.Name);
                 return false;
             }
-            if (!HasKnownSpell(spellId))
-            {
-                _lastReason = "주문책에서 등록 주문을 확인할 수 없습니다: " + KoreanGameNames.Spell(spell.Name);
-                return false;
-            }
+            // Registered attack spells use the native request. The server checks
+            // learned spells, reagents and skill even when book data is not loaded.
 
             State = AutoHuntState.Casting;
             _action = "마법 시전: " + KoreanGameNames.Spell(spell.Name);
