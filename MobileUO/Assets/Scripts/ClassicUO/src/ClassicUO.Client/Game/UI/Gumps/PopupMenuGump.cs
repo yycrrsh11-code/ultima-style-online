@@ -14,6 +14,8 @@ namespace ClassicUO.Game.UI.Gumps
     {
         private int _pressedItem = -1;
         private readonly PopupMenuData _data;
+        // Context menus already dismiss on outside taps; no X over the first row.
+        protected override bool HasExplicitCloseButton => UnityEngine.Application.isMobilePlatform;
 
         public PopupMenuGump(World world, PopupMenuData data) : base(world, 0, 0)
         {
@@ -35,7 +37,7 @@ namespace ClassicUO.Game.UI.Gumps
             {
                 ref PopupMenuItem item = ref data.Items[i];
 
-                string text = item.Cliloc == 3006130 ? "길들이기" : Client.Game.UO.FileManager.Clilocs.GetString(item.Cliloc);
+                string text = UnityEngine.Application.isMobilePlatform && item.Cliloc == 3006130 ? "길들이기" : Client.Game.UO.FileManager.Clilocs.GetString(item.Cliloc);
 
                 ushort hue = item.Hue;
 
