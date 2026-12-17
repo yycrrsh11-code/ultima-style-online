@@ -1522,7 +1522,7 @@ namespace Server.Mobiles
                 AddLabel(20, 18, 1153, "자동 불협화음 설정");
                 AddLabel(20, 50, 1153, Enabled.Contains(owner) ? "현재: 사용 중" : "현재: 꺼짐");
                 AddLabel(20, 78, 1153, "주변 8칸 이내 적대 몬스터");
-                AddLabel(20, 100, 1153, "가방 속 악기 사용 / 벽 너머 제외");
+                AddLabel(20, 100, 1153, "자동 지혈: 출혈만 / 붕대 1개");
                 AddButton(20, 140, 4005, 4007, 1, Server.Gumps.GumpButtonType.Reply, 0);
                 AddLabel(54, 140, 1153, "켜기");
                 AddButton(155, 140, 4005, 4007, 2, Server.Gumps.GumpButtonType.Reply, 0);
@@ -1612,10 +1612,26 @@ namespace Server.Mobiles
             foreach (Bandage item in player.Backpack.FindItemsByType<Bandage>())
                 if (!item.Deleted && item.Amount > 0 && item.IsChildOf(player.Backpack))
                 { bandage = item; break; }
-            if (bandage == null) return false;
             if (CareRetry.TryGetValue(player, out DateTime next) && DateTime.UtcNow < next) return true;
-            CareRetry[player] = DateTime.UtcNow.AddSeconds(2);
-            Bandage.BandageTargetRequest(bandage, player, patient);
+            if (bandage == null)
+            {
+                CareRetry[player] = DateTime.UtcNow.AddSeconds(5);
+                player.SendMessage("자동 지혈 실패: 가방에 붕대가 없습니다.");
+                return true;
+            }
+
+            // Dedicated bleed-only emergency action. Do not enter the normal bandage
+            // target cursor or HP/poison healing pipeline, and do not interrupt spells.
+            // Consume exactly one owned bandage for an active bleed.
+            if (!NeedsCare(player, patient) || bandage.Deleted || bandage.Amount <= 0 ||
+                !bandage.IsChildOf(player.Backpack)) return true;
+            CareRetry[player] = DateTime.UtcNow.AddSeconds(1);
+            player.DoBeneficial(patient);
+            bandage.Consume();
+            BleedAttack.EndBleed(patient, true);
+            player.SendMessage(patient == player ? "자동 지혈 완료: 본인 (붕대 1개)" :
+                "자동 지혈 완료: " + patient.Name + " (붕대 1개)");
+            patient.PlaySound(0x57);
             return true;
         }
 
@@ -1642,11 +1658,11 @@ namespace Server.Mobiles
             if (player.Deleted || player.NetState == null || !player.NetState.Running || player.NetState.IsDisposing)
             { Disable(player); return; }
             if (!player.Alive || player.Hidden || player.Frozen || player.Paralyzed ||
-                player.Map == null || player.Map == Map.Internal || player.Spell != null ||
-                player.Target != null || player.Backpack == null) return;
-            // Existing manual or automatic bandaging has absolute priority over our bard automation.
-            if (BandageContext.GetContext(player) != null) return;
-            if (TryEmergencyCare(player)) return;
+                player.Map == null || player.Map == Map.Internal || player.Backpack == null) return;
+            // Emergency bleed-only care never creates or cancels a target cursor.
+            // Run it even during spellcasting / client target selection; do not restart manual bandages.
+            if (BandageContext.GetContext(player) == null && TryEmergencyCare(player)) return;
+            if (BandageContext.GetContext(player) != null || player.Spell != null || player.Target != null) return;
             if (!Enabled.Contains(player)) return;
             if (RecoveryHasPriority(player))
             {
