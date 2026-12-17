@@ -49,19 +49,22 @@ def apply(root):
     loyalty_path.write_bytes(source.replace("\n", "\r\n" if b"\r\n" in raw else "\n").encode("utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8"))
     # Ancient Wyrm 100/4; no farm-only anger or subdue gate.
     legacy_wyrm = "            Tamable = true;\n            MinTameSkill = 110.0;\n            CurrentTameSkill = 110.0;\n            ControlSlotsMin = 5;\n            ControlSlotsMax = 5;\n            ControlSlots = 5;\n\n            SetSpecialAbility(SpecialAbility.DragonBreath);"
-    for rel, old, new in [["Scripts/Mobiles/Normal/AncientWyrm.cs","            SetSpecialAbility(SpecialAbility.DragonBreath);","            Tamable = true;\n            MinTameSkill = 100.0;\n            CurrentTameSkill = 100.0;\n            ControlSlotsMin = 4;\n            ControlSlotsMax = 4;\n            ControlSlots = 4;\n\n            SetSpecialAbility(SpecialAbility.DragonBreath);"],["Scripts/Skills/AnimalTaming.cs","else if (creature.CanAngerOnTame && 0.95 >= Utility.RandomDouble())","else if (creature.CanAngerOnTame && !Server.Custom.BritainTamingFarm.IsProtectedWild(creature) && 0.95 >= Utility.RandomDouble())"],["Scripts/Skills/AnimalTaming.cs","return bc.SubdueBeforeTame && (bc.Hits > ((double)bc.HitsMax / 10));","return !Server.Custom.BritainTamingFarm.IsProtectedWild(bc) && bc.SubdueBeforeTame && (bc.Hits > ((double)bc.HitsMax / 10));"],["Scripts/Skills/AnimalTaming.cs","minSkill += 24.9;","// Farm-only first-tame chance for Ancient Wyrm is 50% at skill 100.\n                            if (!(m_Creature is AncientWyrm && m_Creature.Owners.Count == 0 && Server.Custom.BritainTamingFarm.IsProtectedWild(m_Creature)))\n                                minSkill += 24.9;"]]:
+    legacy_farm_chance = "// Farm-only first-tame chance for Ancient Wyrm is 50% at skill 100.\n                            if (!(m_Creature is AncientWyrm && m_Creature.Owners.Count == 0 && Server.Custom.BritainTamingFarm.IsProtectedWild(m_Creature)))\n                                minSkill += 24.9;"
+    for rel, old, new in [["Scripts/Mobiles/Normal/AncientWyrm.cs","            SetSpecialAbility(SpecialAbility.DragonBreath);","            Tamable = true;\n            MinTameSkill = 100.0;\n            CurrentTameSkill = 100.0;\n            ControlSlotsMin = 4;\n            ControlSlotsMax = 4;\n            ControlSlots = 4;\n\n            SetSpecialAbility(SpecialAbility.DragonBreath);"],["Scripts/Skills/AnimalTaming.cs","else if (creature.CanAngerOnTame && 0.95 >= Utility.RandomDouble())","else if (creature.CanAngerOnTame && !Server.Custom.BritainTamingFarm.IsProtectedWild(creature) && 0.95 >= Utility.RandomDouble())"],["Scripts/Skills/AnimalTaming.cs","return bc.SubdueBeforeTame && (bc.Hits > ((double)bc.HitsMax / 10));","return !Server.Custom.BritainTamingFarm.IsProtectedWild(bc) && bc.SubdueBeforeTame && (bc.Hits > ((double)bc.HitsMax / 10));"],["Scripts/Skills/AnimalTaming.cs","minSkill += 24.9;","// Farm-only first-tame chance for Ancient Wyrm and Greater Dragon is 50% at skill 100.\n                            if (!((m_Creature is AncientWyrm || m_Creature is GreaterDragon) && m_Creature.Owners.Count == 0 && Server.Custom.BritainTamingFarm.IsProtectedWild(m_Creature)))\n                                minSkill += 24.9;"],["Scripts/Mobiles/Normal/GreaterDragon.cs","            ControlSlots = 5;\n            MinTameSkill = 104.7;","            ControlSlotsMin = 4;\n            ControlSlotsMax = 4;\n            ControlSlots = 4;\n            MinTameSkill = 100.0;\n            CurrentTameSkill = 100.0;"]]:
         path = root / rel
         raw = path.read_bytes()
         source = raw.decode("utf-8-sig").replace("\r\n", "\n")
         if source.count(new) != 1:
             if rel.endswith("/AncientWyrm.cs") and source.count(legacy_wyrm) == 1:
                 source = source.replace(legacy_wyrm, new, 1)
+            elif rel.endswith('/AnimalTaming.cs') and old == 'minSkill += 24.9;' and source.count(legacy_farm_chance) == 1:
+                source = source.replace(legacy_farm_chance, new, 1)
             elif source.count(old) == 1:
                 source = source.replace(old, new, 1)
             else:
                 raise SystemExit("Unexpected wyrm/farm taming layout: " + rel)
             path.write_bytes(source.replace("\n", "\r\n" if b"\r\n" in raw else "\n").encode("utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8"))
-    print("Ancient Wyrm tamable at 100, four slots; farm anger/subdue gates disabled")
+    print("Ancient Wyrm and Greater Dragon tamable at 100, four slots; farm anger/subdue gates disabled")
     print("Player pet feeding disabled; loyalty 100 and native delayed bonding without food")
     print("Pet training, stable and resurrection guards applied")
     print("Taming session and capacity guards applied")
