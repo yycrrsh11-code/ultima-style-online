@@ -1413,6 +1413,7 @@ namespace Server.Mobiles
     public static class AutoDiscordance
     {
         private const int ScreenRange = 8;
+        private const int AutoBleedCareRange = 8;
         // Reserve time for client healing at any configurable threshold (up to 95%).
         private const int HealPriorityPercent = 95;
         private static readonly HashSet<PlayerMobile> Enabled = new HashSet<PlayerMobile>();
@@ -1522,7 +1523,7 @@ namespace Server.Mobiles
                 AddLabel(20, 18, 1153, "자동 불협화음 설정");
                 AddLabel(20, 50, 1153, Enabled.Contains(owner) ? "현재: 사용 중" : "현재: 꺼짐");
                 AddLabel(20, 78, 1153, "주변 8칸 이내 적대 몬스터");
-                AddLabel(20, 100, 1153, "자동 지혈: 출혈만 / 붕대 1개");
+                AddLabel(20, 100, 1153, "자동 지혈: 8칸 / 붕대 1개");
                 AddButton(20, 140, 4005, 4007, 1, Server.Gumps.GumpButtonType.Reply, 0);
                 AddLabel(54, 140, 1153, "켜기");
                 AddButton(155, 140, 4005, 4007, 2, Server.Gumps.GumpButtonType.Reply, 0);
@@ -1583,7 +1584,7 @@ namespace Server.Mobiles
         private static bool NeedsCare(PlayerMobile healer, Mobile patient)
         {
             if (patient == null || patient.Deleted || !patient.Alive || patient.IsDeadBondedPet ||
-                patient.Map != healer.Map || !healer.InRange(patient, Bandage.Range) ||
+                patient.Map != healer.Map || !healer.InRange(patient, AutoBleedCareRange) ||
                 !healer.CanSee(patient) || !healer.InLOS(patient) ||
                 !healer.CanBeBeneficial(patient, false, true)) return false;
             // Automatic bandages are triggered only by active bleeding, never by low HP or poison alone.
@@ -1595,7 +1596,7 @@ namespace Server.Mobiles
             Mobile patient = SelfCare.Contains(player) && NeedsCare(player, player) ? player : null;
             if (patient == null && PetCare.Contains(player))
             {
-                var nearby = player.GetMobilesInRange(Bandage.Range);
+                var nearby = player.GetMobilesInRange(AutoBleedCareRange);
                 try
                 {
                     foreach (Mobile mobile in nearby)
