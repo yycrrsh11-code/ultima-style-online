@@ -668,6 +668,35 @@ namespace Server.Mobiles
             return true;
         }
 
+        // Skip ordinary equipment only; keep gold, reagents, scrolls, resources and rare items.
+        // Inspect native item properties rather than localized item names or hues.
+        private static bool AllowAutoLoot(Item item)
+        {
+            if (item is BaseWeapon weapon)
+                return weapon.ArtifactRarity > 0 || weapon.IsSetItem || weapon.IsImbued ||
+                    !weapon.Attributes.IsEmpty || !weapon.WeaponAttributes.IsEmpty ||
+                    !weapon.SkillBonuses.IsEmpty || !weapon.AbsorptionAttributes.IsEmpty ||
+                    (int)weapon.Slayer != 0 || (int)weapon.Slayer2 != 0 || (int)weapon.Slayer3 != 0 ||
+                    (int)weapon.DamageLevel != 0 || (int)weapon.AccuracyLevel != 0 ||
+                    (int)weapon.DurabilityLevel != 0;
+            if (item is BaseArmor armor)
+                return armor.ArtifactRarity > 0 || armor.IsImbued ||
+                    !armor.Attributes.IsEmpty || !armor.ArmorAttributes.IsEmpty ||
+                    !armor.WeaponAttributes.IsEmpty || !armor.SkillBonuses.IsEmpty ||
+                    !armor.AbsorptionAttributes.IsEmpty || (int)armor.ProtectionLevel != 0 ||
+                    (int)armor.Durability != 0 || armor.PhysicalBonus != 0 || armor.FireBonus != 0 ||
+                    armor.ColdBonus != 0 || armor.PoisonBonus != 0 || armor.EnergyBonus != 0;
+            if (item is BaseJewel jewel)
+                return jewel.ArtifactRarity > 0 || !jewel.Attributes.IsEmpty ||
+                    !jewel.SkillBonuses.IsEmpty || !jewel.Resistances.IsEmpty ||
+                    !jewel.AbsorptionAttributes.IsEmpty;
+            if (item is BaseClothing clothing)
+                return clothing.ArtifactRarity > 0 || !clothing.Attributes.IsEmpty ||
+                    !clothing.SkillBonuses.IsEmpty || !clothing.Resistances.IsEmpty ||
+                    !clothing.WeaponAttributes.IsEmpty;
+            return true;
+        }
+
         private static void TryCollectGold(Mobile owner)
         {
             // Keep the actual backpack and carry limits, not an artificial 90% cutoff.
@@ -688,8 +717,7 @@ namespace Server.Mobiles
                             content.QuestItem || content.Insured || content.BlessedFor != null ||
                             content.IsLockedDown || content.IsSecure) continue;
                         bool gold = content is Gold;
-                        // Collect every eligible item, not just equipment or materials.
-                        if (!gold && !near) continue;
+                        if (!gold && (!near || !AllowAutoLoot(content))) continue;
                         if (owner.TotalWeight + content.TotalWeight + content.PileWeight > owner.MaxWeight) continue;
                         if (!owner.CanSee(content) || !owner.InLOS(content) ||
                             !corpse.IsChildVisibleTo(owner, content) || !corpse.CanLoot(owner, content) ||
@@ -709,7 +737,7 @@ namespace Server.Mobiles
             Corpse source = candidate.Parent as Corpse;
             bool isGold = candidate is Gold;
             if (!CanReachLoot(owner, source, isGold ? AutoGoldRange : AutoItemRange) ||
-                !HasMonsterLootRights(owner, source) || !source.CanLoot(owner, candidate)) return;
+                !HasMonsterLootRights(owner, source) || !source.CanLoot(owner, candidate) || !AllowAutoLoot(candidate)) return;
             // Only server-owned corpse pickup receives the scoped range extension.
             // Native loot, visibility, transfer and backpack checks remain intact.
             try
@@ -755,7 +783,7 @@ namespace Server.Mobiles
             if (item == null || item.Deleted || UInt16At(lift, 5) == 0 || UInt16At(lift, 5) > item.Amount ||
                 !IsSessionCorpse(owner, session, item.Parent as Corpse)) return false;
             Corpse source = (Corpse)item.Parent;
-            if ((source.Owner != owner && !HasMonsterLootRights(owner, source)) ||
+            if ((source.Owner != owner && (!HasMonsterLootRights(owner, source) || !AllowAutoLoot(item))) ||
                 !source.CanLoot(owner, item) || !source.IsChildVisibleTo(owner, item) ||
                 !owner.CanSee(item) || !item.Movable) return false;
             try
