@@ -64,6 +64,24 @@ def apply(root):
             else:
                 raise SystemExit("Unexpected wyrm/farm taming layout: " + rel)
             path.write_bytes(source.replace("\n", "\r\n" if b"\r\n" in raw else "\n").encode("utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8"))
+    # Mounts keep race, gender, faction, follower, range and native skill-gain checks.
+    path = root / "Scripts/Skills/AnimalTaming.cs"
+    raw = path.read_bytes()
+    source = raw.decode("utf-8-sig").replace("\r\n", "\n")
+    mount_changes = [
+        ("BaseCreature creature = (BaseCreature)targeted;",
+         "BaseCreature creature = (BaseCreature)targeted;\n                        // Cap only wild, tamable mounts, including already spawned animals.\n                        if (creature is BaseMount && creature.Tamable && !creature.Controlled && !creature.Summoned)\n                        {\n                            if (creature.MinTameSkill > 100.0) creature.MinTameSkill = 100.0;\n                            if (creature.CurrentTameSkill > 100.0) creature.CurrentTameSkill = 100.0;\n                        }"),
+        ("                                minSkill += 24.9;",
+         "                                minSkill += 24.9;\n\n                            // At the required skill, a completed mount taming roll is at least 50%.\n                            // Preserve higher native chances and normal skill gain.\n                            if (m_Creature is BaseMount && m_Tamer.Skills[SkillName.AnimalTaming].Value >= m_Creature.CurrentTameSkill)\n                                minSkill = Math.Min(minSkill, m_Tamer.Skills[SkillName.AnimalTaming].Value);")
+    ]
+    for old, new in mount_changes:
+        if source.count(new) == 1:
+            continue
+        if source.count(old) != 1:
+            raise SystemExit("Unexpected mount taming layout: " + old)
+        source = source.replace(old, new, 1)
+    path.write_bytes(source.replace("\n", "\r\n" if b"\r\n" in raw else "\n").encode("utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8"))
+    print("Mount requirement capped at 100; eligible completed taming rolls have at least 50% chance")
     print("Ancient Wyrm and Greater Dragon tamable at 100, four slots; farm anger/subdue gates disabled")
     print("Player pet feeding disabled; loyalty 100 and native delayed bonding without food")
     print("Pet training, stable and resurrection guards applied")
