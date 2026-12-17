@@ -59,7 +59,7 @@ namespace Server.Custom
         public static void Initialize()
         {
             EnsureDefaults();
-            Timer.DelayCall(TimeSpan.FromSeconds(15), EnsureDungeonPortals);
+            Timer.DelayCall(TimeSpan.FromSeconds(45), EnsureDungeonPortals);
             OrdinaryArtifactDrops.Register();
             PetCare.Register();
             Convenience.Register();
@@ -399,7 +399,8 @@ namespace Server.Custom
                         continue;
                     }
                     bool ok = TryFindEntranceLanding(d.Map, floor.Anchor, false, out Point3D floorLanding, floor.Dungeon);
-                    Console.WriteLine("DungeonFloorAudit: {0} L{1} anchor={2} {3} landing={4}", floor.Dungeon, floor.Level, floor.Anchor, ok ? "OK" : "BLOCKED", floorLanding);
+                    Region actual = Region.Find(floor.Anchor, d.Map);
+                    Console.WriteLine("DungeonFloorAudit: {0} L{1} anchor={2} {3} landing={4} region={5} type={6}", floor.Dungeon, floor.Level, floor.Anchor, ok ? "OK" : "BLOCKED", floorLanding, actual.Name, actual.GetType().Name);
                 }
             }
         }
@@ -614,11 +615,8 @@ namespace Server.Custom
             DungeonDestination d = Destinations[index];
             if (d.Map != Map.Felucca || !IsNativeEntrance(d.Name, new Point3D(d.X, d.Y, d.Z)) ||
                 d.Name.IndexOf(floor.Dungeon, StringComparison.OrdinalIgnoreCase) < 0) return;
-            if (!IsOrdinaryFloorRegion(d.Map, floor.Anchor, floor.Dungeon))
-            {
-                player.SendMessage(38, "특수 구역 또는 잘못된 층 좌표입니다. 비용은 차감하지 않았습니다.");
-                return;
-            }
+            // The anchor is a reference, not necessarily a legal standing tile.
+            // Validate the resolved candidate, not the reference tile, before charging.
             TryTravelTo(player, DungeonTravelGump.KoreanDungeonName(floor.Dungeon) + " " + floor.Level + "층",
                 d.Cost, floor.Anchor.X, floor.Anchor.Y, floor.Anchor.Z, d.Map, false, false, floor.Dungeon);
         }
@@ -628,8 +626,22 @@ namespace Server.Custom
         {
             if (map != Map.Felucca) return false;
             Region region = Region.Find(location, map);
-            if (!region.IsPartOf<Server.Regions.DungeonRegion>() ||
-                region.IsPartOf(typeof(Server.Engines.CannedEvil.ChampionSpawnRegion))) return false;
+            if (!region.IsPartOf<Server.Regions.DungeonRegion>()) return false;
+            // Native champion spawn rectangles overlap ordinary dungeon floors. Do not
+            // reject a whole floor on account of those three known arrival altars.
+            var champion = region.GetRegion(typeof(Server.Engines.CannedEvil.ChampionSpawnRegion))
+                as Server.Engines.CannedEvil.ChampionSpawnRegion;
+            if (champion != null)
+            {
+                var spawn = champion.ChampionSpawn;
+                if (spawn == null || spawn.Deleted || spawn.Map != map) return false;
+                bool known = (spawn.SpawnName == "Deceit" && spawn.X == 5178 && spawn.Y == 708 && region.IsPartOf("Deceit"))
+                    || (spawn.SpawnName == "Despise" && spawn.X == 5557 && spawn.Y == 824 && region.IsPartOf("Despise"))
+                    || (spawn.SpawnName == "Destard" && spawn.X == 5259 && spawn.Y == 837 && region.IsPartOf("Destard"));
+                if (!known || (dungeon != null && !String.Equals(spawn.SpawnName, dungeon, StringComparison.OrdinalIgnoreCase))) return false;
+                // Avoid landing right at an altar/boss. Existing combat rules remain.
+                if (dungeon != null && Math.Max(Math.Abs(location.X - spawn.X), Math.Abs(location.Y - spawn.Y)) <= 18) return false;
+            }
             // Wrong level 3 contains prison/quest mechanics; never bypass its restrictions.
             if (region.IsPartOf("Wrong") && location.X >= 5687 && location.X < 5720 &&
                 location.Y >= 623 && location.Y < 667) return false;
@@ -777,7 +789,8 @@ namespace Server.Custom
                 if ((mineLanding || entranceLanding) && !TryFindEntranceLanding(map, location, mineLanding || townTravel, out location, floorRegion))
                 {
                     player.SendMessage(38, "던전 입구 주변에 안전한 이동 좌표가 없습니다. 비용은 차감하지 않았습니다.");
-                    Console.WriteLine("DungeonPortalAudit: travel blocked {0} map={1} anchor={2},{3},{4}", name, map, x, y, z);
+                    Region anchorRegion = Region.Find(new Point3D(x, y, z), map);
+                    Console.WriteLine("DungeonPortalAudit: travel blocked {0} map={1} anchor={2},{3},{4} region={5} type={6}", name, map, x, y, z, anchorRegion.Name, anchorRegion.GetType().Name);
                     return;
                 }
 
@@ -871,7 +884,7 @@ namespace Server.Custom
                         {
                             if (Math.Abs(z - entrance.Z) > 8) continue;
                             Point3D candidate = new Point3D(x, y, z);
-                            if (Region.Find(candidate, map) != entranceRegion ||
+                            if ((floorRegion == null && Region.Find(candidate, map) != entranceRegion) ||
                                 (floorRegion != null && !IsOrdinaryFloorRegion(map, candidate, floorRegion)) ||
                                 !map.CanFit(candidate, 16, true, true) ||
                                 SpellHelper.CheckMulti(candidate, map)) continue;
