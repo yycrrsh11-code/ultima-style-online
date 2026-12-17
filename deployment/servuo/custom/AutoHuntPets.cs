@@ -1638,7 +1638,11 @@ namespace Server.Mobiles
 
         private static bool RecoveryHasPriority(PlayerMobile player)
         {
-            if (player.HitsMax <= 0 || player.Hits * 100L <= player.HitsMax * (long)HealPriorityPercent ||
+            // A non-magery archer cannot heal to near-full continuously using spells.
+            // Reserve bard suppression for significant injuries instead.
+            int threshold = player.Weapon is BaseRanged && player.Skills[SkillName.Magery].Value < 20.0
+                ? 50 : HealPriorityPercent;
+            if (player.HitsMax <= 0 || player.Hits * 100L <= player.HitsMax * (long)threshold ||
                 BleedAttack.IsBleeding(player) || player.Poisoned) return true;
             var nearby = player.GetMobilesInRange(ScreenRange);
             try
@@ -1646,7 +1650,7 @@ namespace Server.Mobiles
                 foreach (Mobile m in nearby)
                     if (m is BaseCreature pet && !pet.Deleted && pet.Alive && !pet.IsDeadPet &&
                         pet.Controlled && !pet.Summoned && !pet.IsStabled && pet.ControlMaster == player &&
-                        (pet.HitsMax <= 0 || pet.Hits * 100L <= pet.HitsMax * (long)HealPriorityPercent ||
+                        (pet.HitsMax <= 0 || pet.Hits * 100L <= pet.HitsMax * (long)threshold ||
                          BleedAttack.IsBleeding(pet) || pet.Poisoned))
                         return true;
             }
