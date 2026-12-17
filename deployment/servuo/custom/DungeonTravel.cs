@@ -59,11 +59,73 @@ namespace Server.Custom
         public static void Initialize()
         {
             EnsureDefaults();
+            Timer.DelayCall(TimeSpan.FromSeconds(15), EnsureDeceitPortals);
             OrdinaryArtifactDrops.Register();
             PetCare.Register();
             Convenience.Register();
             CommandSystem.Register("DungeonTravel", AccessLevel.Player, OpenPlayerMenu);
             CommandSystem.Register("DungeonTravelAdmin", AccessLevel.Administrator, OpenAdminMenu);
+        }
+
+        // Native pub57 Data/teleporters.csv: Deceit exterior and level-one exits.
+        private static void EnsureDeceitPortals()
+        {
+            int created = 0, enabled = 0, existing = 0, conflicts = 0;
+            foreach (Map map in new[] { Map.Felucca, Map.Trammel })
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    var outside = new Point3D(4110 + i, 430, 5);
+                    var inside = new Point3D(5187 + i, 639, 0);
+                    EnsureDeceitPortal(map, outside, inside, ref created, ref enabled, ref existing, ref conflicts);
+                    EnsureDeceitPortal(map, inside, outside, ref created, ref enabled, ref existing, ref conflicts);
+                }
+                EnsureDeceitPortal(map, new Point3D(5186, 639, 0), new Point3D(4110, 430, 5),
+                    ref created, ref enabled, ref existing, ref conflicts);
+            }
+            Console.WriteLine("DeceitPortals: created={0}, enabled={1}, existing={2}, conflicts={3}",
+                created, enabled, existing, conflicts);
+        }
+
+        private static void EnsureDeceitPortal(Map map, Point3D source, Point3D dest,
+            ref int created, ref int enabled, ref int existing, ref int conflicts)
+        {
+            Teleporter matching = null;
+            bool conflict = false;
+            var items = map.GetItemsInRange(source, 0);
+            try
+            {
+                foreach (Item item in items)
+                {
+                    if (item.Deleted || !(item is Teleporter portal) ||
+                        Math.Abs(item.Z - source.Z) > 12) continue;
+                    if (item.GetType() == typeof(Teleporter) && item.Z == source.Z &&
+                        portal.PointDest == dest && (portal.MapDest == map || portal.MapDest == null))
+                    {
+                        if (matching != null) conflict = true;
+                        matching = portal;
+                    }
+                    else conflict = true;
+                }
+            }
+            finally { items.Free(); }
+
+            if (conflict)
+            {
+                conflicts++;
+                Console.WriteLine("DeceitPortals: existing conflicting portal at {0} on {1}; left unchanged.", source, map);
+                return;
+            }
+            if (matching != null)
+            {
+                if (!matching.Active) { matching.Active = true; enabled++; }
+                else existing++;
+                return;
+            }
+
+            var newPortal = new Teleporter(dest, map);
+            newPortal.MoveToWorld(source, map);
+            created++;
         }
 
         private static void EnsureDefaults()
