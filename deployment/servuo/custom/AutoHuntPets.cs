@@ -1427,6 +1427,10 @@ namespace Server.Mobiles
         public static void Initialize()
         {
             PacketHandlers.ManualSkillOverride = HandleSkillShortcut;
+            Server.Commands.CommandSystem.Register("BowCheck", AccessLevel.Player, e =>
+            {
+                if (e.Mobile is PlayerMobile p) CheckBow(p);
+            });
             Server.Commands.CommandSystem.Register("AutoDiscord", AccessLevel.Player, e =>
             {
                 if (e.Mobile is PlayerMobile player) Open(player);
@@ -1436,6 +1440,26 @@ namespace Server.Mobiles
                 if (e.Mobile is PlayerMobile player) Disable(player);
             };
             Timer.DelayCall(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1), Tick);
+        }
+
+        private static void CheckBow(PlayerMobile player)
+        {
+            if (!(player.Weapon is BaseRanged bow))
+            {
+                player.SendMessage("궁수 진단: 현재 활 또는 석궁이 장착되지 않았습니다.");
+                return;
+            }
+            var quiver = player.FindItemOnLayer(Layer.Cloak) as BaseQuiver;
+            int packAmmo = player.Backpack == null || bow.AmmoType == null ? 0 : player.Backpack.GetAmount(bow.AmmoType);
+            int quiverAmmo = quiver == null || bow.AmmoType == null ? 0 : quiver.GetAmount(bow.AmmoType);
+            player.SendMessage("궁수 진단: 무기={0}, 탄약={1}, 가방={2}, 화살통={3}, 전투모드={4}",
+                bow.GetType().Name, bow.AmmoType == null ? "없음" : bow.AmmoType.Name, packAmmo, quiverAmmo, player.Warmode);
+            player.SendMessage("궁술={0:F1}, 힘={1}, 민첩={2}, 스태미나={3}, 마비={4}, 동결={5}",
+                player.Skills[SkillName.Archery].Value, player.Str, player.Dex, player.Stam, player.Paralyzed, player.Frozen);
+            if (player.Combatant is Mobile target)
+                player.SendMessage("공격 대상={0}, 거리={1:F1}, 사거리={2}, 시야={3}, 공격 허용={4}",
+                    target.Name, player.GetDistanceToSqrt(target), bow.MaxRange, player.InLOS(target), player.CanBeHarmful(target, false));
+            else player.SendMessage("공격 대상 없음: 몬스터를 더블터치하거나 공격 버튼을 누른 후 확인하세요.");
         }
 
         private static void Disable(PlayerMobile player)
