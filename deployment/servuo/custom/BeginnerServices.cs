@@ -528,11 +528,46 @@ namespace Server.Custom
             return true;
         }
 
+        // The original Haven mine is not a native DungeonRegion. Restrict its
+        // timing override to the fifteen known upstream Trammel spawn IDs.
+        private static readonly HashSet<string> HavenMineIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "0733d485-3ba3-4620-9064-d4efebafa300",
+            "0910148d-b24b-4605-bf47-de7825347db5",
+            "2f78548a-9b22-4e83-8fd0-10774cf7a7b3",
+            "42f911e2-64e9-4b82-bc6c-2b658886eb55",
+            "5cf84f6f-b7b8-42a9-8fd7-38c2bf226de2",
+            "5dcba42e-eccb-4876-9a18-b0e46b456322",
+            "7839052f-550e-475b-a1c8-2e49854c79e8",
+            "864805b8-a288-48b4-8c51-fbe49c50ebc2",
+            "891fe792-06fb-466d-95a6-d24d4bcc85fa",
+            "8dbca78d-38a3-4cd8-9443-e1861d2bfe69",
+            "c2df3d1e-5e77-4d16-8efe-1aa20072f827",
+            "c3c5eec4-071b-4828-bd55-55897f068b4a",
+            "c9d1e973-7d9f-4c07-b385-d135415b43f2",
+            "ea934036-2908-4ba2-afb6-5ac326d433f1",
+            "f22a28ed-5e96-4d68-b4c6-fb31e01d895d"
+        };
+
+        private static bool IsHavenMine(Map map, string id, XmlSpawner.SpawnObject[] objects)
+        {
+            if (map != Map.Trammel || !HavenMineIds.Contains(id) || objects == null || objects.Length == 0)
+                return false;
+            foreach (var obj in objects)
+            {
+                Type type = ScriptCompiler.FindTypeByName(obj.TypeName);
+                if (type != typeof(EarthElemental) && type != typeof(Lizardman) && type != typeof(OgreLord))
+                    return false;
+            }
+            return true;
+        }
+
         private static void TuneDungeon(XmlSpawner xml, SourceRow row)
         {
             if (!row.Dungeon || xml.Map != row.Map || xml.X != row.X || xml.Y != row.Y || xml.Z != row.Z ||
                 !xml.Running || xml.ExternalTriggering || xml.SpawnOnTrigger || xml.ProximityRange >= 0 ||
-                xml.SequentialSpawn >= 0 || !IsOrdinaryDungeon(xml.Map, xml.X, xml.Y, xml.Z, xml.SpawnObjects)) return;
+                xml.SequentialSpawn >= 0 || (!IsOrdinaryDungeon(xml.Map, xml.X, xml.Y, xml.Z, xml.SpawnObjects) &&
+                !IsHavenMine(xml.Map, xml.UniqueId, xml.SpawnObjects))) return;
             TimeSpan min = TimeSpan.FromMinutes(5), max = TimeSpan.FromMinutes(7);
             if (xml.MinDelay == min && xml.MaxDelay == max) return;
             if (xml.MaxDelay < min) xml.MaxDelay = max;
@@ -655,8 +690,9 @@ namespace Server.Custom
                                 row["MaxDelay"].InnerText = "2";
                                 row["DelayInSec"].InnerText = "False";
                             }
-                            bool dungeon = !cemetery && IsOrdinaryDungeon(map, x, y, z,
-                                XmlSpawner.SpawnObject.LoadSpawnObjectsFromString2(Value(row, "Objects2")));
+                            var spawnObjects = XmlSpawner.SpawnObject.LoadSpawnObjectsFromString2(Value(row, "Objects2"));
+                            bool dungeon = !cemetery && (IsOrdinaryDungeon(map, x, y, z, spawnObjects) ||
+                                IsHavenMine(map, id.ToString(), spawnObjects));
                             if (dungeon)
                             {
                                 if (row["MinDelay"] == null || row["MaxDelay"] == null || row["DelayInSec"] == null)
