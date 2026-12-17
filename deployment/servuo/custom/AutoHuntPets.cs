@@ -1470,7 +1470,7 @@ namespace Server.Mobiles
             var set = pet ? PetCare : SelfCare;
             bool enabled = !set.Remove(player);
             if (enabled) set.Add(player);
-            player.SendMessage((pet ? "펫 자동 응급치료 " : "본인 자동 응급치료 ") + (enabled ? "ON" : "OFF"));
+            player.SendMessage((pet ? "펫 자동 지혈 " : "본인 자동 지혈 ") + (enabled ? "ON" : "OFF"));
         }
 
         private static bool HandleSkillShortcut(Mobile mobile, int skill)
@@ -1517,9 +1517,9 @@ namespace Server.Mobiles
                 AddButton(155, 140, 4005, 4007, 2, Server.Gumps.GumpButtonType.Reply, 0);
                 AddLabel(189, 140, 1153, "끄기");
                 AddButton(20, 180, 4005, 4007, 3, Server.Gumps.GumpButtonType.Reply, 0);
-                AddLabel(54, 180, 1153, SelfCare.Contains(owner) ? "본인 응급치료 ON" : "본인 응급치료 OFF");
+                AddLabel(54, 180, 1153, SelfCare.Contains(owner) ? "본인 자동 지혈 ON" : "본인 자동 지혈 OFF");
                 AddButton(20, 215, 4005, 4007, 4, Server.Gumps.GumpButtonType.Reply, 0);
-                AddLabel(54, 215, 1153, PetCare.Contains(owner) ? "펫 응급치료 ON" : "펫 응급치료 OFF");
+                AddLabel(54, 215, 1153, PetCare.Contains(owner) ? "펫 자동 지혈 ON" : "펫 자동 지혈 OFF");
             }
             public override void OnResponse(NetState sender, Server.Gumps.RelayInfo info)
             {
@@ -1575,12 +1575,7 @@ namespace Server.Mobiles
                 patient.Map != healer.Map || !healer.InRange(patient, Bandage.Range) ||
                 !healer.CanSee(patient) || !healer.InLOS(patient) ||
                 !healer.CanBeBeneficial(patient, false, true)) return false;
-            if (patient.Poisoned)
-            {
-                // Native poison cure requires both skills at 60; do not waste bandages below that threshold.
-                return healer.Skills[BandageContext.GetPrimarySkill(healer, patient)].Value >= 60.0 &&
-                    healer.Skills[BandageContext.GetSecondarySkill(healer, patient)].Value >= 60.0;
-            }
+            // Automatic bandages are triggered only by active bleeding, never by low HP or poison alone.
             return BleedAttack.IsBleeding(patient);
         }
 
