@@ -25,44 +25,53 @@ namespace Server.Custom
                 if (e.Mobile is PlayerMobile player) OpenTravel(player);
             });
             Timer.DelayCall(TimeSpan.FromSeconds(10), EnsureNpcs);
+            Timer.DelayCall(TimeSpan.FromMinutes(2), EnsureNpcs);
             Timer.DelayCall(TimeSpan.FromSeconds(20), BritainOutskirtsSpawns.Ensure);
             Timer.DelayCall(TimeSpan.FromSeconds(25), MissingWorldCreatureSpawns.Begin);
         }
 
         private static void EnsureNpcs()
         {
+            foreach (Map map in new[] { Map.Trammel, Map.Felucca })
+            {
+                try { EnsureNpcs(map); }
+                catch (Exception ex) { Console.WriteLine("BritainNpcAudit: {0} {1}", map, ex); }
+            }
+        }
+
+        private static void EnsureNpcs(Map map)
+        {
             bool vendor = false, trainer = false;
             foreach (Mobile m in World.Mobiles.Values)
             {
-                if (m.Deleted) continue;
+                if (m.Deleted || m.Map != map || InnDistance(m.X, m.Y) > 18) continue;
                 if (m is BeginnerEquipmentVendor) vendor = true;
                 if (m is BeginnerSkillTrainer) trainer = true;
             }
             // Use validated nearby tiles rather than placing NPCs in walls.
             // No duplicate spawn on restart; NPCs are saved by normal world persistence.
-            if (!vendor) Place(new BeginnerEquipmentVendor(), 1);
-            if (!trainer) Place(new BeginnerSkillTrainer(), -1);
+            if (!vendor) Place(new BeginnerEquipmentVendor(), 1, map);
+            if (!trainer) Place(new BeginnerSkillTrainer(), -1, map);
 
-            Console.WriteLine("BeginnerServices: plaza center {0} map={1} region={2}", BritainServiceCenter, Map.Trammel, Region.Find(BritainServiceCenter, Map.Trammel).GetType().Name);
+            Console.WriteLine("BeginnerServices: plaza center {0} map={1} region={2}", BritainServiceCenter, map, Region.Find(BritainServiceCenter, map).GetType().Name);
             // Native NPCs retain their normal buying, selling, training, stable,
             // banking and resurrection rules. Do not move existing world NPCs.
-            EnsureService<Banker>("은행원", () => new Banker());
-            EnsureService<Mage>("마법·시약 상인", () => new Mage());
-            EnsureService<Healer>("치료사", () => new Healer());
-            EnsureService<AnimalTrainer>("동물 조련·마구간", () => new AnimalTrainer());
-            EnsureService<Alchemist>("연금술·물약 상인", () => new Alchemist());
-            EnsureService<Bard>("악기 상인", () => new Bard());
-            EnsureService<Blacksmith>("대장장이", () => new Blacksmith());
-            EnsureService<Provisioner>("잡화 상인", () => new Provisioner());
-            EnsureService<Tinker>("공구 상인", () => new Tinker());
-            EnsureSoulForge();
+            EnsureService<Banker>("은행원", () => new Banker(), map);
+            EnsureService<Mage>("마법·시약 상인", () => new Mage(), map);
+            EnsureService<Healer>("치료사", () => new Healer(), map);
+            EnsureService<AnimalTrainer>("동물 조련·마구간", () => new AnimalTrainer(), map);
+            EnsureService<Alchemist>("연금술·물약 상인", () => new Alchemist(), map);
+            EnsureService<Bard>("악기 상인", () => new Bard(), map);
+            EnsureService<Blacksmith>("대장장이", () => new Blacksmith(), map);
+            EnsureService<Provisioner>("잡화 상인", () => new Provisioner(), map);
+            EnsureService<Tinker>("공구 상인", () => new Tinker(), map);
+            EnsureSoulForge(map);
         }
 
         // A real native one-tile soulforge (item 17607), recognized by the
         // original Imbuing.CheckSoulForge. No private-house or royal bonus.
-        private static void EnsureSoulForge()
+        private static void EnsureSoulForge(Map map)
         {
-            Map map = Map.Trammel;
             foreach (Item item in World.Items.Values)
             {
                 if (item.Deleted || item.Parent != null || item.Map != map
@@ -169,9 +178,8 @@ namespace Server.Custom
             return Math.Max(Math.Abs(x - BritainServiceCenter.X), Math.Abs(y - BritainServiceCenter.Y));
         }
 
-        private static void EnsureService<T>(string label, Func<T> factory) where T : BaseCreature
+        private static void EnsureService<T>(string label, Func<T> factory, Map map) where T : BaseCreature
         {
-            Map map = Map.Trammel;
             T existing = null;
             var occupied = new List<Point3D>();
             foreach (Mobile mobile in World.Mobiles.Values)
@@ -200,7 +208,7 @@ namespace Server.Custom
                 spacingRejected = 0, doorRejected = 0, accessRejected = 0;
             // Search around the visible plaza, keeping the player's center tile,
             // doorways and walking space free. Prefer near positions at Z20.
-            for (int radius = 2; radius <= 12; radius++)
+            for (int radius = 2; radius <= 20; radius++)
             {
                 for (int dx = -radius; dx <= radius; dx++)
                 {
@@ -216,12 +224,12 @@ namespace Server.Custom
                             if (!map.CanFit(loc, 16, true, true)) { fitRejected++; continue; }
                             if (!Region.Find(loc, map).IsPartOf<Server.Regions.GuardedRegion>()) { regionRejected++; continue; }
                             if (BaseHouse.FindHouseAt(loc, map, 16) != null) { houseRejected++; continue; }
-                            if (!ServiceEyeSight(map, BritainServiceCenter, loc)) { sightRejected++; continue; }
+                            if (radius <= 12 && !ServiceEyeSight(map, BritainServiceCenter, loc)) { sightRejected++; continue; }
 
                             bool near = false;
                             foreach (Point3D other in occupied)
                             {
-                                if (Math.Max(Math.Abs(x - other.X), Math.Abs(y - other.Y)) < 3)
+                                if (Math.Max(Math.Abs(x - other.X), Math.Abs(y - other.Y)) < (radius <= 12 ? 3 : 2))
                                 {
                                     near = true;
                                     break;
@@ -280,17 +288,17 @@ namespace Server.Custom
                 typeof(T).Name, map, fitRejected, regionRejected, houseRejected, sightRejected, spacingRejected, doorRejected, accessRejected);
         }
 
-        private static void Place(BaseCreature npc, int side)
+        private static void Place(BaseCreature npc, int side, Map map)
         {
-            Map map = Map.Trammel;
-            for (int distance = 1; distance <= 5; distance++)
+            for (int distance = 1; distance <= 12; distance++)
             {
                 for (int dy = -distance; dy <= distance; dy++)
                 {
                     int x = BritainInn.X + distance * side, y = BritainInn.Y + dy;
                     int z = BritainInn.Z;
-                    if (!map.CanSpawnMobile(x, y, z)) continue;
+                    if (!map.CanFit(new Point3D(x, y, z), 16, true, true)) continue;
                     Point3D loc = new Point3D(x, y, z);
+                    if (!Region.Find(loc, map).IsPartOf("Britain") || BaseHouse.FindHouseAt(loc, map, 16) != null) continue;
                     npc.Home = loc;
                     npc.RangeHome = 1;
                     npc.MoveToWorld(loc, map);
@@ -459,6 +467,7 @@ namespace Server.Custom
         private static readonly Queue<SourceRow> Pending = new Queue<SourceRow>();
         private static bool _started;
         private static readonly List<SourceRow> GraveyardRows = new List<SourceRow>();
+        private static readonly List<SourceRow> BritainRows = new List<SourceRow>();
         private static readonly List<SourceRow> OtherRows = new List<SourceRow>();
         private static readonly HashSet<string> SeenRows = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private static int _fileIndex;
@@ -583,7 +592,7 @@ namespace Server.Custom
 
         // Linked triggers, special scripted object rows and inactive rows require
         // their native quest/event generator; don't blindly instantiate them.
-        private static bool OrdinaryCreatureRow(System.Xml.XmlElement row)
+        private static bool OrdinaryCreatureRow(System.Xml.XmlElement row, bool britain)
         {
             if (!string.Equals(Value(row, "IsRunning"), "True", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(Value(row, "InContainer"), "True", StringComparison.OrdinalIgnoreCase)
@@ -606,7 +615,7 @@ namespace Server.Custom
                     if (!char.IsLetterOrDigit(c) && c != '_' && c != '.') return false;
                 Type type = ScriptCompiler.FindTypeByName(name);
                 if (type == null || type.IsAbstract || !typeof(BaseCreature).IsAssignableFrom(type)
-                    || typeof(BaseVendor).IsAssignableFrom(type)) return false;
+                    || (!britain && typeof(BaseVendor).IsAssignableFrom(type))) return false;
             }
             return true;
         }
@@ -641,6 +650,8 @@ namespace Server.Custom
             }
             int cemeteryCount = GraveyardRows.Count;
             foreach (var row in GraveyardRows) Pending.Enqueue(row);
+            foreach (var row in BritainRows) Pending.Enqueue(row);
+            BritainRows.Clear();
             foreach (var row in OtherRows) Pending.Enqueue(row);
             GraveyardRows.Clear();
             OtherRows.Clear();
@@ -673,7 +684,6 @@ namespace Server.Custom
                         if (!(node is System.Xml.XmlElement row)) continue;
                         try
                         {
-                            if (!OrdinaryCreatureRow(row)) { _special++; continue; }
                             if (!Guid.TryParse(Value(row, "UniqueId"), out Guid id)
                                 || !int.TryParse(Value(row, "CentreX"), out int x)
                                 || !int.TryParse(Value(row, "CentreY"), out int y)
@@ -681,6 +691,8 @@ namespace Server.Custom
                             Map map = Map.Parse(Value(row, "Map"));
                             if (map == null || map == Map.Internal || x < 0 || y < 0
                                 || x >= map.Width || y >= map.Height) { _failed++; continue; }
+                            bool britain = (map == Map.Trammel || map == Map.Felucca) && Region.Find(new Point3D(x, y, z), map).IsPartOf("Britain");
+                            if (!OrdinaryCreatureRow(row, britain)) { _special++; continue; }
                             if (!SeenRows.Add(id.ToString())) continue;
                             bool cemetery = (map == Map.Trammel || map == Map.Felucca)
                                 && x >= 1333 && x < 1417 && y >= 1441 && y < 1523;
@@ -706,7 +718,7 @@ namespace Server.Custom
                             }
                             var entry = new SourceRow { Xml = row, File = file, Id = id.ToString(),
                                 Name = Value(row, "Name"), Map = map, X = x, Y = y, Z = z, Cemetery = cemetery, Dungeon = dungeon };
-                            (cemetery ? GraveyardRows : OtherRows).Add(entry);
+                            (cemetery ? GraveyardRows : britain ? BritainRows : OtherRows).Add(entry);
                             accepted++;
                         }
                         catch (Exception ex)

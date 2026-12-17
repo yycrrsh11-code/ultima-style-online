@@ -608,8 +608,16 @@ namespace Server.Custom
 
             TownDestination town = _towns[index];
             Map map = player.Map == Map.Felucca ? Map.Felucca : Map.Trammel;
-            int z = map.GetAverageZ(town.X, town.Y);
-            TryTravelTo(player, town.Name, player.Alive ? 2000 : 0, town.X, town.Y, z, map, true);
+            bool britainReturn = index == 0 && IsDungeonReturnSource(player);
+            Point3D target = index == 0 ? new Point3D(1601, 1568, 20) : new Point3D(town.X, town.Y, map.GetAverageZ(town.X, town.Y));
+            TryTravelTo(player, town.Name, player.Alive ? 2000 : 0, target.X, target.Y, target.Z, map, true, britainReturn);
+        }
+
+        private static bool IsDungeonReturnSource(PlayerMobile player)
+        {
+            if (player.Region.IsPartOf<Server.Regions.DungeonRegion>()) return true;
+            return player.Map == Map.Trammel && player.X >= 5850 && player.X < 6000 &&
+                player.Y >= 250 && player.Y < 370;
         }
 
         internal static void TryBeginnerMine(PlayerMobile player, bool returning)
@@ -629,7 +637,7 @@ namespace Server.Custom
             TryTravelTo(player, "초보자 사냥터 - 헤이븐 광산", 1000, target.X, target.Y, target.Z, Map.Trammel);
         }
 
-        private static void TryTravelTo(PlayerMobile player, string name, int cost, int x, int y, int z, Map map, bool townTravel = false)
+        private static void TryTravelTo(PlayerMobile player, string name, int cost, int x, int y, int z, Map map, bool townTravel = false, bool britainReturn = false)
         {
             if (player == null || player.Deleted || player.NetState == null)
                 return;
@@ -674,7 +682,7 @@ namespace Server.Custom
                 Mobile combatant = player.Combatant as Mobile;
                 bool activeTarget = player.Combatant != null && (combatant == null ||
                     (!combatant.Deleted && combatant.Alive && combatant.Map == player.Map && player.InRange(combatant, 18)));
-                if (!ghostTownTravel && (activeTarget || SpellHelper.CheckCombat(player)))
+                if (!britainReturn && !ghostTownTravel && (activeTarget || SpellHelper.CheckCombat(player)))
                 {
                     player.SendMessage(38, "전투 중에는 이동할 수 없습니다.");
                     return;
@@ -687,8 +695,9 @@ namespace Server.Custom
                 }
 
                 Point3D location = new Point3D(x, y, z);
-                if (player.Criminal || player.Spell != null || player.Holding != null || player.Frozen || player.Paralyzed
-                    || Server.Factions.Sigil.ExistsOn(player) || (!ghostTownTravel && Server.Misc.WeightOverloading.IsOverloaded(player))
+                if ((!britainReturn && (player.Criminal || player.Spell != null || player.Frozen || player.Paralyzed
+                    || (!ghostTownTravel && Server.Misc.WeightOverloading.IsOverloaded(player))))
+                    || player.Holding != null || Server.Factions.Sigil.ExistsOn(player)
                     || Server.Engines.CityLoyalty.CityTradeSystem.HasTrade(player))
                 {
                     player.SendMessage(38, "현재 상태에서는 순간이동할 수 없습니다.");
@@ -710,7 +719,7 @@ namespace Server.Custom
                     return;
                 }
 
-                if (!SpellHelper.CheckTravel(player, TravelCheckType.RecallFrom))
+                if (!britainReturn && !SpellHelper.CheckTravel(player, TravelCheckType.RecallFrom))
                 {
                     player.SendMessage(38, "현재 지역의 순간이동 제한으로 이동할 수 없습니다. 비용은 차감하지 않았습니다.");
                     return;
@@ -719,15 +728,15 @@ namespace Server.Custom
                 // necessarily a free standing tile. Resolve a nearby player landing
                 // before checking destination restrictions or withdrawing gold.
                 bool mineLanding = map == Map.Trammel && location == BeginnerServices.MineEntry;
-                bool entranceLanding = !townTravel && IsNativeEntrance(name, location);
-                if ((mineLanding || entranceLanding) && !TryFindEntranceLanding(map, location, mineLanding, out location))
+                bool entranceLanding = (!townTravel && IsNativeEntrance(name, location)) || (townTravel && name == "브리튼");
+                if ((mineLanding || entranceLanding) && !TryFindEntranceLanding(map, location, mineLanding || townTravel, out location))
                 {
                     player.SendMessage(38, "던전 입구 주변에 안전한 이동 좌표가 없습니다. 비용은 차감하지 않았습니다.");
                     Console.WriteLine("DungeonPortalAudit: travel blocked {0} map={1} anchor={2},{3},{4}", name, map, x, y, z);
                     return;
                 }
 
-                if (!SpellHelper.CheckTravel(player, map, location, TravelCheckType.RecallTo))
+                if (!britainReturn && !SpellHelper.CheckTravel(player, map, location, TravelCheckType.RecallTo))
                 {
                     player.SendMessage(38, "목적지의 순간이동 제한으로 이동할 수 없습니다. 비용은 차감하지 않았습니다.");
                     return;
@@ -764,6 +773,11 @@ namespace Server.Custom
                          pet.ControlOrder == OrderType.Come) &&
                         (pet.Alive || pet.IsDeadPet))
                         pet.MoveToWorld(location, map);
+                }
+                if (britainReturn)
+                {
+                    if (player.Spell is Spell spell) spell.Disturb(DisturbType.NewCast);
+                    player.Combatant = null;
                 }
                 player.MoveToWorld(location, map);
                 player.Warmode = false;
