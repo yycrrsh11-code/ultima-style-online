@@ -1919,73 +1919,97 @@ namespace Server.Custom
         }
     }
 
+    // Shared reference catalog for every ordinary creature in the six dungeon floor menus.
+    // Source: ServUO pub57 creature constructors / GenerateLoot and SE LootPack tables.
+    // Reference values are not live stats; loot rolls, expansion and server modifiers may vary.
     internal sealed class DungeonMonsterDrop
     {
         internal readonly Type Type;
-        internal readonly string Name, Gold, Loot, Extra;
-        internal DungeonMonsterDrop(Type type, string name, string gold, string loot, string extra)
-        { Type = type; Name = name; Gold = gold; Loot = loot; Extra = extra; }
+        internal readonly string Name, Gold, Loot, Extra, Stats, Taming;
+        private DungeonMonsterDrop(Type type, string gold, string loot, string extra, string hp, string damage, string tame)
+        {
+            Type = type; Name = DungeonFloor.Korean(type.Name); Gold = gold; Loot = loot; Extra = extra;
+            Stats = "HP " + hp + " / 공격 " + damage;
+            Taming = tame.Length == 0 ? "조련 불가 (원본)" : "조련 " + tame + " 이상 (원본)";
+        }
+
+        private static readonly DungeonMonsterDrop[] Catalog =
+        {
+            new DungeonMonsterDrop(typeof(Golem), "0", "철 주괴 13~21 / 기어 25%", "아케인 보석·태엽·크리스탈 확률", "151~210", "13~24", ""),
+            new DungeonMonsterDrop(typeof(GolemController), "240~375", "아케인 보석 70%", "", "76~90", "6~12", ""),
+            new DungeonMonsterDrop(typeof(JukaLord), "348~555", "아케인 보석·화살·붕대", "", "241~300", "10~12", ""),
+            new DungeonMonsterDrop(typeof(JukaMage), "216~360", "아케인 보석·시약 주머니", "중급 주문서 2회·특이 씨앗", "121~180", "4~10", ""),
+            new DungeonMonsterDrop(typeof(JukaWarrior), "152~260", "아케인 보석 확률·보석", "", "151~210", "7~9", ""),
+            new DungeonMonsterDrop(typeof(Brigand), "108~180", "잘린 귀 확률(75%)", "랜덤 장비", "별도 HP 설정 없음", "10~23", ""),
+            new DungeonMonsterDrop(typeof(Lizardman), "44~80", "랜덤 장비", "채취: 가죽 12·고기 1", "58~72", "5~7", ""),
+            new DungeonMonsterDrop(typeof(EarthElemental), "152~260", "광석·보석·맨드레이크", "비옥한 흙 1~4", "76~93", "9~16", ""),
+            new DungeonMonsterDrop(typeof(Ettin), "152~260", "물약", "채취: 고기 4", "82~99", "7~17", ""),
+            new DungeonMonsterDrop(typeof(Cyclops), "348~555", "랜덤 마법 장비", "", "202~231", "7~23", ""),
+            new DungeonMonsterDrop(typeof(OgreLord), "480~750", "곤봉·랜덤 마법 장비", "", "476~552", "20~25", ""),
+            new DungeonMonsterDrop(typeof(ToxicElemental), "348~555", "랜덤 마법 장비", "", "196~213", "9~15", ""),
+            new DungeonMonsterDrop(typeof(Troll), "108~180", "랜덤 장비", "채취: 고기 2", "106~123", "8~14", ""),
+            new DungeonMonsterDrop(typeof(Ghoul), "44~80", "랜덤 무기", "", "46~60", "7~9", ""),
+            new DungeonMonsterDrop(typeof(Mummy), "240~375", "붕대 10·마늘 5·보석", "물약·특이 씨앗(조건)", "208~222", "13~23", ""),
+            new DungeonMonsterDrop(typeof(Shade), "44~80", "일반 시약 10", "", "46~60", "7~11", ""),
+            new DungeonMonsterDrop(typeof(Skeleton), "22~40", "뼈 방어구 5종 중 1개", "", "34~48", "3~7", ""),
+            new DungeonMonsterDrop(typeof(Spectre), "44~80", "일반 시약 10", "", "46~60", "7~11", ""),
+            new DungeonMonsterDrop(typeof(WaterElemental), "152~260", "흑진주 3·물약", "", "76~93", "7~9", ""),
+            new DungeonMonsterDrop(typeof(Zombie), "44~80", "랜덤 장비", "", "28~42", "3~7", ""),
+            new DungeonMonsterDrop(typeof(BoneKnight), "152~260", "판금 방어구 1개", "시미터·나무 방패", "118~150", "8~18", ""),
+            new DungeonMonsterDrop(typeof(BoneMagi), "108~180", "뼈·일반 시약·강령 시약", "저급 주문서·물약", "46~60", "3~7", ""),
+            new DungeonMonsterDrop(typeof(SkeletalKnight), "152~260", "판금 방어구 1개", "시미터·나무 방패", "118~150", "8~18", ""),
+            new DungeonMonsterDrop(typeof(Wraith), "44~80", "일반 시약 10", "", "46~60", "7~11", ""),
+            new DungeonMonsterDrop(typeof(Lich), "240~375", "지팡이·강령 시약", "중급 주문서·강령 주문서 확률", "103~120", "24~26", ""),
+            new DungeonMonsterDrop(typeof(PoisonElemental), "643~1075", "나이트셰이드 4·약한 독 물약", "중급 주문서", "256~309", "12~18", ""),
+            new DungeonMonsterDrop(typeof(FireElemental), "152~260", "유황재 3·보석", "", "76~93", "7~9", ""),
+            new DungeonMonsterDrop(typeof(LichLord), "403~700", "지팡이·강령 시약", "중급 주문서·강령 주문서 확률", "250~303", "11~13", ""),
+            new DungeonMonsterDrop(typeof(SilverSerpent), "108~180", "보석 2회·은빛 뱀 독 10%", "채취: 고기 1", "97~216", "5~21", ""),
+            new DungeonMonsterDrop(typeof(Corpser), "44~80", "목재 또는 통나무 10", "맨드레이크 3", "94~108", "10~23", ""),
+            new DungeonMonsterDrop(typeof(Gazer), "108~180", "나이트셰이드 4·물약", "", "58~75", "5~10", ""),
+            new DungeonMonsterDrop(typeof(GazerLarva), "22~40", "나이트셰이드 2~3", "채취: 고기 1", "36~47", "2~9", ""),
+            new DungeonMonsterDrop(typeof(Harpy), "88~160", "랜덤 장비", "채취: 깃털 50·고기 4", "58~72", "5~7", ""),
+            new DungeonMonsterDrop(typeof(HeadlessOne), "22~40", "랜덤 장비", "채취: 고기 1", "16~30", "5~10", ""),
+            new DungeonMonsterDrop(typeof(StoneHarpy), "216~360", "보석 2회·랜덤 장비", "채취: 깃털 50·고기 1", "178~192", "8~16", ""),
+            new DungeonMonsterDrop(typeof(DreadSpider), "403~700", "거미줄 8·랜덤 장비", "", "118~132", "5~17", "96.0"),
+            new DungeonMonsterDrop(typeof(ElderGazer), "403~700", "랜덤 마법 장비", "", "178~195", "8~19", ""),
+            new DungeonMonsterDrop(typeof(GiantSpider), "22~40", "거미줄 5", "", "46~60", "5~13", "59.1"),
+            new DungeonMonsterDrop(typeof(Slime), "22~40", "보석·랜덤 장비", "", "15~19", "1~5", "23.1"),
+            new DungeonMonsterDrop(typeof(Dragon), "806~1400", "보석 8회·랜덤 마법 장비", "채취: 가죽 20·비늘 7·고기 19", "478~495", "16~22", "93.9"),
+            new DungeonMonsterDrop(typeof(Drake), "240~375", "시약·중급 주문서", "채취: 가죽 20·비늘 2·고기 10", "241~258", "11~17", "84.3"),
+            new DungeonMonsterDrop(typeof(RottingCorpse), "806~1400", "랜덤 마법 장비", "", "1200", "8~10", ""),
+            new DungeonMonsterDrop(typeof(AirElemental), "152~260", "저급·중급 주문서", "강령 주문서 확률", "76~93", "8~10", ""),
+            new DungeonMonsterDrop(typeof(DullCopperElemental), "108~180", "덜코퍼 광석·보석 2회", "", "136~153", "9~16", ""),
+            new DungeonMonsterDrop(typeof(Kraken), "240~375", "밧줄 확률", "", "454~468", "19~33", ""),
+            new DungeonMonsterDrop(typeof(SeaSerpent), "44~80", "유황재 또는 흑진주 4·생선", "채취: 가죽 10·비늘 8", "110~127", "7~13", ""),
+            new DungeonMonsterDrop(typeof(Scorpion), "44~80", "약한 독 물약", "채취: 고기 1", "50~63", "5~10", "47.1"),
+            new DungeonMonsterDrop(typeof(EvilMage), "108~180", "로브·일반 시약·중급 주문서", "강령 주문서 확률·채취 고기 1", "49~63", "5~10", ""),
+            new DungeonMonsterDrop(typeof(EvilMageLord), "152~260", "로브·마법사 모자·시약", "중급/강령 주문서·채취 고기 1", "49~63", "5~10", ""),
+            new DungeonMonsterDrop(typeof(BloodElemental), "643~1075", "랜덤 마법 장비", "", "316~369", "17~27", ""),
+            new DungeonMonsterDrop(typeof(GiantSerpent), "108~180", "뼈", "채취: 가죽 15·고기 4", "112~129", "7~17", ""),
+            new DungeonMonsterDrop(typeof(GreaterDragon), "1612~2800", "보석 8회·랜덤 마법 장비", "채취: 가죽 30·비늘 7·고기 19", "1000~2000", "24~33", "104.7"),
+            new DungeonMonsterDrop(typeof(Wyvern), "152~260", "약한 독 물약·중급 주문서", "채취: 가죽 20·고기 10", "125~141", "8~19", ""),
+            new DungeonMonsterDrop(typeof(Daemon), "456~735", "중급 주문서 2회", "강령 주문서 확률·랜덤 장비", "286~303", "7~14", ""),
+            new DungeonMonsterDrop(typeof(ShadowWyrm), "1209~2100", "보석 5회·랜덤 마법 장비", "채취: 가죽 20·비늘 10·고기 19", "558~599", "29~35", "105.0"),
+            new DungeonMonsterDrop(typeof(AncientWyrm), "1209~2100", "보석 5회·랜덤 마법 장비", "채취: 가죽 40·비늘 12·고기 19", "658~711", "29~35", ""),
+        };
+
         internal static DungeonMonsterDrop[] Find(DungeonDestination d)
         {
-            if (DungeonReferenceInfo.Find(d) == null) return new DungeonMonsterDrop[0];
-            if (d.X == 2042 && d.Y == 215 && d.Z == 14 && d.Name.IndexOf("Wrong", StringComparison.OrdinalIgnoreCase) >= 0)
-                return new DungeonMonsterDrop[] {
-                    new DungeonMonsterDrop(typeof(JukaWarrior), "주카 전사", "152~260", "아케인 보석 10%, 일반 보석", ""),
-                    new DungeonMonsterDrop(typeof(JukaLord), "주카 로드", "348~555", "아케인 보석, 화살 50~70, 붕대 10~30", ""),
-                    new DungeonMonsterDrop(typeof(JukaMage), "주카 마법사", "216~360", "아케인 보석, 시약 주머니, 스크롤", ""),
-                    new DungeonMonsterDrop(typeof(Golem), "골렘", "0", "철 주괴 13~21, 기어 25%", "아케인 보석 20%, 태엽 15%, 크리스탈 10%"),
-                };
-            if (d.X == 1296 && d.Y == 1081 && d.Z == 0 && d.Name.IndexOf("Despise", StringComparison.OrdinalIgnoreCase) >= 0)
-                return new DungeonMonsterDrop[] {
-                    new DungeonMonsterDrop(typeof(Lizardman), "리자드맨", "44~80", "스파인드 가죽 12, 고기 1 (채취)", ""),
-                    new DungeonMonsterDrop(typeof(Ettin), "에틴", "152~260", "물약, 고기 4 (채취)", ""),
-                    new DungeonMonsterDrop(typeof(Troll), "트롤", "108~180", "고기 2 (채취)", ""),
-                    new DungeonMonsterDrop(typeof(EarthElemental), "대지 정령", "152~260", "광석, 보석, 비옥한 흙 1~4", ""),
-                    new DungeonMonsterDrop(typeof(OgreLord), "오우거 로드", "480~750", "곤봉, 랜덤 장비", ""),
-                };
-            if (d.X == 4111 && d.Y == 430 && d.Z == 5 && d.Name.IndexOf("Deceit", StringComparison.OrdinalIgnoreCase) >= 0)
-                return new DungeonMonsterDrop[] {
-                    new DungeonMonsterDrop(typeof(Skeleton), "스켈레톤", "22~40", "뼈 방어구 5종 중 1개", ""),
-                    new DungeonMonsterDrop(typeof(Ghoul), "구울", "44~80", "랜덤 무기", ""),
-                    new DungeonMonsterDrop(typeof(Zombie), "좀비", "44~80", "랜덤 장비", ""),
-                    new DungeonMonsterDrop(typeof(Wraith), "레이스", "44~80", "마법 시약", ""),
-                    new DungeonMonsterDrop(typeof(Lich), "리치", "240~375", "지팡이, 주문 스크롤", ""),
-                    new DungeonMonsterDrop(typeof(LichLord), "리치 로드", "403~700", "지팡이, 주문 스크롤", ""),
-                };
-            if (d.X == 2499 && d.Y == 916 && d.Z == 0 && d.Name.IndexOf("Covetous", StringComparison.OrdinalIgnoreCase) >= 0)
-                return new DungeonMonsterDrop[] {
-                    new DungeonMonsterDrop(typeof(Gazer), "게이저", "108~180", "나이트셰이드 4, 물약", ""),
-                    new DungeonMonsterDrop(typeof(Skeleton), "스켈레톤", "22~40", "뼈 방어구 5종 중 1개", ""),
-                    new DungeonMonsterDrop(typeof(Mummy), "미라", "240~375", "붕대 10, 마늘 5, 보석, 물약", ""),
-                    new DungeonMonsterDrop(typeof(GiantSpider), "거대 거미", "22~40", "거미줄 5", ""),
-                    new DungeonMonsterDrop(typeof(DreadSpider), "드레드 스파이더", "403~700", "거미줄 8, 랜덤 장비", ""),
-                };
-            if (d.X == 513 && d.Y == 1559 && d.Z == 0 && d.Name.IndexOf("Shame", StringComparison.OrdinalIgnoreCase) >= 0)
-                return new DungeonMonsterDrop[] {
-                    new DungeonMonsterDrop(typeof(EarthElemental), "대지 정령", "152~260", "광석, 보석, 비옥한 흙", ""),
-                    new DungeonMonsterDrop(typeof(FireElemental), "불 정령", "152~260", "유황재 3, 보석", ""),
-                    new DungeonMonsterDrop(typeof(WaterElemental), "물 정령", "152~260", "흑진주 3, 물약", ""),
-                    new DungeonMonsterDrop(typeof(AirElemental), "공기 정령", "152~260", "주문 스크롤", ""),
-                    new DungeonMonsterDrop(typeof(PoisonElemental), "독 정령", "643~1075", "나이트셰이드 4, 독 물약, 스크롤", ""),
-                    new DungeonMonsterDrop(typeof(BloodElemental), "피 정령", "643~1075", "랜덤 장비", ""),
-                    new DungeonMonsterDrop(typeof(Kraken), "크라켄", "240~375", "밧줄 5%", ""),
-                    new DungeonMonsterDrop(typeof(Scorpion), "전갈", "44~80", "약한 독 물약, 고기 1 (채취)", ""),
-                };
-            if (d.X == 1176 && d.Y == 2635 && d.Z == 0 && d.Name.IndexOf("Destard", StringComparison.OrdinalIgnoreCase) >= 0)
-                return new DungeonMonsterDrop[] {
-                    new DungeonMonsterDrop(typeof(Drake), "드레이크", "240~375", "뿔 가죽 20, 비늘 2, 고기 10 (채취)", "마법 시약, 주문 스크롤"),
-                    new DungeonMonsterDrop(typeof(Wyvern), "와이번", "152~260", "뿔 가죽 20, 고기 10 (채취)", "독 물약, 주문 스크롤"),
-                    new DungeonMonsterDrop(typeof(Dragon), "드래곤", "806~1400", "미늘 가죽 20, 비늘 7, 고기 19 (채취)", "보석 8회"),
-                    new DungeonMonsterDrop(typeof(GreaterDragon), "그레이터 드래곤", "1612~2800", "미늘 가죽 30, 비늘 7, 고기 19 (채취)", "보석 8회"),
-                    new DungeonMonsterDrop(typeof(AncientWyrm), "에이션트 웜", "1209~2100", "미늘 가죽 40, 비늘 12, 고기 19 (채취)", "보석 5회"),
-                };
-            return new DungeonMonsterDrop[0];
+            var result = new List<DungeonMonsterDrop>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (DungeonFloor floor in DungeonFloor.Find(d))
+                foreach (string name in floor.Monsters)
+                    if (seen.Add(name))
+                        foreach (DungeonMonsterDrop row in Catalog)
+                            if (String.Equals(row.Type.Name, name, StringComparison.OrdinalIgnoreCase))
+                            { result.Add(row); break; }
+            return result.ToArray();
         }
     }
 
     internal sealed class DungeonMonsterDropGump : Gump
     {
-        private const int PageSize = 3;
+        private const int PageSize = 2;
         private readonly PlayerMobile _player;
         private readonly DungeonDestination _destination;
         private readonly int _offset, _index, _page;
@@ -1999,16 +2023,18 @@ namespace Server.Custom
             AddPage(0);
             AddBackground(0, 0, 380, 414, 5054);
             AddLabel(18, 12, 1153, DungeonTravelGump.KoreanDungeonName(_destination.Name) + " - 몬스터 드랍");
-            AddLabel(18, 36, 63, "원본 주요 몬스터 / 실제 스폰 미검증");
-            AddLabel(18, 59, 1153, Core.SE ? "기본 골드: SE 이후 / 랜덤 장비 별도" : "골드: SE 이후 기준 (현재 설정과 다름)");
+            AddLabel(18, 36, 63, "원본 전체 등록 몬스터 / 실제 스폰 미검증");
+            AddLabel(18, 59, 1153, Core.SE ? "SE 기본 골드 / 아이템은 확률·조건 적용" : "골드: SE 이후 기준 (현재 설정과 다름)");
             for (int i = 0; i < PageSize && _page * PageSize + i < rows.Length; i++)
             {
                 DungeonMonsterDrop row = rows[_page * PageSize + i];
-                int y = 88 + 82 * i;
+                int y = 88 + 120 * i;
                 AddLabel(18, y, 1153, row.Name + " / 골드 " + row.Gold);
-                AddLabel(18, y + 20, 1153, row.Loot);
-                if (!String.IsNullOrEmpty(row.Extra)) AddLabel(18, y + 40, 1153, row.Extra);
-                AddLabel(18, y + 60, 63, "일반 아티팩트: " + OrdinaryArtifactDrops.Chance(row.Type));
+                AddLabel(18, y + 18, 1153, row.Stats);
+                AddLabel(18, y + 36, 1153, row.Loot);
+                if (!String.IsNullOrEmpty(row.Extra)) AddLabel(18, y + 54, 1153, row.Extra);
+                AddLabel(18, y + 72, 1153, row.Taming);
+                AddLabel(18, y + 90, 63, "일반 아티팩트: " + OrdinaryArtifactDrops.Chance(row.Type));
             }
             AddButton(18, 342, 4005, 4007, 4, GumpButtonType.Reply, 0);
             AddLabel(53, 342, 1153, "아티팩트 종류 확인");
@@ -2222,7 +2248,7 @@ namespace Server.Custom
 
     internal sealed class DungeonFloorDetailGump : Gump
     {
-        private const int PageSize = 4;
+        private const int PageSize = 2;
         private readonly PlayerMobile _player;
         private readonly int _offset, _index, _page;
         private readonly DungeonFloor _floor;
@@ -2239,18 +2265,25 @@ namespace Server.Custom
             AddPage(0);
             AddBackground(0, 0, 380, 435, 5054);
             AddLabel(18, 12, 1153, DungeonTravelGump.KoreanDungeonName(floor.Dungeon) + " " + floor.Level + "층");
-            AddLabel(18, 36, 63, "원본 층별 스폰 추정 / 실제 운영 스폰은 다를 수 있음");
+            AddLabel(18, 36, 63, "SE 기본 골드 / 실제 전리품은 확률·조건 적용");
             AddLabel(18, 58, 1153, "펠루카 PvP / 요금 " + _destination.Cost.ToString("N0") + " 골드");
             for (int i = 0; i < PageSize && _page*PageSize+i < floor.Monsters.Length; i++)
             {
                 string typeName = floor.Monsters[_page*PageSize+i];
-                int y = 86 + i*60;
+                int y = 86 + i*120;
                 DungeonMonsterDrop found = null;
                 foreach (DungeonMonsterDrop row in loot)
                     if (string.Equals(row.Type.Name,typeName,StringComparison.OrdinalIgnoreCase)) { found = row; break; }
                 AddLabel(18, y, 1153, DungeonFloor.Korean(typeName) + (found == null ? "" : " / 골드 " + found.Gold));
-                AddLabel(18, y+20, 1153, found == null ? "상세 드랍 미확인" : found.Loot);
-                if (found != null) AddLabel(18, y+40, 63, "일반 아티팩트: " + OrdinaryArtifactDrops.Chance(found.Type));
+                if (found != null)
+                {
+                    AddLabel(18, y+18, 1153, found.Stats);
+                    AddLabel(18, y+36, 1153, found.Loot);
+                    if (!String.IsNullOrEmpty(found.Extra)) AddLabel(18, y+54, 1153, found.Extra);
+                    AddLabel(18, y+72, 1153, found.Taming);
+                    AddLabel(18, y+90, 63, "일반 아티팩트: " + OrdinaryArtifactDrops.Chance(found.Type));
+                }
+                else AddLabel(18, y+18, 38, "원본 목록에 없는 몬스터");
             }
             if (floor.Monsters.Length == 0) AddLabel(18, 100, 1153, "일반 스폰 정보 없음 / 특수 구역");
             if (_page > 0) { AddButton(18, 330, 4014, 4016, 2, GumpButtonType.Reply, 0); AddLabel(52, 330, 1153, "이전"); }
