@@ -1404,4 +1404,156 @@ namespace Server.Mobiles
             }
         }
     }
+
+    // Server-only, session-scoped automatic Discordance. Never targets players or pets.
+    public static class AutoDiscordance
+    {
+        private const int ScreenRange = 8;
+        private static readonly HashSet<PlayerMobile> Enabled = new HashSet<PlayerMobile>();
+        private static readonly Dictionary<PlayerMobile, DateTime> Retry = new Dictionary<PlayerMobile, DateTime>();
+
+        public static void Initialize()
+        {
+            Server.Commands.CommandSystem.Register("AutoDiscord", AccessLevel.Player, e =>
+            {
+                if (e.Mobile is PlayerMobile player) Open(player);
+            });
+            EventSink.Disconnected += e =>
+            {
+                if (e.Mobile is PlayerMobile player) Disable(player);
+            };
+            Timer.DelayCall(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1), Tick);
+        }
+
+        private static void Disable(PlayerMobile player)
+        {
+            Enabled.Remove(player);
+            Retry.Remove(player);
+        }
+
+        private static void Open(PlayerMobile player)
+        {
+            player.CloseGump(typeof(SettingsGump));
+            player.SendGump(new SettingsGump(player));
+        }
+
+        private sealed class SettingsGump : Server.Gumps.Gump
+        {
+            private readonly PlayerMobile _owner;
+            public SettingsGump(PlayerMobile owner) : base(30, 40)
+            {
+                _owner = owner;
+                AddPage(0);
+                AddBackground(0, 0, 310, 190, 5054);
+                AddLabel(20, 18, 1153, "자동 불협화음 설정");
+                AddLabel(20, 50, 1153, Enabled.Contains(owner) ? "현재: 사용 중" : "현재: 꺼짐");
+                AddLabel(20, 78, 1153, "주변 8칸 이내 적대 몬스터");
+                AddLabel(20, 100, 1153, "가방 속 악기 사용 / 벽 너머 제외");
+                AddButton(20, 140, 4005, 4007, 1, Server.Gumps.GumpButtonType.Reply, 0);
+                AddLabel(54, 140, 1153, "켜기");
+                AddButton(155, 140, 4005, 4007, 2, Server.Gumps.GumpButtonType.Reply, 0);
+                AddLabel(189, 140, 1153, "끄기");
+            }
+            public override void OnResponse(NetState sender, Server.Gumps.RelayInfo info)
+            {
+                if (sender == null || sender.Mobile != _owner || _owner.NetState != sender ||
+                    !sender.Running || _owner.Deleted) return;
+                if (info.ButtonID == 1)
+                {
+                    Enabled.Add(_owner);
+                    _owner.SendMessage("자동 불협화음 ON");
+                }
+                else if (info.ButtonID == 2)
+                {
+                    Disable(_owner);
+                    _owner.SendMessage("자동 불협화음 OFF");
+                }
+            }
+        }
+
+        private static bool IsCandidate(PlayerMobile player, BaseCreature creature, int range)
+        {
+            if (creature == null || creature.Deleted || !creature.Alive || creature.IsDeadPet ||
+                creature.Controlled || creature.Summoned || creature.IsStabled || creature.GetMaster() != null ||
+                creature.Blessed || creature.IsInvulnerable || creature.BardImmune ||
+                creature is BaseVendor || creature is BaseGuard ||
+                creature.Map != player.Map || !player.InRange(creature, range) ||
+                !player.InUpdateRange(creature.Location) || !player.CanSee(creature) ||
+                !player.InLOS(creature) || !player.CanBeHarmful(creature, false) ||
+                Discordance.UnderEffects(creature) || Discordance.UnderPVPEffects(creature)) return false;
+
+            if (player.Combatant == creature || creature.Combatant == player) return true;
+            return creature.Karma < 0 && creature.IsEnemy(player) &&
+                (creature.FightMode == FightMode.Closest || creature.FightMode == FightMode.Strongest ||
+                 creature.FightMode == FightMode.Weakest || creature.FightMode == FightMode.Evil ||
+                 creature.FightMode == FightMode.Good);
+        }
+
+        private static void Tick()
+        {
+            if (World.Saving || World.Loading || Core.Closing || Enabled.Count == 0) return;
+            foreach (PlayerMobile player in new List<PlayerMobile>(Enabled))
+            {
+                try { Process(player); }
+                catch (Exception ex)
+                {
+                    Disable(player);
+                    Console.WriteLine("AutoDiscordance: disabled after error: {0}", ex);
+                }
+            }
+        }
+
+        private static void Process(PlayerMobile player)
+        {
+            if (player.Deleted || player.NetState == null || !player.NetState.Running || player.NetState.IsDisposing)
+            { Disable(player); return; }
+            if (!player.Alive || player.Hidden || player.Frozen || player.Paralyzed ||
+                player.Map == null || player.Map == Map.Internal || player.Spell != null ||
+                player.Target != null || player.Backpack == null ||
+                Core.TickCount < player.NextSkillTime ||
+                (Retry.TryGetValue(player, out DateTime next) && DateTime.UtcNow < next)) return;
+
+            int range = Math.Min(ScreenRange, BaseInstrument.GetBardRange(player, SkillName.Discordance));
+            BaseCreature target = null;
+            if (player.Combatant is BaseCreature current && IsCandidate(player, current, range))
+                target = current;
+            else
+            {
+                var nearby = player.GetMobilesInRange(range);
+                try
+                {
+                    foreach (Mobile m in nearby)
+                        if (m is BaseCreature bc && IsCandidate(player, bc, range) &&
+                            (target == null || player.GetDistanceToSqrt(bc) < player.GetDistanceToSqrt(target)))
+                            target = bc;
+                }
+                finally { nearby.Free(); }
+            }
+            if (target == null) return;
+
+            BaseInstrument instrument = BaseInstrument.GetInstrument(player);
+            if (instrument == null || instrument.Deleted || instrument.UsesRemaining <= 0)
+            {
+                instrument = null;
+                foreach (BaseInstrument inst in player.Backpack.FindItemsByType<BaseInstrument>())
+                    if (!inst.Deleted && inst.UsesRemaining > 0 && inst.IsChildOf(player.Backpack))
+                    { instrument = inst; break; }
+            }
+            if (instrument == null)
+            {
+                Disable(player);
+                player.SendMessage("가방에 사용 가능한 악기가 없어 자동 불협화음을 종료합니다.");
+                return;
+            }
+            // Same gates as Skills.UseSkill, then native targeting without sending a cursor.
+            if (!player.CheckAlive() || !player.Region.OnSkillUse(player, (int)SkillName.Discordance) ||
+                !player.AllowSkillUse(SkillName.Discordance)) return;
+
+            Retry[player] = DateTime.UtcNow.AddSeconds(1);
+            player.DisruptiveAction();
+            player.NextSkillTime = Core.TickCount + 1000;
+            new Discordance.DiscordanceTarget(player, instrument).Invoke(player, target);
+            // Native Discordance sets success/failure cooldowns and consumes the instrument.
+        }
+    }
 }
