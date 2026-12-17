@@ -67,6 +67,7 @@ namespace Server.Mobiles
             EventSink.Disconnected += OnDisconnected;
             Server.Commands.CommandSystem.Register("RecoverCorpse", AccessLevel.Player, RecoverOwnCorpse);
             Timer.DelayCall(TimeSpan.FromMilliseconds(750), TimeSpan.FromMilliseconds(750), TickGoldLoot);
+            Timer.DelayCall(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1), TickPetAssist);
         }
 
         private static void OnDisconnected(DisconnectedEventArgs args)
@@ -559,6 +560,75 @@ namespace Server.Mobiles
                 _nextLootSlowLog = Core.TickCount + 60000;
                 Console.WriteLine("AutoLootPerf: sweep took {0} ms.", watch.ElapsedMilliseconds);
             }
+        }
+
+        // Warmode is the explicit opt-in for weapon assistance, including manual pet orders.
+        // Reuse the native attack packet handler; no synthetic damage, movement or ammo bypass.
+        private static void TickPetAssist()
+        {
+            if (World.Saving || World.Loading || Core.Closing) return;
+            foreach (NetState state in NetState.Instances)
+            {
+                PlayerMobile owner = state.Mobile as PlayerMobile;
+                if (!ActiveOwner(state, owner) || owner == null || !owner.Alive ||
+                    !owner.Warmode || owner.Hidden || owner.Frozen || owner.Paralyzed ||
+                    owner.Map == null || owner.Map == Map.Internal || owner.Spell != null ||
+                    owner.Target != null || owner.Holding != null || owner.HasTrade ||
+                    owner.Backpack == null || BandageContext.GetContext(owner) != null ||
+                    !(owner.Weapon is BaseWeapon weapon)) continue;
+                try { AssistPetTarget(state, owner, weapon); }
+                catch (Exception ex)
+                {
+                    Console.WriteLine("PetAssist: {0}: {1}", owner.Serial, ex.GetType().Name);
+                }
+            }
+        }
+
+        private static void AssistPetTarget(NetState state, PlayerMobile owner, BaseWeapon weapon)
+        {
+            // Do not interfere with a manual PvP fight or a non-monster combatant.
+            Mobile current = owner.Combatant as Mobile;
+            if (current != null && current.Alive && !(current is BaseCreature)) return;
+            if (current is BaseCreature currentCreature && currentCreature.Alive &&
+                !IsSafeAttackTarget(owner, currentCreature, null)) return;
+
+            AutoHuntSession session;
+            lock (RateLimitLock) Sessions.TryGetValue(owner.Serial, out session);
+            if (session != null && (session.ExpiresAt <= DateTime.UtcNow ||
+                session.Map != owner.Map || !owner.InRange(session.Center, session.Radius))) return;
+
+            BaseCreature chosen = null;
+            IPooledEnumerable nearby = owner.Map.GetMobilesInRange(owner.Location, 14);
+            try
+            {
+                foreach (Mobile mobile in nearby)
+                {
+                    if (!(mobile is BaseCreature pet) || pet.Deleted || !pet.Alive ||
+                        !pet.Controlled || pet.ControlMaster != owner || pet.IsDeadPet ||
+                        pet.IsStabled || pet.Map != owner.Map ||
+                        pet.ControlOrder == OrderType.Stop || pet.ControlOrder == OrderType.Stay ||
+                        pet.ControlOrder == OrderType.Follow ||
+                        !(pet.Combatant is BaseCreature target) || target.IsDeadPet ||
+                        target.IsInvulnerable || target.Blessed ||
+                        !IsSafeAttackTarget(owner, target, pet) ||
+                        !owner.InRange(target, weapon.MaxRange)) continue;
+                    if (session != null && (!pet.InRange(session.Center, session.Radius) ||
+                        !target.InRange(session.Center, session.Radius))) continue;
+                    // Keep a shared target stable rather than switching between multiple pets.
+                    if (target == current) return;
+                    if (chosen == null || owner.GetDistanceToSqrt(target) < owner.GetDistanceToSqrt(chosen))
+                        chosen = target;
+                }
+            }
+            finally { nearby.Free(); }
+            if (chosen == null || AutoDiscordance.HasPendingPetCare(owner)) return;
+            if (!ActiveOwner(state, owner) || !owner.Warmode ||
+                !IsSafeAttackTarget(owner, chosen, null) ||
+                !owner.InRange(chosen, weapon.MaxRange)) return;
+
+            uint serial = unchecked((uint)(int)chosen.Serial);
+            DispatchSessionNative(state, new byte[] { 0x05, (byte)(serial >> 24),
+                (byte)(serial >> 16), (byte)(serial >> 8), (byte)serial });
         }
 
         private static long _nextLootSlowLog;
@@ -1622,6 +1692,24 @@ namespace Server.Mobiles
             return patient is BaseCreature pet && pet.Controlled && !pet.Summoned &&
                 !pet.IsStabled && !pet.IsDeadPet && pet.ControlMaster == healer &&
                 pet.HitsMax > 0 && pet.Hits * 100L <= pet.HitsMax * (long)PetHealPercent;
+        }
+
+        // A pending veterinary treatment gets first chance to start before a new attack.
+        // Missing bandages must not prevent the player from defending themselves.
+        internal static bool HasPendingPetCare(PlayerMobile player)
+        {
+            if (!PetCare.Contains(player) || player.Backpack == null ||
+                player.Backpack.GetAmount(typeof(Bandage)) <= 0) return false;
+            var nearby = player.GetMobilesInRange(AutoBleedCareRange);
+            try
+            {
+                foreach (Mobile mobile in nearby)
+                    if (mobile is BaseCreature pet && pet.Controlled && !pet.Summoned &&
+                        pet.ControlMaster == player && !pet.IsDeadPet && !pet.IsStabled &&
+                        NeedsCare(player, pet)) return true;
+            }
+            finally { nearby.Free(); }
+            return false;
         }
 
         private static bool TryEmergencyCare(PlayerMobile player)
