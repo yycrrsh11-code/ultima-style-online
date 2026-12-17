@@ -32,7 +32,7 @@ HELPER = """        // Unified merchant fallback: register concrete equipment ty
                 (typeof(BaseArmor).IsAssignableFrom(t) || typeof(BaseWeapon).IsAssignableFrom(t) ||
                  typeof(BaseJewel).IsAssignableFrom(t) || typeof(BaseClothing).IsAssignableFrom(t) ||
                  typeof(BaseTalisman).IsAssignableFrom(t) || typeof(Spellbook).IsAssignableFrom(t) ||
-                 typeof(BaseInstrument).IsAssignableFrom(t) || typeof(SpellScroll).IsAssignableFrom(t) || typeof(BaseDecorationArtifact).IsAssignableFrom(t) ||
+                 typeof(BaseInstrument).IsAssignableFrom(t) || typeof(BaseDecorationArtifact).IsAssignableFrom(t) ||
                  typeof(BaseDecorationContainerArtifact).IsAssignableFrom(t) ||
                  (typeof(Item).IsAssignableFrom(t) && typeof(IArtifact).IsAssignableFrom(t)))).ToArray());
 
@@ -153,7 +153,16 @@ def apply(root):
         start = native.index("{", native.index("public InternalSellInfo()")) + 1
         block = "\n                // Unified merchant sell tables v2 BEGIN\n"
         block += "".join(f"                Add(typeof({name}), {price});\n" for name, price in sorted(stock.items()))
-        block += "                AddUnifiedEquipmentFallback();\n                // Unified merchant sell tables v2 END\n"
+        block += """                AddUnifiedEquipmentFallback();
+                // Independent scroll registration: works with legacy equipment helpers.
+                foreach (Type scrollType in typeof(SpellScroll).Assembly.GetTypes())
+                {
+                    if (scrollType.IsClass && !scrollType.IsAbstract && !scrollType.ContainsGenericParameters &&
+                        typeof(SpellScroll).IsAssignableFrom(scrollType) && !IsInList(scrollType))
+                        Add(scrollType, 5);
+                }
+                // Unified merchant sell tables v2 END
+"""
         # Native entries execute last and retain the original prices/expansion logic.
         updated = native[:start] + block.rstrip("\n") + native[start:]
         p = vendor / (target + ".cs")
@@ -169,16 +178,6 @@ def apply(root):
             raise RuntimeError("Unexpected GenericSellInfo layout")
         s = s.replace(anchor, HELPER + anchor, 1)
         s = s.replace("if (item.QuestItem)", "if (item.QuestItem || (m_UnifiedMerchant && item.Nontransferable))")
-        p.write_text(s, encoding="utf-8")
-    # Migrate the existing installed helper as well as fresh installs. Preserve
-    # native explicit vendor prices; unlisted concrete spell scrolls default to 5 gold.
-    s = read(p)
-    old = "typeof(BaseInstrument).IsAssignableFrom(t) || typeof(BaseDecorationArtifact).IsAssignableFrom(t) ||"
-    new = "typeof(BaseInstrument).IsAssignableFrom(t) || typeof(SpellScroll).IsAssignableFrom(t) || typeof(BaseDecorationArtifact).IsAssignableFrom(t) ||"
-    if s.count(new) != 1:
-        if s.count(old) != 1:
-            raise RuntimeError("Unexpected unified merchant scroll fallback layout")
-        s = s.replace(old, new, 1)
         p.write_text(s, encoding="utf-8")
 
 if __name__ == "__main__":
