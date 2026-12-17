@@ -533,7 +533,7 @@ namespace Server.Custom
             if (!row.Dungeon || xml.Map != row.Map || xml.X != row.X || xml.Y != row.Y || xml.Z != row.Z ||
                 !xml.Running || xml.ExternalTriggering || xml.SpawnOnTrigger || xml.ProximityRange >= 0 ||
                 xml.SequentialSpawn >= 0 || !IsOrdinaryDungeon(xml.Map, xml.X, xml.Y, xml.Z, xml.SpawnObjects)) return;
-            TimeSpan min = TimeSpan.FromMinutes(3), max = TimeSpan.FromMinutes(4);
+            TimeSpan min = TimeSpan.FromMinutes(5), max = TimeSpan.FromMinutes(7);
             if (xml.MinDelay == min && xml.MaxDelay == max) return;
             if (xml.MaxDelay < min) xml.MaxDelay = max;
             xml.MinDelay = min;
@@ -663,8 +663,8 @@ namespace Server.Custom
                                     dungeon = false;
                                 else
                                 {
-                                    row["MinDelay"].InnerText = "3";
-                                    row["MaxDelay"].InnerText = "4";
+                                    row["MinDelay"].InnerText = "5";
+                                    row["MaxDelay"].InnerText = "7";
                                     row["DelayInSec"].InnerText = "False";
                                 }
                             }
