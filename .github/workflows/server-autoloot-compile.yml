@@ -41,6 +41,9 @@ jobs:
           python deployment/servuo/reliable_tcp_send_patch.py upstream --apply
           python deployment/servuo/graceful_save_patch.py upstream --apply
           python deployment/servuo/graceful_save_patch.py upstream --apply
+          python -m py_compile deployment/servuo/mobile_session_patch.py
+          python deployment/servuo/mobile_session_patch.py upstream --apply
+          python deployment/servuo/mobile_session_patch.py upstream --apply
           bash -n deployment/servuo/update.sh deployment/servuo/diagnose-stability.sh
           python -m unittest discover -s deployment/servuo/tests -p test_update_safety.py
           python deployment/servuo/taming_guard_patch.py upstream --apply
