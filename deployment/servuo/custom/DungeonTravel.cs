@@ -607,7 +607,8 @@ namespace Server.Custom
                 return;
 
             TownDestination town = _towns[index];
-            Map map = player.Map == Map.Felucca ? Map.Felucca : Map.Trammel;
+            // Town destinations are always on the safe Trammel facet, independent of origin.
+            Map map = Map.Trammel;
             bool britainReturn = index == 0 && IsDungeonReturnSource(player);
             Point3D target = index == 0 ? new Point3D(1601, 1568, 20) : new Point3D(town.X, town.Y, map.GetAverageZ(town.X, town.Y));
             TryTravelTo(player, town.Name, player.Alive ? 2000 : 0, target.X, target.Y, target.Z, map, true, britainReturn);
