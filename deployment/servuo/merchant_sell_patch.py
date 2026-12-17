@@ -125,15 +125,15 @@ def patch_archer_stock(vendor):
     for target in TARGETS:
         p = vendor / (target + ".cs")
         source = read(p)
-        source = re.sub(r"(?ms)^ *// Premium archer stock BEGIN\\n.*?^ *// Premium archer stock END\\n", "", source)
-        source = re.sub(r"(?ms)^// Premium archer item classes BEGIN\\n.*?^// Premium archer item classes END\\n?", "", source)
+        source = re.sub(r"(?ms)^ *// Premium archer stock BEGIN\n.*?^ *// Premium archer stock END\n", "", source)
+        source = re.sub(r"(?ms)^// Premium archer item classes BEGIN\n.*?^// Premium archer item classes END\n?", "", source)
         anchor = "public InternalBuyInfo()"
         if source.count(anchor) != 1:
             raise RuntimeError("Unexpected merchant buy list: " + target)
         start = source.index("{", source.index(anchor)) + 1
-        source = source[:start] + ARCHER_STOCK.rstrip("\\n") + source[start:]
+        source = source[:start] + ARCHER_STOCK.rstrip("\n") + source[start:]
         if target == "SBProvisioner":
-            source = source.rstrip() + "\\n" + ARCHER_TYPES
+            source = source.rstrip() + "\n" + ARCHER_TYPES
         p.write_text(source, encoding="utf-8")
 
 def apply(root):
