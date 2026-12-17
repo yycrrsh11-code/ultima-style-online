@@ -37,7 +37,7 @@ namespace Server.Custom
             if (File.Exists(Done)) return;
             try
             {
-                var player = World.FindMobile(new Serial(0x1AE)) as PlayerMobile;
+                var player = World.FindMobile((Serial)0x1AE) as PlayerMobile;
                 if (player == null || player.Deleted || player.NetState != null ||
                     !string.Equals(player.Name, "blackman", StringComparison.OrdinalIgnoreCase) ||
                     player.Account == null || !string.Equals(player.Account.Username, "yycrrsh", StringComparison.OrdinalIgnoreCase))
