@@ -391,6 +391,16 @@ namespace Server.Custom
                     Console.WriteLine("DungeonPortalAudit: {0} map={1} landing={2}", d.Name, d.Map, landing);
                 else
                     Console.WriteLine("DungeonPortalAudit: {0} map={1} requires landing review: {2}", d.Name, d.Map, anchor);
+                foreach (DungeonFloor floor in DungeonFloor.Find(d))
+                {
+                    if (!floor.Enabled)
+                    {
+                        Console.WriteLine("DungeonFloorAudit: {0} L{1} special/disabled", floor.Dungeon, floor.Level);
+                        continue;
+                    }
+                    bool ok = TryFindEntranceLanding(d.Map, floor.Anchor, false, out Point3D floorLanding, floor.Dungeon);
+                    Console.WriteLine("DungeonFloorAudit: {0} L{1} anchor={2} {3} landing={4}", floor.Dungeon, floor.Level, floor.Anchor, ok ? "OK" : "BLOCKED", floorLanding);
+                }
             }
         }
 
@@ -604,14 +614,28 @@ namespace Server.Custom
             DungeonDestination d = Destinations[index];
             if (d.Map != Map.Felucca || !IsNativeEntrance(d.Name, new Point3D(d.X, d.Y, d.Z)) ||
                 d.Name.IndexOf(floor.Dungeon, StringComparison.OrdinalIgnoreCase) < 0) return;
-            if (!Region.Find(floor.Anchor, d.Map).IsPartOf(floor.Dungeon) ||
-                Region.Find(floor.Anchor, d.Map).IsPartOf(typeof(Server.Engines.CannedEvil.ChampionSpawnRegion)))
+            if (!IsOrdinaryFloorRegion(d.Map, floor.Anchor, floor.Dungeon))
             {
                 player.SendMessage(38, "특수 구역 또는 잘못된 층 좌표입니다. 비용은 차감하지 않았습니다.");
                 return;
             }
             TryTravelTo(player, DungeonTravelGump.KoreanDungeonName(floor.Dungeon) + " " + floor.Level + "층",
                 d.Cost, floor.Anchor.X, floor.Anchor.Y, floor.Anchor.Z, d.Map, false, false, floor.Dungeon);
+        }
+
+        // Only the six registered ordinary Felucca dungeon regions may use the paid floor route.
+        private static bool IsOrdinaryFloorRegion(Map map, Point3D location, string dungeon = null)
+        {
+            if (map != Map.Felucca) return false;
+            Region region = Region.Find(location, map);
+            if (!region.IsPartOf<Server.Regions.DungeonRegion>() ||
+                region.IsPartOf(typeof(Server.Engines.CannedEvil.ChampionSpawnRegion))) return false;
+            // Wrong level 3 contains prison/quest mechanics; never bypass its restrictions.
+            if (region.IsPartOf("Wrong") && location.X >= 5687 && location.X < 5720 &&
+                location.Y >= 623 && location.Y < 667) return false;
+            if (dungeon != null) return region.IsPartOf(dungeon);
+            return region.IsPartOf("Wrong") || region.IsPartOf("Despise") || region.IsPartOf("Deceit") ||
+                region.IsPartOf("Covetous") || region.IsPartOf("Shame") || region.IsPartOf("Destard");
         }
 
         public static void TryTravelTown(PlayerMobile player, int index)
@@ -736,7 +760,11 @@ namespace Server.Custom
                     return;
                 }
 
-                if (!britainReturn && !SpellHelper.CheckTravel(player, TravelCheckType.RecallFrom))
+                // Native RecallFrom/RecallTo forbid ordinary Felucca dungeons. The paid
+                // floor menu is a separate teleport route, not a Recall spell.
+                TravelCheckType fromCheck = floorRegion != null && IsOrdinaryFloorRegion(player.Map, player.Location)
+                    ? TravelCheckType.TeleportFrom : TravelCheckType.RecallFrom;
+                if (!britainReturn && !SpellHelper.CheckTravel(player, fromCheck))
                 {
                     player.SendMessage(38, "현재 지역의 순간이동 제한으로 이동할 수 없습니다. 비용은 차감하지 않았습니다.");
                     return;
@@ -746,21 +774,21 @@ namespace Server.Custom
                 // before checking destination restrictions or withdrawing gold.
                 bool mineLanding = map == Map.Trammel && location == BeginnerServices.MineEntry;
                 bool entranceLanding = floorRegion != null || (!townTravel && IsNativeEntrance(name, location)) || (townTravel && name == "브리튼");
-                if ((mineLanding || entranceLanding) && !TryFindEntranceLanding(map, location, mineLanding || townTravel, out location))
+                if ((mineLanding || entranceLanding) && !TryFindEntranceLanding(map, location, mineLanding || townTravel, out location, floorRegion))
                 {
                     player.SendMessage(38, "던전 입구 주변에 안전한 이동 좌표가 없습니다. 비용은 차감하지 않았습니다.");
                     Console.WriteLine("DungeonPortalAudit: travel blocked {0} map={1} anchor={2},{3},{4}", name, map, x, y, z);
                     return;
                 }
 
-                if (floorRegion != null && (!Region.Find(location, map).IsPartOf(floorRegion)
-                    || Region.Find(location, map).IsPartOf(typeof(Server.Engines.CannedEvil.ChampionSpawnRegion))))
+                if (floorRegion != null && !IsOrdinaryFloorRegion(map, location, floorRegion))
                 {
                     player.SendMessage(38, "해당 층의 일반 사냥터 착지 위치를 확인할 수 없습니다. 비용은 차감하지 않았습니다.");
                     return;
                 }
 
-                if (!britainReturn && !SpellHelper.CheckTravel(player, map, location, TravelCheckType.RecallTo))
+                TravelCheckType toCheck = floorRegion != null ? TravelCheckType.TeleportTo : TravelCheckType.RecallTo;
+                if (!britainReturn && !SpellHelper.CheckTravel(player, map, location, toCheck))
                 {
                     player.SendMessage(38, "목적지의 순간이동 제한으로 이동할 수 없습니다. 비용은 차감하지 않았습니다.");
                     return;
@@ -818,11 +846,11 @@ namespace Server.Custom
             }
         }
 
-        internal static bool TryFindEntranceLanding(Map map, Point3D entrance, bool mine, out Point3D result)
+        internal static bool TryFindEntranceLanding(Map map, Point3D entrance, bool mine, out Point3D result, string floorRegion = null)
         {
             // Stay on the same side of the dungeon entrance and never land on a portal.
             Region entranceRegion = Region.Find(entrance, map);
-            for (int radius = 1; radius <= 6; radius++)
+            for (int radius = floorRegion != null ? 0 : 1; radius <= 6; radius++)
             {
                 for (int dx = -radius; dx <= radius; dx++)
                 {
@@ -844,9 +872,10 @@ namespace Server.Custom
                             if (Math.Abs(z - entrance.Z) > 8) continue;
                             Point3D candidate = new Point3D(x, y, z);
                             if (Region.Find(candidate, map) != entranceRegion ||
+                                (floorRegion != null && !IsOrdinaryFloorRegion(map, candidate, floorRegion)) ||
                                 !map.CanFit(candidate, 16, true, true) ||
                                 SpellHelper.CheckMulti(candidate, map)) continue;
-                            if (!mine && !map.LineOfSight(new Point3D(x, y, z + 10),
+                            if (!mine && radius != 0 && !map.LineOfSight(new Point3D(x, y, z + 10),
                                 new Point3D(entrance.X, entrance.Y, entrance.Z + 10))) continue;
                             bool portal = false;
                             foreach (NativePortal route in NativePortals)
@@ -2073,8 +2102,8 @@ namespace Server.Custom
             new DungeonFloor("Shame", 3, 5516, 142, 25, true, new string[] { "airelemental", "dullcopperelemental", "earthelemental", "eldergazer", "evilmage", "evilmagelord", "fireelemental", "kraken", "poisonelemental", "scorpion", "seaserpent", "waterelemental" }),
             new DungeonFloor("Shame", 4, 5876, 22, -10, true, new string[] { "airelemental", "bloodelemental", "earthelemental", "eldergazer", "evilmage", "evilmagelord", "fireelemental", "kraken", "scorpion", "seaserpent", "toxicelemental", "waterelemental" }),
             new DungeonFloor("Destard", 1, 5243, 1004, 0, true, new string[] { "dragon", "drake", "giantserpent", "greaterdragon", "waterelemental", "wyvern" }),
-            new DungeonFloor("Destard", 2, 5148, 805, 0, true, new string[] { "daemon", "drake", "evilmage", "shadowwyrm", "wyvern" }),
-            new DungeonFloor("Destard", 3, 5140, 983, 0, true, new string[] { "ancientwyrm", "fireelemental", "giantserpent", "wyvern" }),
+            new DungeonFloor("Destard", 2, 5152, 808, -19, true, new string[] { "daemon", "drake", "evilmage", "shadowwyrm", "wyvern" }),
+            new DungeonFloor("Destard", 3, 5134, 984, 17, true, new string[] { "ancientwyrm", "fireelemental", "giantserpent", "wyvern" }),
         };
         internal static List<DungeonFloor> Find(DungeonDestination d)
         {
