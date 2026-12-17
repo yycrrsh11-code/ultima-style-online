@@ -47,6 +47,17 @@ def apply(root):
             raise SystemExit("Unexpected pet loyalty layout: " + old[:100])
         source = source.replace(old, new, 1)
     loyalty_path.write_bytes(source.replace("\n", "\r\n" if b"\r\n" in raw else "\n").encode("utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8"))
+    # Native Ancient Wyrm taming, and remove only the pre-tame anger gate for farm-owned wild animals.
+    for rel, old, new in [["Scripts/Mobiles/Normal/AncientWyrm.cs","            SetSpecialAbility(SpecialAbility.DragonBreath);","            Tamable = true;\n            MinTameSkill = 110.0;\n            CurrentTameSkill = 110.0;\n            ControlSlotsMin = 5;\n            ControlSlotsMax = 5;\n            ControlSlots = 5;\n\n            SetSpecialAbility(SpecialAbility.DragonBreath);"],["Scripts/Skills/AnimalTaming.cs","else if (creature.CanAngerOnTame && 0.95 >= Utility.RandomDouble())","else if (creature.CanAngerOnTame && !Server.Custom.BritainTamingFarm.IsProtectedWild(creature) && 0.95 >= Utility.RandomDouble())"]]:
+        path = root / rel
+        raw = path.read_bytes()
+        source = raw.decode("utf-8-sig").replace("\r\n", "\n")
+        if source.count(new) != 1:
+            if source.count(old) != 1:
+                raise SystemExit("Unexpected wyrm/farm taming layout: " + rel)
+            source = source.replace(old, new, 1)
+            path.write_bytes(source.replace("\n", "\r\n" if b"\r\n" in raw else "\n").encode("utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8"))
+    print("Ancient Wyrm tamable at 110.0, five slots; farm anger gate disabled")
     print("Player pet feeding disabled; loyalty 100 and native delayed bonding without food")
     print("Pet training, stable and resurrection guards applied")
     print("Taming session and capacity guards applied")
