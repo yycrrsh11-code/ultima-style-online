@@ -36,6 +36,18 @@ def apply(root):
         planned[path] = (raw, source.replace(old, new, 1))
     for path, (raw, source) in planned.items():
         path.write_bytes(source.replace("\n", "\r\n" if b"\r\n" in raw else "\n").encode("utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8"))
+    # Keep player-owned, non-summoned pets fed and loyal without changing control skills.
+    loyalty_path = root / "Scripts/Mobiles/Normal/BaseCreature.cs"
+    raw = loyalty_path.read_bytes()
+    source = raw.decode("utf-8-sig").replace("\r\n", "\n")
+    for old, new in [["        [CommandProperty(AccessLevel.GameMaster)]\n        public int Loyalty { get { return m_Loyalty; } set { m_Loyalty = Math.Min(Math.Max(value, 0), MaxLoyalty); } }","        private bool PlayerPetNoFeeding { get { return Controlled && ControlMaster != null && ControlMaster.Player && !Summoned; } }\n\n        [CommandProperty(AccessLevel.GameMaster)]\n        public int Loyalty\n        {\n            get { return PlayerPetNoFeeding ? MaxLoyalty : m_Loyalty; }\n            set { m_Loyalty = PlayerPetNoFeeding ? MaxLoyalty : Math.Min(Math.Max(value, 0), MaxLoyalty); }\n        }"],["            chance -= (MaxLoyalty - m_Loyalty) * 10;","            chance -= (MaxLoyalty - Loyalty) * 10;"],["                                c.Loyalty -= (BaseCreature.MaxLoyalty / 10);","                                if (c.ControlMaster != null && c.ControlMaster.Player && !c.Summoned)\n                                {\n                                    c.Loyalty = BaseCreature.MaxLoyalty;\n                                    // No food needed even to start/finish bonding; retain native skill and time requirements.\n                                    Mobile master = c.ControlMaster;\n                                    if (c.IsBondable && !c.IsBonded && !c.IsDeadPet &&\n                                        (c.CurrentTameSkill <= 29.1 || master.Skills[SkillName.AnimalTaming].Base >= c.CurrentTameSkill ||\n                                         c.OverrideBondingReqs() || (Core.ML && master.Skills[SkillName.AnimalTaming].Value >= c.CurrentTameSkill)))\n                                    {\n                                        if (c.BondingBegin == DateTime.MinValue)\n                                            c.BondingBegin = DateTime.UtcNow;\n                                        else if (c.BondingBegin + c.BondingDelay <= DateTime.UtcNow)\n                                        {\n                                            c.IsBonded = true;\n                                            c.BondingBegin = DateTime.MinValue;\n                                            if (master.NetState != null) master.SendLocalizedMessage(1049666);\n                                        }\n                                    }\n                                }\n                                else\n                                    c.Loyalty -= (BaseCreature.MaxLoyalty / 10);"]]:
+        if source.count(new) == 1:
+            continue
+        if source.count(old) != 1:
+            raise SystemExit("Unexpected pet loyalty layout: " + old[:100])
+        source = source.replace(old, new, 1)
+    loyalty_path.write_bytes(source.replace("\n", "\r\n" if b"\r\n" in raw else "\n").encode("utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8"))
+    print("Player pet feeding disabled; loyalty 100 and native delayed bonding without food")
     print("Pet training, stable and resurrection guards applied")
     print("Taming session and capacity guards applied")
 
