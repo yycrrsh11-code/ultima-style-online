@@ -59,7 +59,7 @@ namespace Server.Custom
         public static void Initialize()
         {
             EnsureDefaults();
-            Timer.DelayCall(TimeSpan.FromSeconds(15), EnsureDeceitPortals);
+            Timer.DelayCall(TimeSpan.FromSeconds(15), EnsureDungeonPortals);
             OrdinaryArtifactDrops.Register();
             PetCare.Register();
             Convenience.Register();
@@ -67,29 +67,339 @@ namespace Server.Custom
             CommandSystem.Register("DungeonTravelAdmin", AccessLevel.Administrator, OpenAdminMenu);
         }
 
-        // Native pub57 Data/teleporters.csv: Deceit exterior and level-one exits.
-        private static void EnsureDeceitPortals()
+        private sealed class NativePortal
         {
-            int created = 0, enabled = 0, existing = 0, conflicts = 0;
-            foreach (Map map in new[] { Map.Felucca, Map.Trammel })
+            internal readonly string Dungeon;
+            internal readonly Map Map;
+            internal readonly Point3D Source, Destination;
+            internal NativePortal(string dungeon, Map map, int x, int y, int z, int dx, int dy, int dz)
             {
-                for (int i = 0; i < 3; i++)
-                {
-                    var outside = new Point3D(4110 + i, 430, 5);
-                    var inside = new Point3D(5187 + i, 639, 0);
-                    EnsureDeceitPortal(map, outside, inside, ref created, ref enabled, ref existing, ref conflicts);
-                    EnsureDeceitPortal(map, inside, outside, ref created, ref enabled, ref existing, ref conflicts);
-                }
-                EnsureDeceitPortal(map, new Point3D(5186, 639, 0), new Point3D(4110, 430, 5),
-                    ref created, ref enabled, ref existing, ref conflicts);
+                Dungeon = dungeon; Map = map;
+                Source = new Point3D(x, y, z); Destination = new Point3D(dx, dy, dz);
             }
-            Console.WriteLine("DeceitPortals: created={0}, enabled={1}, existing={2}, conflicts={3}",
-                created, enabled, existing, conflicts);
         }
 
-        private static void EnsureDeceitPortal(Map map, Point3D source, Point3D dest,
-            ref int created, ref int enabled, ref int existing, ref int conflicts)
+        // Pinned ServUO pub57 Data/teleporters.csv, restricted to ordinary
+        // entrance/exit and same-dungeon links. Cross-dungeon quest links excluded.
+        private static readonly NativePortal[] NativePortals =
         {
+            // Wrong: 38 directed routes from pinned upstream CSV.
+            new NativePortal("Wrong", Map.Felucca, 5824, 631, 5, 2041, 215, 14),
+            new NativePortal("Wrong", Map.Felucca, 2041, 215, 14, 5824, 631, 5),
+            new NativePortal("Wrong", Map.Felucca, 5825, 631, 5, 2043, 215, 14),
+            new NativePortal("Wrong", Map.Felucca, 2042, 215, 14, 5825, 631, 5),
+            new NativePortal("Wrong", Map.Felucca, 2043, 215, 14, 5825, 631, 5),
+            new NativePortal("Wrong", Map.Felucca, 5698, 662, 0, 5793, 527, 10),
+            new NativePortal("Wrong", Map.Trammel, 5824, 631, 5, 2041, 215, 14),
+            new NativePortal("Wrong", Map.Trammel, 2041, 215, 14, 5824, 631, 5),
+            new NativePortal("Wrong", Map.Trammel, 5825, 631, 5, 2043, 215, 14),
+            new NativePortal("Wrong", Map.Trammel, 2042, 215, 14, 5825, 631, 5),
+            new NativePortal("Wrong", Map.Trammel, 2043, 215, 14, 5825, 631, 5),
+            new NativePortal("Wrong", Map.Trammel, 5698, 662, 0, 5793, 527, 10),
+            new NativePortal("Wrong", Map.Trammel, 5827, 593, 0, 5690, 569, 25),
+            new NativePortal("Wrong", Map.Trammel, 5829, 593, 0, 5690, 569, 25),
+            new NativePortal("Wrong", Map.Trammel, 5871, 531, 15, 5690, 569, 25),
+            new NativePortal("Wrong", Map.Trammel, 5870, 530, 15, 5690, 569, 25),
+            new NativePortal("Wrong", Map.Trammel, 5871, 530, 15, 5690, 569, 25),
+            new NativePortal("Wrong", Map.Trammel, 5870, 531, 15, 5690, 569, 25),
+            new NativePortal("Wrong", Map.Trammel, 5867, 528, 15, 5703, 639, 0),
+            new NativePortal("Wrong", Map.Trammel, 5868, 528, 15, 5703, 639, 0),
+            new NativePortal("Wrong", Map.Trammel, 5868, 529, 15, 5703, 639, 0),
+            new NativePortal("Wrong", Map.Trammel, 5867, 529, 15, 5703, 639, 0),
+            new NativePortal("Wrong", Map.Trammel, 5705, 625, 0, 5703, 639, 0),
+            new NativePortal("Wrong", Map.Trammel, 5733, 554, 20, 5829, 595, 0),
+            new NativePortal("Wrong", Map.Trammel, 5690, 569, 25, 5829, 595, 0),
+            new NativePortal("Wrong", Map.Felucca, 5827, 593, 0, 5690, 569, 25),
+            new NativePortal("Wrong", Map.Felucca, 5829, 593, 0, 5690, 569, 25),
+            new NativePortal("Wrong", Map.Felucca, 5871, 531, 15, 5690, 569, 25),
+            new NativePortal("Wrong", Map.Felucca, 5870, 530, 15, 5690, 569, 25),
+            new NativePortal("Wrong", Map.Felucca, 5871, 530, 15, 5690, 569, 25),
+            new NativePortal("Wrong", Map.Felucca, 5870, 531, 15, 5690, 569, 25),
+            new NativePortal("Wrong", Map.Felucca, 5867, 528, 15, 5703, 639, 0),
+            new NativePortal("Wrong", Map.Felucca, 5868, 528, 15, 5703, 639, 0),
+            new NativePortal("Wrong", Map.Felucca, 5868, 529, 15, 5703, 639, 0),
+            new NativePortal("Wrong", Map.Felucca, 5867, 529, 15, 5703, 639, 0),
+            new NativePortal("Wrong", Map.Felucca, 5705, 625, 0, 5703, 639, 0),
+            new NativePortal("Wrong", Map.Felucca, 5733, 554, 20, 5829, 595, 0),
+            new NativePortal("Wrong", Map.Felucca, 5690, 569, 25, 5829, 595, 0),
+            // Despise: 45 directed routes from pinned upstream CSV.
+            new NativePortal("Despise", Map.Felucca, 5504, 569, 46, 5574, 628, 37),
+            new NativePortal("Despise", Map.Felucca, 5504, 570, 46, 5574, 629, 37),
+            new NativePortal("Despise", Map.Felucca, 5504, 571, 46, 5574, 630, 37),
+            new NativePortal("Despise", Map.Felucca, 5572, 632, 17, 5521, 672, 27),
+            new NativePortal("Despise", Map.Felucca, 5572, 633, 17, 5521, 673, 27),
+            new NativePortal("Despise", Map.Felucca, 5572, 634, 17, 5521, 674, 27),
+            new NativePortal("Despise", Map.Felucca, 5573, 628, 42, 5503, 569, 51),
+            new NativePortal("Despise", Map.Felucca, 5573, 629, 42, 5503, 570, 51),
+            new NativePortal("Despise", Map.Felucca, 5573, 630, 42, 5503, 571, 51),
+            new NativePortal("Despise", Map.Felucca, 5588, 632, 30, 1296, 1082, 0),
+            new NativePortal("Despise", Map.Felucca, 1296, 1082, 0, 5588, 632, 30),
+            new NativePortal("Despise", Map.Felucca, 5588, 630, 30, 1296, 1080, 0),
+            new NativePortal("Despise", Map.Felucca, 1296, 1080, 0, 5588, 630, 30),
+            new NativePortal("Despise", Map.Felucca, 5588, 631, 30, 1296, 1081, 0),
+            new NativePortal("Despise", Map.Felucca, 1296, 1081, 0, 5588, 631, 30),
+            new NativePortal("Despise", Map.Felucca, 5522, 672, 32, 5573, 632, 22),
+            new NativePortal("Despise", Map.Felucca, 5522, 673, 32, 5573, 633, 22),
+            new NativePortal("Despise", Map.Felucca, 5522, 674, 32, 5573, 634, 22),
+            new NativePortal("Despise", Map.Felucca, 5386, 756, -8, 5408, 859, 47),
+            new NativePortal("Despise", Map.Felucca, 5386, 757, -8, 5408, 860, 47),
+            new NativePortal("Despise", Map.Felucca, 5386, 755, -8, 5408, 858, 47),
+            new NativePortal("Despise", Map.Felucca, 5409, 860, 52, 5387, 757, -3),
+            new NativePortal("Despise", Map.Felucca, 5409, 858, 52, 5387, 755, -3),
+            new NativePortal("Despise", Map.Felucca, 5409, 859, 52, 5387, 756, -3),
+            new NativePortal("Despise", Map.Trammel, 5504, 569, 46, 5574, 628, 37),
+            new NativePortal("Despise", Map.Trammel, 5504, 570, 46, 5574, 629, 37),
+            new NativePortal("Despise", Map.Trammel, 5504, 571, 46, 5574, 630, 37),
+            new NativePortal("Despise", Map.Trammel, 5572, 632, 17, 5521, 672, 27),
+            new NativePortal("Despise", Map.Trammel, 5572, 633, 17, 5521, 673, 27),
+            new NativePortal("Despise", Map.Trammel, 5572, 634, 17, 5521, 674, 27),
+            new NativePortal("Despise", Map.Trammel, 5573, 628, 42, 5503, 569, 51),
+            new NativePortal("Despise", Map.Trammel, 5573, 629, 42, 5503, 570, 51),
+            new NativePortal("Despise", Map.Trammel, 5573, 630, 42, 5503, 571, 51),
+            new NativePortal("Despise", Map.Trammel, 5588, 632, 30, 1296, 1082, 0),
+            new NativePortal("Despise", Map.Trammel, 1296, 1082, 0, 5588, 632, 30),
+            new NativePortal("Despise", Map.Trammel, 5588, 630, 30, 1296, 1080, 0),
+            new NativePortal("Despise", Map.Trammel, 1296, 1080, 0, 5588, 630, 30),
+            new NativePortal("Despise", Map.Trammel, 5588, 631, 30, 1296, 1081, 0),
+            new NativePortal("Despise", Map.Trammel, 1296, 1081, 0, 5588, 631, 30),
+            new NativePortal("Despise", Map.Trammel, 5522, 672, 32, 5573, 632, 22),
+            new NativePortal("Despise", Map.Trammel, 5522, 673, 32, 5573, 633, 22),
+            new NativePortal("Despise", Map.Trammel, 5522, 674, 32, 5573, 634, 22),
+            new NativePortal("Despise", Map.Trammel, 5386, 756, -8, 5408, 859, 47),
+            new NativePortal("Despise", Map.Trammel, 5386, 757, -8, 5408, 860, 47),
+            new NativePortal("Despise", Map.Trammel, 5386, 755, -8, 5408, 858, 47),
+            // Deceit: 38 directed routes from pinned upstream CSV.
+            new NativePortal("Deceit", Map.Felucca, 4110, 430, 5, 5187, 639, 0),
+            new NativePortal("Deceit", Map.Felucca, 4111, 430, 5, 5188, 639, 0),
+            new NativePortal("Deceit", Map.Felucca, 4112, 430, 5, 5189, 639, 0),
+            new NativePortal("Deceit", Map.Felucca, 5187, 639, 0, 4110, 430, 5),
+            new NativePortal("Deceit", Map.Felucca, 5188, 639, 0, 4111, 430, 5),
+            new NativePortal("Deceit", Map.Felucca, 5189, 639, 0, 4112, 430, 5),
+            new NativePortal("Deceit", Map.Felucca, 5216, 586, -13, 5304, 533, 2),
+            new NativePortal("Deceit", Map.Felucca, 5217, 586, -13, 5305, 533, 2),
+            new NativePortal("Deceit", Map.Felucca, 5218, 586, -13, 5306, 533, 2),
+            new NativePortal("Deceit", Map.Felucca, 5304, 532, 7, 5216, 585, -8),
+            new NativePortal("Deceit", Map.Felucca, 5305, 532, 7, 5217, 585, -8),
+            new NativePortal("Deceit", Map.Felucca, 5306, 532, 7, 5218, 585, -8),
+            new NativePortal("Deceit", Map.Felucca, 5218, 761, -28, 5305, 651, 7),
+            new NativePortal("Deceit", Map.Felucca, 5219, 761, -28, 5306, 651, 7),
+            new NativePortal("Deceit", Map.Felucca, 5305, 650, 12, 5218, 760, -23),
+            new NativePortal("Deceit", Map.Felucca, 5306, 650, 12, 5219, 760, -23),
+            new NativePortal("Deceit", Map.Felucca, 5346, 578, 5, 5137, 649, 5),
+            new NativePortal("Deceit", Map.Felucca, 5137, 649, 5, 5346, 578, 5),
+            new NativePortal("Deceit", Map.Felucca, 5186, 639, 0, 4110, 430, 5),
+            new NativePortal("Deceit", Map.Trammel, 4110, 430, 5, 5187, 639, 0),
+            new NativePortal("Deceit", Map.Trammel, 4111, 430, 5, 5188, 639, 0),
+            new NativePortal("Deceit", Map.Trammel, 4112, 430, 5, 5189, 639, 0),
+            new NativePortal("Deceit", Map.Trammel, 5187, 639, 0, 4110, 430, 5),
+            new NativePortal("Deceit", Map.Trammel, 5188, 639, 0, 4111, 430, 5),
+            new NativePortal("Deceit", Map.Trammel, 5189, 639, 0, 4112, 430, 5),
+            new NativePortal("Deceit", Map.Trammel, 5216, 586, -13, 5304, 533, 2),
+            new NativePortal("Deceit", Map.Trammel, 5217, 586, -13, 5305, 533, 2),
+            new NativePortal("Deceit", Map.Trammel, 5218, 586, -13, 5306, 533, 2),
+            new NativePortal("Deceit", Map.Trammel, 5304, 532, 7, 5216, 585, -8),
+            new NativePortal("Deceit", Map.Trammel, 5305, 532, 7, 5217, 585, -8),
+            new NativePortal("Deceit", Map.Trammel, 5306, 532, 7, 5218, 585, -8),
+            new NativePortal("Deceit", Map.Trammel, 5218, 761, -28, 5305, 651, 7),
+            new NativePortal("Deceit", Map.Trammel, 5219, 761, -28, 5306, 651, 7),
+            new NativePortal("Deceit", Map.Trammel, 5305, 650, 12, 5218, 760, -23),
+            new NativePortal("Deceit", Map.Trammel, 5306, 650, 12, 5219, 760, -23),
+            new NativePortal("Deceit", Map.Trammel, 5346, 578, 5, 5137, 649, 5),
+            new NativePortal("Deceit", Map.Trammel, 5137, 649, 5, 5346, 578, 5),
+            new NativePortal("Deceit", Map.Trammel, 5186, 639, 0, 4110, 430, 5),
+            // Covetous: 80 directed routes from pinned upstream CSV.
+            new NativePortal("Covetous", Map.Felucca, 2498, 916, 0, 5455, 1864, 0),
+            new NativePortal("Covetous", Map.Felucca, 5455, 1864, 0, 2498, 916, 0),
+            new NativePortal("Covetous", Map.Felucca, 2499, 916, 0, 5456, 1864, 0),
+            new NativePortal("Covetous", Map.Felucca, 5456, 1864, 0, 2499, 916, 0),
+            new NativePortal("Covetous", Map.Felucca, 2500, 916, 0, 5457, 1864, 0),
+            new NativePortal("Covetous", Map.Felucca, 5457, 1864, 0, 2500, 916, 0),
+            new NativePortal("Covetous", Map.Felucca, 2384, 836, 0, 5615, 1996, 0),
+            new NativePortal("Covetous", Map.Felucca, 5615, 1996, 0, 2384, 836, 0),
+            new NativePortal("Covetous", Map.Felucca, 2384, 837, 0, 5615, 1997, 0),
+            new NativePortal("Covetous", Map.Felucca, 5615, 1997, 0, 2384, 837, 0),
+            new NativePortal("Covetous", Map.Felucca, 2384, 838, 0, 5615, 1998, 0),
+            new NativePortal("Covetous", Map.Felucca, 5615, 1998, 0, 2384, 838, 0),
+            new NativePortal("Covetous", Map.Felucca, 2420, 883, 0, 5392, 1959, 0),
+            new NativePortal("Covetous", Map.Felucca, 5392, 1959, 0, 2420, 883, 0),
+            new NativePortal("Covetous", Map.Felucca, 2421, 883, 0, 5393, 1959, 0),
+            new NativePortal("Covetous", Map.Felucca, 5393, 1959, 0, 2421, 883, 0),
+            new NativePortal("Covetous", Map.Felucca, 2422, 883, 0, 5394, 1959, 0),
+            new NativePortal("Covetous", Map.Felucca, 5394, 1959, 0, 2422, 883, 0),
+            new NativePortal("Covetous", Map.Felucca, 2455, 858, 0, 5388, 2027, 0),
+            new NativePortal("Covetous", Map.Felucca, 5388, 2027, 0, 2455, 858, 0),
+            new NativePortal("Covetous", Map.Felucca, 2456, 858, 0, 5389, 2027, 0),
+            new NativePortal("Covetous", Map.Felucca, 5389, 2027, 0, 2456, 858, 0),
+            new NativePortal("Covetous", Map.Felucca, 2457, 858, 0, 5390, 2027, 0),
+            new NativePortal("Covetous", Map.Felucca, 5390, 2027, 0, 2457, 858, 0),
+            new NativePortal("Covetous", Map.Felucca, 2544, 850, 0, 5578, 1927, 0),
+            new NativePortal("Covetous", Map.Felucca, 5578, 1927, 0, 2544, 850, 0),
+            new NativePortal("Covetous", Map.Felucca, 2545, 850, 0, 5579, 1927, 0),
+            new NativePortal("Covetous", Map.Felucca, 5579, 1927, 0, 2545, 850, 0),
+            new NativePortal("Covetous", Map.Felucca, 2546, 850, 0, 5580, 1927, 0),
+            new NativePortal("Covetous", Map.Felucca, 5580, 1927, 0, 2546, 850, 0),
+            new NativePortal("Covetous", Map.Felucca, 5551, 1805, 12, 5556, 1825, -3),
+            new NativePortal("Covetous", Map.Felucca, 5552, 1805, 12, 5557, 1825, -3),
+            new NativePortal("Covetous", Map.Felucca, 5553, 1805, 12, 5557, 1825, -3),
+            new NativePortal("Covetous", Map.Felucca, 5556, 1826, -10, 5551, 1806, 7),
+            new NativePortal("Covetous", Map.Felucca, 5557, 1826, -10, 5552, 1806, 7),
+            new NativePortal("Covetous", Map.Felucca, 5466, 1804, 12, 5593, 1840, -3),
+            new NativePortal("Covetous", Map.Felucca, 5466, 1805, 12, 5593, 1841, -3),
+            new NativePortal("Covetous", Map.Felucca, 5466, 1806, 12, 5593, 1842, -3),
+            new NativePortal("Covetous", Map.Felucca, 5594, 1840, -8, 5467, 1804, 7),
+            new NativePortal("Covetous", Map.Felucca, 5594, 1841, -8, 5467, 1805, 7),
+            new NativePortal("Covetous", Map.Trammel, 2498, 916, 0, 5455, 1864, 0),
+            new NativePortal("Covetous", Map.Trammel, 5455, 1864, 0, 2498, 916, 0),
+            new NativePortal("Covetous", Map.Trammel, 2499, 916, 0, 5456, 1864, 0),
+            new NativePortal("Covetous", Map.Trammel, 5456, 1864, 0, 2499, 916, 0),
+            new NativePortal("Covetous", Map.Trammel, 2500, 916, 0, 5457, 1864, 0),
+            new NativePortal("Covetous", Map.Trammel, 5457, 1864, 0, 2500, 916, 0),
+            new NativePortal("Covetous", Map.Trammel, 2384, 836, 0, 5615, 1996, 0),
+            new NativePortal("Covetous", Map.Trammel, 5615, 1996, 0, 2384, 836, 0),
+            new NativePortal("Covetous", Map.Trammel, 2384, 837, 0, 5615, 1997, 0),
+            new NativePortal("Covetous", Map.Trammel, 5615, 1997, 0, 2384, 837, 0),
+            new NativePortal("Covetous", Map.Trammel, 2384, 838, 0, 5615, 1998, 0),
+            new NativePortal("Covetous", Map.Trammel, 5615, 1998, 0, 2384, 838, 0),
+            new NativePortal("Covetous", Map.Trammel, 2420, 883, 0, 5392, 1959, 0),
+            new NativePortal("Covetous", Map.Trammel, 5392, 1959, 0, 2420, 883, 0),
+            new NativePortal("Covetous", Map.Trammel, 2421, 883, 0, 5393, 1959, 0),
+            new NativePortal("Covetous", Map.Trammel, 5393, 1959, 0, 2421, 883, 0),
+            new NativePortal("Covetous", Map.Trammel, 2422, 883, 0, 5394, 1959, 0),
+            new NativePortal("Covetous", Map.Trammel, 5394, 1959, 0, 2422, 883, 0),
+            new NativePortal("Covetous", Map.Trammel, 2455, 858, 0, 5388, 2027, 0),
+            new NativePortal("Covetous", Map.Trammel, 5388, 2027, 0, 2455, 858, 0),
+            new NativePortal("Covetous", Map.Trammel, 2456, 858, 0, 5389, 2027, 0),
+            new NativePortal("Covetous", Map.Trammel, 5389, 2027, 0, 2456, 858, 0),
+            new NativePortal("Covetous", Map.Trammel, 2457, 858, 0, 5390, 2027, 0),
+            new NativePortal("Covetous", Map.Trammel, 5390, 2027, 0, 2457, 858, 0),
+            new NativePortal("Covetous", Map.Trammel, 2544, 850, 0, 5578, 1927, 0),
+            new NativePortal("Covetous", Map.Trammel, 5578, 1927, 0, 2544, 850, 0),
+            new NativePortal("Covetous", Map.Trammel, 2545, 850, 0, 5579, 1927, 0),
+            new NativePortal("Covetous", Map.Trammel, 5579, 1927, 0, 2545, 850, 0),
+            new NativePortal("Covetous", Map.Trammel, 2546, 850, 0, 5580, 1927, 0),
+            new NativePortal("Covetous", Map.Trammel, 5580, 1927, 0, 2546, 850, 0),
+            new NativePortal("Covetous", Map.Trammel, 5551, 1805, 12, 5556, 1825, -3),
+            new NativePortal("Covetous", Map.Trammel, 5552, 1805, 12, 5557, 1825, -3),
+            new NativePortal("Covetous", Map.Trammel, 5553, 1805, 12, 5557, 1825, -3),
+            new NativePortal("Covetous", Map.Trammel, 5556, 1826, -10, 5551, 1806, 7),
+            new NativePortal("Covetous", Map.Trammel, 5557, 1826, -10, 5552, 1806, 7),
+            new NativePortal("Covetous", Map.Trammel, 5466, 1804, 12, 5593, 1840, -3),
+            new NativePortal("Covetous", Map.Trammel, 5466, 1805, 12, 5593, 1841, -3),
+            new NativePortal("Covetous", Map.Trammel, 5466, 1806, 12, 5593, 1842, -3),
+            new NativePortal("Covetous", Map.Trammel, 5594, 1840, -8, 5467, 1804, 7),
+            new NativePortal("Covetous", Map.Trammel, 5594, 1841, -8, 5467, 1805, 7),
+            // Shame: 28 directed routes from pinned upstream CSV.
+            new NativePortal("Shame", Map.Felucca, 512, 1559, 0, 5394, 127, 0),
+            new NativePortal("Shame", Map.Felucca, 5394, 127, 0, 512, 1559, 0),
+            new NativePortal("Shame", Map.Felucca, 513, 1559, 0, 5395, 127, 0),
+            new NativePortal("Shame", Map.Felucca, 5395, 127, 0, 513, 1559, 0),
+            new NativePortal("Shame", Map.Felucca, 514, 1559, 0, 5396, 127, 0),
+            new NativePortal("Shame", Map.Felucca, 5396, 127, 0, 514, 1559, 0),
+            new NativePortal("Shame", Map.Felucca, 5490, 19, -25, 5514, 10, 5),
+            new NativePortal("Shame", Map.Felucca, 5514, 10, 5, 5490, 19, -25),
+            new NativePortal("Shame", Map.Felucca, 5875, 19, -5, 5507, 162, 5),
+            new NativePortal("Shame", Map.Felucca, 5507, 162, 5, 5875, 19, -5),
+            new NativePortal("Shame", Map.Felucca, 5604, 102, 5, 5514, 147, 25),
+            new NativePortal("Shame", Map.Felucca, 5514, 147, 25, 5604, 102, 5),
+            new NativePortal("Shame", Map.Felucca, 5513, 176, 5, 5540, 187, 0),
+            new NativePortal("Shame", Map.Felucca, 5538, 170, 5, 5517, 176, 0),
+            new NativePortal("Shame", Map.Trammel, 512, 1559, 0, 5394, 127, 0),
+            new NativePortal("Shame", Map.Trammel, 5394, 127, 0, 512, 1559, 0),
+            new NativePortal("Shame", Map.Trammel, 513, 1559, 0, 5395, 127, 0),
+            new NativePortal("Shame", Map.Trammel, 5395, 127, 0, 513, 1559, 0),
+            new NativePortal("Shame", Map.Trammel, 514, 1559, 0, 5396, 127, 0),
+            new NativePortal("Shame", Map.Trammel, 5396, 127, 0, 514, 1559, 0),
+            new NativePortal("Shame", Map.Trammel, 5490, 19, -25, 5514, 10, 5),
+            new NativePortal("Shame", Map.Trammel, 5514, 10, 5, 5490, 19, -25),
+            new NativePortal("Shame", Map.Trammel, 5875, 19, -5, 5507, 162, 5),
+            new NativePortal("Shame", Map.Trammel, 5507, 162, 5, 5875, 19, -5),
+            new NativePortal("Shame", Map.Trammel, 5604, 102, 5, 5514, 147, 25),
+            new NativePortal("Shame", Map.Trammel, 5514, 147, 25, 5604, 102, 5),
+            new NativePortal("Shame", Map.Trammel, 5513, 176, 5, 5540, 187, 0),
+            new NativePortal("Shame", Map.Trammel, 5538, 170, 5, 5517, 176, 0),
+            // Destard: 44 directed routes from pinned upstream CSV.
+            new NativePortal("Destard", Map.Felucca, 5242, 1007, 0, 1175, 2635, 0),
+            new NativePortal("Destard", Map.Felucca, 1175, 2635, 0, 5242, 1007, 0),
+            new NativePortal("Destard", Map.Felucca, 5243, 1007, 0, 1176, 2635, 0),
+            new NativePortal("Destard", Map.Felucca, 1176, 2635, 0, 5243, 1007, 0),
+            new NativePortal("Destard", Map.Felucca, 5244, 1007, 0, 1177, 2635, 0),
+            new NativePortal("Destard", Map.Felucca, 1177, 2635, 0, 5244, 1007, 0),
+            new NativePortal("Destard", Map.Felucca, 5142, 797, 22, 5129, 908, -23),
+            new NativePortal("Destard", Map.Felucca, 5143, 797, 22, 5130, 908, -23),
+            new NativePortal("Destard", Map.Felucca, 5144, 797, 22, 5131, 908, -23),
+            new NativePortal("Destard", Map.Felucca, 5145, 797, 22, 5132, 908, -23),
+            new NativePortal("Destard", Map.Felucca, 5153, 808, -25, 5134, 984, 17),
+            new NativePortal("Destard", Map.Felucca, 5153, 809, -25, 5134, 985, 17),
+            new NativePortal("Destard", Map.Felucca, 5153, 810, -25, 5134, 986, 17),
+            new NativePortal("Destard", Map.Felucca, 5153, 811, -25, 5134, 987, 17),
+            new NativePortal("Destard", Map.Felucca, 5129, 909, -28, 5142, 798, 17),
+            new NativePortal("Destard", Map.Felucca, 5130, 909, -28, 5143, 798, 17),
+            new NativePortal("Destard", Map.Felucca, 5131, 909, -28, 5144, 798, 17),
+            new NativePortal("Destard", Map.Felucca, 5132, 909, -28, 5145, 798, 17),
+            new NativePortal("Destard", Map.Felucca, 5133, 984, 22, 5152, 808, -19),
+            new NativePortal("Destard", Map.Felucca, 5133, 985, 22, 5152, 809, -19),
+            new NativePortal("Destard", Map.Felucca, 5133, 986, 22, 5152, 810, -19),
+            new NativePortal("Destard", Map.Felucca, 5133, 987, 22, 5152, 811, -19),
+            new NativePortal("Destard", Map.Trammel, 5242, 1007, 0, 1175, 2635, 0),
+            new NativePortal("Destard", Map.Trammel, 1175, 2635, 0, 5242, 1007, 0),
+            new NativePortal("Destard", Map.Trammel, 5243, 1007, 0, 1176, 2635, 0),
+            new NativePortal("Destard", Map.Trammel, 1176, 2635, 0, 5243, 1007, 0),
+            new NativePortal("Destard", Map.Trammel, 5244, 1007, 0, 1177, 2635, 0),
+            new NativePortal("Destard", Map.Trammel, 1177, 2635, 0, 5244, 1007, 0),
+            new NativePortal("Destard", Map.Trammel, 5142, 797, 22, 5129, 908, -23),
+            new NativePortal("Destard", Map.Trammel, 5143, 797, 22, 5130, 908, -23),
+            new NativePortal("Destard", Map.Trammel, 5144, 797, 22, 5131, 908, -23),
+            new NativePortal("Destard", Map.Trammel, 5145, 797, 22, 5132, 908, -23),
+            new NativePortal("Destard", Map.Trammel, 5153, 808, -25, 5134, 984, 17),
+            new NativePortal("Destard", Map.Trammel, 5153, 809, -25, 5134, 985, 17),
+            new NativePortal("Destard", Map.Trammel, 5153, 810, -25, 5134, 986, 17),
+            new NativePortal("Destard", Map.Trammel, 5153, 811, -25, 5134, 987, 17),
+            new NativePortal("Destard", Map.Trammel, 5129, 909, -28, 5142, 798, 17),
+            new NativePortal("Destard", Map.Trammel, 5130, 909, -28, 5143, 798, 17),
+            new NativePortal("Destard", Map.Trammel, 5131, 909, -28, 5144, 798, 17),
+            new NativePortal("Destard", Map.Trammel, 5132, 909, -28, 5145, 798, 17),
+            new NativePortal("Destard", Map.Trammel, 5133, 984, 22, 5152, 808, -19),
+            new NativePortal("Destard", Map.Trammel, 5133, 985, 22, 5152, 809, -19),
+            new NativePortal("Destard", Map.Trammel, 5133, 986, 22, 5152, 810, -19),
+            new NativePortal("Destard", Map.Trammel, 5133, 987, 22, 5152, 811, -19),
+            // Haven: 2 directed routes from pinned upstream CSV.
+            new NativePortal("Haven", Map.Trammel, 3508, 2777, 26, 5912, 355, 0),
+            new NativePortal("Haven", Map.Trammel, 5912, 355, 0, 3508, 2777, 26),
+        };
+
+        private static void EnsureDungeonPortals()
+        {
+            var totals = new Dictionary<string, int[]>();
+            foreach (NativePortal route in NativePortals)
+            {
+                if (!totals.TryGetValue(route.Dungeon, out int[] count))
+                    totals[route.Dungeon] = count = new int[4];
+                try { count[EnsureNativePortal(route)]++; }
+                catch (Exception ex)
+                {
+                    count[3]++;
+                    Console.WriteLine("DungeonPortalAudit: {0} {1} {2}: {3}", route.Dungeon, route.Map, route.Source, ex.Message);
+                }
+            }
+            foreach (var entry in totals)
+                Console.WriteLine("DungeonPortalAudit: {0} created={1} enabled={2} existing={3} conflict={4}",
+                    entry.Key, entry.Value[0], entry.Value[1], entry.Value[2], entry.Value[3]);
+            foreach (DungeonDestination d in Destinations)
+            {
+                var anchor = new Point3D(d.X, d.Y, d.Z);
+                if (IsNativeEntrance(d.Name, anchor) && TryFindEntranceLanding(d.Map, anchor, false, out Point3D landing))
+                    Console.WriteLine("DungeonPortalAudit: {0} map={1} landing={2}", d.Name, d.Map, landing);
+                else
+                    Console.WriteLine("DungeonPortalAudit: {0} map={1} requires landing review: {2}", d.Name, d.Map, anchor);
+            }
+        }
+
+        // Preserve existing custom/quest portals and all non-portal world objects.
+        // A conflict is logged rather than silently overriding an operator's route.
+        private static int EnsureNativePortal(NativePortal route)
+        {
+            Map map = route.Map;
+            Point3D source = route.Source, dest = route.Destination;
             Teleporter matching = null;
             bool conflict = false;
             var items = map.GetItemsInRange(source, 0);
@@ -109,23 +419,46 @@ namespace Server.Custom
                 }
             }
             finally { items.Free(); }
-
             if (conflict)
             {
-                conflicts++;
-                Console.WriteLine("DeceitPortals: existing conflicting portal at {0} on {1}; left unchanged.", source, map);
-                return;
+                Console.WriteLine("DungeonPortalAudit: conflict {0} {1} {2} -> {3}; preserved.", route.Dungeon, map, source, dest);
+                return 3;
             }
             if (matching != null)
             {
-                if (!matching.Active) { matching.Active = true; enabled++; }
-                else existing++;
-                return;
+                if (!matching.Active) { matching.Active = true; return 1; }
+                return 2;
             }
+            new Teleporter(dest, map).MoveToWorld(source, map);
+            return 0;
+        }
 
-            var newPortal = new Teleporter(dest, map);
-            newPortal.MoveToWorld(source, map);
-            created++;
+        private static Point3D NormalizeEntrance(string name, Point3D point)
+        {
+            if (name.IndexOf("Wrong", StringComparison.OrdinalIgnoreCase) >= 0 && point == new Point3D(2043, 238, 10))
+                return new Point3D(2042, 215, 14);
+            if (name.IndexOf("Despise", StringComparison.OrdinalIgnoreCase) >= 0 && point == new Point3D(1293, 1080, 0))
+                return new Point3D(1296, 1081, 0);
+            if (name.IndexOf("Deceit", StringComparison.OrdinalIgnoreCase) >= 0 && point == new Point3D(4111, 432, 5))
+                return new Point3D(4111, 430, 5);
+            if (name.IndexOf("Covetous", StringComparison.OrdinalIgnoreCase) >= 0 && point == new Point3D(2499, 919, 0))
+                return new Point3D(2499, 916, 0);
+            if (name.IndexOf("Shame", StringComparison.OrdinalIgnoreCase) >= 0 && point == new Point3D(514, 1564, 0))
+                return new Point3D(513, 1559, 0);
+            if (name.IndexOf("Destard", StringComparison.OrdinalIgnoreCase) >= 0 && point == new Point3D(1176, 2639, 0))
+                return new Point3D(1176, 2635, 0);
+            return point;
+        }
+
+        internal static bool IsNativeEntrance(string name, Point3D point)
+        {
+            if (name.IndexOf("Wrong", StringComparison.OrdinalIgnoreCase) >= 0 && point == new Point3D(2042, 215, 14)) return true;
+            if (name.IndexOf("Despise", StringComparison.OrdinalIgnoreCase) >= 0 && point == new Point3D(1296, 1081, 0)) return true;
+            if (name.IndexOf("Deceit", StringComparison.OrdinalIgnoreCase) >= 0 && point == new Point3D(4111, 430, 5)) return true;
+            if (name.IndexOf("Covetous", StringComparison.OrdinalIgnoreCase) >= 0 && point == new Point3D(2499, 916, 0)) return true;
+            if (name.IndexOf("Shame", StringComparison.OrdinalIgnoreCase) >= 0 && point == new Point3D(513, 1559, 0)) return true;
+            if (name.IndexOf("Destard", StringComparison.OrdinalIgnoreCase) >= 0 && point == new Point3D(1176, 2635, 0)) return true;
+            return false;
         }
 
         private static void EnsureDefaults()
@@ -135,12 +468,12 @@ namespace Server.Custom
 
             _destinations = new List<DungeonDestination>
             {
-                new DungeonDestination("Wrong 입구", DungeonCost(0), 2043, 238, 10, Map.Felucca, "입문"),
-                new DungeonDestination("Despise 입구", DungeonCost(1), 1293, 1080, 0, Map.Felucca, "초급"),
-                new DungeonDestination("Deceit 입구", DungeonCost(2), 4111, 432, 5, Map.Felucca, "중급"),
-                new DungeonDestination("Covetous 입구", DungeonCost(3), 2499, 919, 0, Map.Felucca, "상급"),
-                new DungeonDestination("Shame 입구", DungeonCost(4), 514, 1564, 0, Map.Felucca, "최상급"),
-                new DungeonDestination("Destard 입구", DungeonCost(5), 1176, 2639, 0, Map.Felucca, "최고난도")
+                new DungeonDestination("Wrong 입구", DungeonCost(0), 2042, 215, 14, Map.Felucca, "입문"),
+                new DungeonDestination("Despise 입구", DungeonCost(1), 1296, 1081, 0, Map.Felucca, "초급"),
+                new DungeonDestination("Deceit 입구", DungeonCost(2), 4111, 430, 5, Map.Felucca, "중급"),
+                new DungeonDestination("Covetous 입구", DungeonCost(3), 2499, 916, 0, Map.Felucca, "상급"),
+                new DungeonDestination("Shame 입구", DungeonCost(4), 513, 1559, 0, Map.Felucca, "최상급"),
+                new DungeonDestination("Destard 입구", DungeonCost(5), 1176, 2635, 0, Map.Felucca, "최고난도")
             };
         }
 
@@ -193,7 +526,10 @@ namespace Server.Custom
                         {
                             string[] tiers = { "입문", "초급", "중급", "상급", "최상급", "최고난도" };
                             int tier = DungeonTier(name, i);
-                            loaded.Add(new DungeonDestination(name, DungeonCost(tier), x, y, z, map, tiers[tier]));
+                            Point3D normalized = NormalizeEntrance(name, new Point3D(x, y, z));
+                            if (normalized != new Point3D(x, y, z))
+                                Console.WriteLine("DungeonPortalAudit: migrated {0} {1},{2},{3} -> {4}", name, x, y, z, normalized);
+                            loaded.Add(new DungeonDestination(name, DungeonCost(tier), normalized.X, normalized.Y, normalized.Z, map, tiers[tier]));
                         }
                     }
 
@@ -351,12 +687,6 @@ namespace Server.Custom
                 }
 
                 Point3D location = new Point3D(x, y, z);
-                if (player.Map == map && player.InRange(location, 2))
-                {
-                    player.SendMessage(38, "이미 목적지 근처에 있습니다. 비용은 차감하지 않았습니다.");
-                    return;
-                }
-
                 if (player.Criminal || player.Spell != null || player.Holding != null || player.Frozen || player.Paralyzed
                     || Server.Factions.Sigil.ExistsOn(player) || (!ghostTownTravel && Server.Misc.WeightOverloading.IsOverloaded(player))
                     || Server.Engines.CityLoyalty.CityTradeSystem.HasTrade(player))
@@ -389,10 +719,11 @@ namespace Server.Custom
                 // necessarily a free standing tile. Resolve a nearby player landing
                 // before checking destination restrictions or withdrawing gold.
                 bool mineLanding = map == Map.Trammel && location == BeginnerServices.MineEntry;
-                if (mineLanding && !TryFindMineLanding(map, location, out location))
+                bool entranceLanding = !townTravel && IsNativeEntrance(name, location);
+                if ((mineLanding || entranceLanding) && !TryFindEntranceLanding(map, location, mineLanding, out location))
                 {
-                    player.SendMessage(38, "광산 입구 주변에 안전한 빈 자리가 없습니다. 비용은 차감하지 않았습니다.");
-                    Console.WriteLine("DungeonTravel: no safe landing within six tiles of mine entrance.");
+                    player.SendMessage(38, "던전 입구 주변에 안전한 이동 좌표가 없습니다. 비용은 차감하지 않았습니다.");
+                    Console.WriteLine("DungeonPortalAudit: travel blocked {0} map={1} anchor={2},{3},{4}", name, map, x, y, z);
                     return;
                 }
 
@@ -402,8 +733,8 @@ namespace Server.Custom
                     return;
                 }
 
-                if (!map.CanFit(location, 16, true, mineLanding) ||
-                    (!mineLanding && !map.CanSpawnMobile(location.X, location.Y, location.Z)) ||
+                if (!map.CanFit(location, 16, true, true) ||
+                    (!(mineLanding || entranceLanding) && !map.CanSpawnMobile(location.X, location.Y, location.Z)) ||
                     SpellHelper.CheckMulti(location, map))
                 {
                     player.SendMessage(38, "목적지 좌표가 안전하지 않아 이동할 수 없습니다. 비용은 차감하지 않았습니다.");
@@ -449,10 +780,9 @@ namespace Server.Custom
             }
         }
 
-        private static bool TryFindMineLanding(Map map, Point3D entrance, out Point3D result)
+        internal static bool TryFindEntranceLanding(Map map, Point3D entrance, bool mine, out Point3D result)
         {
-            // Keep the landing in the entrance region and within the six-tile
-            // free return route. Never land directly on an active teleporter.
+            // Stay on the same side of the dungeon entrance and never land on a portal.
             Region entranceRegion = Region.Find(entrance, map);
             for (int radius = 1; radius <= 6; radius++)
             {
@@ -478,7 +808,13 @@ namespace Server.Custom
                             if (Region.Find(candidate, map) != entranceRegion ||
                                 !map.CanFit(candidate, 16, true, true) ||
                                 SpellHelper.CheckMulti(candidate, map)) continue;
+                            if (!mine && !map.LineOfSight(new Point3D(x, y, z + 10),
+                                new Point3D(entrance.X, entrance.Y, entrance.Z + 10))) continue;
                             bool portal = false;
+                            foreach (NativePortal route in NativePortals)
+                                if (route.Map == map && route.Source.X == x && route.Source.Y == y &&
+                                    Math.Abs(route.Source.Z - z) <= 16) { portal = true; break; }
+                            if (portal) continue;
                             var items = map.GetItemsInRange(candidate, 0);
                             try
                             {
@@ -492,7 +828,7 @@ namespace Server.Custom
                             finally { items.Free(); }
                             if (portal) continue;
                             result = candidate;
-                            Console.WriteLine("DungeonTravel: mine landing resolved {0} -> {1}", entrance, result);
+                            Console.WriteLine("DungeonTravel: entrance landing resolved {0} -> {1}", entrance, result);
                             return true;
                         }
                     }
@@ -676,37 +1012,37 @@ namespace Server.Custom
 
             // Only match existing known entrance coordinates. A custom destination must not
             // inherit misleading reference data merely because its displayed name is similar.
-            if (Matches(d, "Wrong", 2043, 238, 10))
+            if (Matches(d, "Wrong", 2042, 215, 14))
                 return new DungeonReferenceInfo("중상급 / 마법 공격 주의", "주 전투 기술 80~100 권장",
                     "주카 전사 · 주카 로드", "주카 마법사 · 골렘",
                     "주카 로드 기본 체력 241~300", "주요 표본 조련 대상 없음",
                     "아케인 보석 · 일반 전리품", "임뷰잉: 분해 가능한 장비 별도 확인",
                     "챔피언 설정 확인되지 않음");
-            if (Matches(d, "Despise", 1293, 1080, 0))
+            if (Matches(d, "Despise", 1296, 1081, 0))
                 return new DungeonReferenceInfo("초급~중급 / 깊은 층 주의", "주 전투 기술 50~80 권장",
                     "리자드맨 · 에틴 · 트롤", "대지 정령 · 오우거 로드",
                     "리자드맨 58~72 / 에틴 82~99 HP", "주요 표본 조련 대상 없음",
                     "가시 원피(리자드맨) · 광석", "보석 · 일반 전리품",
                     "챔피언: 해충 군단 / 보상 조건부");
-            if (Matches(d, "Deceit", 4111, 432, 5))
+            if (Matches(d, "Deceit", 4111, 430, 5))
                 return new DungeonReferenceInfo("중급~상급 / 언데드·마법", "주 전투 기술 70~100 권장",
                     "스켈레톤 · 구울 · 좀비", "레이스 · 리치 · 리치 로드",
                     "구울 46~60 / 리치 103~120 HP", "주요 표본 조련 대상 없음",
                     "무기 · 주문 스크롤", "임뷰잉: 분해 가능한 장비 별도 확인",
                     "챔피언: 불경한 공포 / 보상 조건부");
-            if (Matches(d, "Covetous", 2499, 919, 0))
+            if (Matches(d, "Covetous", 2499, 916, 0))
                 return new DungeonReferenceInfo("중급~상급 / 거미·언데드", "주 전투 기술 70~100 권장",
                     "게이저 · 스켈레톤 · 미라", "거대 거미 · 드레드 스파이더",
                     "게이저 기본 체력 58~75", "조련: 거대 거미 59.1 / 드레드 96.0",
                     "거미줄 · 나이트셰이드 · 물약", "임뷰잉: 분해 가능한 장비 별도 확인",
                     "챔피언 설정 확인되지 않음");
-            if (Matches(d, "Shame", 514, 1564, 0))
+            if (Matches(d, "Shame", 513, 1559, 0))
                 return new DungeonReferenceInfo("초급~최상급 / 층별 편차 큼", "입구 60~80 / 심층 100 이상 권장",
                     "대지 · 불 · 물 · 공기 정령", "독·피 정령 · 크라켄 · 전갈",
                     "대지 76~93 / 독 256~309 HP", "조련: 전갈 47.1",
                     "광석 · 보석 · 마법 시약", "임뷰잉: 분해 가능한 장비 별도 확인",
                     "챔피언 설정 확인되지 않음");
-            if (Matches(d, "Destard", 1176, 2639, 0))
+            if (Matches(d, "Destard", 1176, 2635, 0))
                 return new DungeonReferenceInfo("최상급 / 용의 숨결 주의", "주 전투 기술 100~120 권장",
                     "드레이크 · 와이번 · 드래곤", "그레이터 드래곤 · 에이션트 웜",
                     "드래곤 478~495 / 상급 용 1000~2000",
@@ -1522,14 +1858,14 @@ namespace Server.Custom
         internal static DungeonMonsterDrop[] Find(DungeonDestination d)
         {
             if (DungeonReferenceInfo.Find(d) == null) return new DungeonMonsterDrop[0];
-            if (d.X == 2043 && d.Y == 238 && d.Z == 10 && d.Name.IndexOf("Wrong", StringComparison.OrdinalIgnoreCase) >= 0)
+            if (d.X == 2042 && d.Y == 215 && d.Z == 14 && d.Name.IndexOf("Wrong", StringComparison.OrdinalIgnoreCase) >= 0)
                 return new DungeonMonsterDrop[] {
                     new DungeonMonsterDrop(typeof(JukaWarrior), "주카 전사", "152~260", "아케인 보석 10%, 일반 보석", ""),
                     new DungeonMonsterDrop(typeof(JukaLord), "주카 로드", "348~555", "아케인 보석, 화살 50~70, 붕대 10~30", ""),
                     new DungeonMonsterDrop(typeof(JukaMage), "주카 마법사", "216~360", "아케인 보석, 시약 주머니, 스크롤", ""),
                     new DungeonMonsterDrop(typeof(Golem), "골렘", "0", "철 주괴 13~21, 기어 25%", "아케인 보석 20%, 태엽 15%, 크리스탈 10%"),
                 };
-            if (d.X == 1293 && d.Y == 1080 && d.Z == 0 && d.Name.IndexOf("Despise", StringComparison.OrdinalIgnoreCase) >= 0)
+            if (d.X == 1296 && d.Y == 1081 && d.Z == 0 && d.Name.IndexOf("Despise", StringComparison.OrdinalIgnoreCase) >= 0)
                 return new DungeonMonsterDrop[] {
                     new DungeonMonsterDrop(typeof(Lizardman), "리자드맨", "44~80", "스파인드 가죽 12, 고기 1 (채취)", ""),
                     new DungeonMonsterDrop(typeof(Ettin), "에틴", "152~260", "물약, 고기 4 (채취)", ""),
@@ -1537,7 +1873,7 @@ namespace Server.Custom
                     new DungeonMonsterDrop(typeof(EarthElemental), "대지 정령", "152~260", "광석, 보석, 비옥한 흙 1~4", ""),
                     new DungeonMonsterDrop(typeof(OgreLord), "오우거 로드", "480~750", "곤봉, 랜덤 장비", ""),
                 };
-            if (d.X == 4111 && d.Y == 432 && d.Z == 5 && d.Name.IndexOf("Deceit", StringComparison.OrdinalIgnoreCase) >= 0)
+            if (d.X == 4111 && d.Y == 430 && d.Z == 5 && d.Name.IndexOf("Deceit", StringComparison.OrdinalIgnoreCase) >= 0)
                 return new DungeonMonsterDrop[] {
                     new DungeonMonsterDrop(typeof(Skeleton), "스켈레톤", "22~40", "뼈 방어구 5종 중 1개", ""),
                     new DungeonMonsterDrop(typeof(Ghoul), "구울", "44~80", "랜덤 무기", ""),
@@ -1546,7 +1882,7 @@ namespace Server.Custom
                     new DungeonMonsterDrop(typeof(Lich), "리치", "240~375", "지팡이, 주문 스크롤", ""),
                     new DungeonMonsterDrop(typeof(LichLord), "리치 로드", "403~700", "지팡이, 주문 스크롤", ""),
                 };
-            if (d.X == 2499 && d.Y == 919 && d.Z == 0 && d.Name.IndexOf("Covetous", StringComparison.OrdinalIgnoreCase) >= 0)
+            if (d.X == 2499 && d.Y == 916 && d.Z == 0 && d.Name.IndexOf("Covetous", StringComparison.OrdinalIgnoreCase) >= 0)
                 return new DungeonMonsterDrop[] {
                     new DungeonMonsterDrop(typeof(Gazer), "게이저", "108~180", "나이트셰이드 4, 물약", ""),
                     new DungeonMonsterDrop(typeof(Skeleton), "스켈레톤", "22~40", "뼈 방어구 5종 중 1개", ""),
@@ -1554,7 +1890,7 @@ namespace Server.Custom
                     new DungeonMonsterDrop(typeof(GiantSpider), "거대 거미", "22~40", "거미줄 5", ""),
                     new DungeonMonsterDrop(typeof(DreadSpider), "드레드 스파이더", "403~700", "거미줄 8, 랜덤 장비", ""),
                 };
-            if (d.X == 514 && d.Y == 1564 && d.Z == 0 && d.Name.IndexOf("Shame", StringComparison.OrdinalIgnoreCase) >= 0)
+            if (d.X == 513 && d.Y == 1559 && d.Z == 0 && d.Name.IndexOf("Shame", StringComparison.OrdinalIgnoreCase) >= 0)
                 return new DungeonMonsterDrop[] {
                     new DungeonMonsterDrop(typeof(EarthElemental), "대지 정령", "152~260", "광석, 보석, 비옥한 흙", ""),
                     new DungeonMonsterDrop(typeof(FireElemental), "불 정령", "152~260", "유황재 3, 보석", ""),
@@ -1565,7 +1901,7 @@ namespace Server.Custom
                     new DungeonMonsterDrop(typeof(Kraken), "크라켄", "240~375", "밧줄 5%", ""),
                     new DungeonMonsterDrop(typeof(Scorpion), "전갈", "44~80", "약한 독 물약, 고기 1 (채취)", ""),
                 };
-            if (d.X == 1176 && d.Y == 2639 && d.Z == 0 && d.Name.IndexOf("Destard", StringComparison.OrdinalIgnoreCase) >= 0)
+            if (d.X == 1176 && d.Y == 2635 && d.Z == 0 && d.Name.IndexOf("Destard", StringComparison.OrdinalIgnoreCase) >= 0)
                 return new DungeonMonsterDrop[] {
                     new DungeonMonsterDrop(typeof(Drake), "드레이크", "240~375", "뿔 가죽 20, 비늘 2, 고기 10 (채취)", "마법 시약, 주문 스크롤"),
                     new DungeonMonsterDrop(typeof(Wyvern), "와이번", "152~260", "뿔 가죽 20, 고기 10 (채취)", "독 물약, 주문 스크롤"),
@@ -2475,7 +2811,9 @@ namespace Server.Custom
                 Map targetMap = map == 1 ? Map.Trammel : Map.Felucca;
                 if (String.IsNullOrWhiteSpace(name) || map < 0 || map > 1 || x < 0 || y < 0
                     || x >= targetMap.Width || y >= targetMap.Height || z < -128 || z > 127
-                    || !targetMap.CanFit(new Point3D(x, y, z), 16, true, false))
+                    || !(DungeonTravel.IsNativeEntrance(name, new Point3D(x, y, z))
+                        ? DungeonTravel.TryFindEntranceLanding(targetMap, new Point3D(x, y, z), false, out Point3D ignored)
+                        : targetMap.CanFit(new Point3D(x, y, z), 16, true, false)))
                 {
                     player.SendMessage(38, "잘못된 던전 설정이 있어 저장하지 않았습니다.");
                     player.SendGump(new DungeonTravelAdminGump(player));
