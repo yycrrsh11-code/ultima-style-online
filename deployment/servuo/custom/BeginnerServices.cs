@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Collections.Generic;
 using Server.Commands;
 using Server.Gumps;
@@ -920,5 +921,447 @@ namespace Server.Mobiles
         public override void InitSBInfo() { }
         public override void Serialize(GenericWriter writer) { base.Serialize(writer); writer.Write(0); }
         public override void Deserialize(GenericReader reader) { base.Deserialize(reader); reader.ReadInt(); }
+    }
+}
+
+namespace Server.Custom
+{
+    // Public Trammel taming grounds. Native species, native taming and pet training.
+    internal static class BritainTamingFarm
+    {
+        internal static readonly string[] Labels = { "회색곰 (59.1)", "다이어 울프 (83.1)", "드레이크 (84.3)", "헬하운드 (85.5)", "드래곤 (93.9)" };
+        internal static readonly Point3D Plaza = new Point3D(1601, 1568, 20);
+        private static readonly TamingFarmPen[] Pens = new TamingFarmPen[5];
+        private static bool _ready;
+
+        public static void Initialize()
+        {
+            CommandSystem.Register("TamingFarm", AccessLevel.Player, e =>
+            {
+                if (e.Mobile is PlayerMobile p) Open(p);
+            });
+            EventSink.TameCreature += OnTamed;
+            EventSink.ServerStarted += Start;
+        }
+
+        private static void Start()
+        {
+            try
+            {
+                foreach (Item item in World.Items.Values)
+                    if (item is TamingFarmPen pen && !pen.Deleted && pen.Map == Map.Trammel &&
+                        pen.Species >= 0 && pen.Species < Pens.Length && Pens[pen.Species] == null)
+                        Pens[pen.Species] = pen;
+
+                for (int i = 0; i < Pens.Length; i++)
+                {
+                    if (Pens[i] == null && TryFindPen(out Point3D center))
+                    {
+                        Pens[i] = new TamingFarmPen(i);
+                        Pens[i].MoveToWorld(center, Map.Trammel);
+                    }
+                    if (Pens[i] != null)
+                    {
+                        Pens[i].Activate();
+                        Console.WriteLine("TamingFarmAudit: {0} at {1}", Labels[i], Pens[i].Location);
+                    }
+                    else Console.WriteLine("TamingFarmAudit: {0} BLOCKED: no verified area", Labels[i]);
+                }
+                _ready = true;
+                EnsureEntrance();
+                Timer.DelayCall(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5), Tick);
+            }
+            catch (Exception ex) { Console.WriteLine("TamingFarmAudit: startup failed: {0}", ex); }
+        }
+
+        private static void Tick()
+        {
+            foreach (TamingFarmPen pen in Pens)
+                if (pen != null && !pen.Deleted)
+                    try { pen.Maintain(); }
+                    catch (Exception ex) { Console.WriteLine("TamingFarmAudit: pen {0}: {1}", pen.Species, ex.Message); }
+        }
+
+        private static bool TryFindPen(out Point3D center)
+        {
+            Map map = Map.Trammel;
+            // Northern guarded edge of Britain, avoiding the castle and housing.
+            // Each 9x9 region has a clear 5x5 core; no guessed fixed landing tiles.
+            for (int y = 1504; y <= 1532; y += 2)
+            for (int x = 1560; x <= 1726; x += 2)
+            {
+                int z = map.GetAverageZ(x, y);
+                var p = new Point3D(x, y, z);
+                bool valid = true;
+                foreach (TamingFarmPen existing in Pens)
+                    if (existing != null && Math.Max(Math.Abs(existing.X-x), Math.Abs(existing.Y-y)) < 12)
+                        { valid = false; break; }
+                if (!valid) continue;
+                Region parent = Region.Find(p, map);
+                if (!parent.IsPartOf<Server.Regions.GuardedRegion>() || !parent.IsPartOf("Britain")) continue;
+                for (int dx = -4; dx <= 4 && valid; dx++)
+                for (int dy = -4; dy <= 4 && valid; dy++)
+                {
+                    int tz = map.GetAverageZ(x+dx, y+dy);
+                    var tile = new Point3D(x+dx, y+dy, tz);
+                    if (!ReferenceEquals(Region.Find(tile,map), parent) || BaseHouse.FindHouseAt(tile,map,16) != null)
+                        { valid = false; break; }
+                    if (Math.Abs(dx) <= 2 && Math.Abs(dy) <= 2 &&
+                        (Math.Abs(tz-z) > 3 || !map.CanFit(tile,16,true,false)))
+                        { valid = false; break; }
+                }
+                if (!valid) continue;
+                var mobiles = map.GetMobilesInRange(p, 6);
+                try { foreach (Mobile m in mobiles) if (!m.Player) { valid = false; break; } }
+                finally { mobiles.Free(); }
+                if (!valid) continue;
+                var items = map.GetItemsInRange(p, 7);
+                try { foreach (Item item in items) if (item is Spawner || item is BaseDoor || item is BaseMulti) { valid = false; break; } }
+                finally { items.Free(); }
+                if (!valid) continue;
+                center = p;
+                return true;
+            }
+            center = Point3D.Zero;
+            return false;
+        }
+
+        private static void EnsureEntrance()
+        {
+            foreach (Item item in World.Items.Values)
+                if (item is TamingFarmEntrance && !item.Deleted && item.Map == Map.Trammel) return;
+            Map map = Map.Trammel;
+            for (int r = 3; r <= 9; r++)
+            for (int dx = -r; dx <= r; dx++)
+            for (int dy = -r; dy <= r; dy++)
+            {
+                if (Math.Max(Math.Abs(dx),Math.Abs(dy)) != r) continue;
+                var p = new Point3D(Plaza.X+dx, Plaza.Y+dy, Plaza.Z);
+                if (!map.CanFit(p,16,true,true) || !Region.Find(p,map).IsPartOf<Server.Regions.GuardedRegion>() ||
+                    BaseHouse.FindHouseAt(p,map,16) != null || !map.LineOfSight(new Point3D(Plaza.X,Plaza.Y,Plaza.Z+14),new Point3D(p.X,p.Y,p.Z+14))) continue;
+                new TamingFarmEntrance().MoveToWorld(p,map);
+                Console.WriteLine("TamingFarmAudit: entrance at {0}",p);
+                return;
+            }
+            Console.WriteLine("TamingFarmAudit: entrance sign unavailable; [TamingFarm remains available");
+        }
+
+        private static bool CanUse(PlayerMobile p)
+        {
+            return _ready && p != null && !p.Deleted && p.Alive && p.NetState != null &&
+                p.Map == Map.Trammel && (p.InRange(Plaza,15) || p.Region.IsPartOf<TamingFarmRegion>());
+        }
+
+        internal static void Open(PlayerMobile p)
+        {
+            if (!CanUse(p)) { p?.SendMessage("브리튼 광장 또는 테이밍 사육장에서 이용할 수 있습니다."); return; }
+            p.CloseGump(typeof(TamingFarmGump));
+            p.SendGump(new TamingFarmGump(p));
+        }
+
+        internal static bool IsAvailable(int index)
+        {
+            return index >= 0 && index < Pens.Length && Pens[index] != null && Pens[index].Active;
+        }
+
+        internal static void Travel(PlayerMobile p, int index)
+        {
+            if (!CanUse(p)) return;
+            if (p.Criminal || Server.Spells.SpellHelper.CheckCombat(p) || p.Combatant != null)
+            { p.SendMessage("전투 상태 또는 범죄 상태에서는 이동할 수 없습니다."); return; }
+            if (index != -1 && !IsAvailable(index)) { p.SendMessage("현재 해당 사육장을 이용할 수 없습니다."); return; }
+            Point3D anchor = index < 0 ? Plaza : Pens[index].Location;
+            Map map = Map.Trammel;
+            for (int r = 1; r <= 3; r++)
+            for (int dx = -r; dx <= r; dx++)
+            for (int dy = -r; dy <= r; dy++)
+            {
+                if (Math.Max(Math.Abs(dx),Math.Abs(dy)) != r) continue;
+                var loc = new Point3D(anchor.X+dx,anchor.Y+dy,map.GetAverageZ(anchor.X+dx,anchor.Y+dy));
+                Region region = Region.Find(loc,map);
+                if (!map.CanFit(loc,16,true,true) || BaseHouse.FindHouseAt(loc,map,16) != null ||
+                    (index >= 0 ? region != Pens[index].Protection : !region.IsPartOf<Server.Regions.GuardedRegion>())) continue;
+                BaseCreature.TeleportPets(p,loc,map);
+                p.MoveToWorld(loc,map);
+                p.SendMessage(index < 0 ? "브리튼 광장에 도착했습니다." : "테이밍 사육장에 도착했습니다. 공격 없이 길들이세요.");
+                return;
+            }
+            p.SendMessage("안전한 이동 위치가 없습니다. 다시 시도해 주세요.");
+        }
+
+        private static void OnTamed(TameCreatureEventArgs e)
+        {
+            if (!(e.Creature is BaseCreature creature) || !creature.Controlled) return;
+            foreach (TamingFarmPen pen in Pens)
+                if (pen != null && pen.Wild == creature) { pen.Graduate(); break; }
+        }
+    }
+
+    internal sealed class TamingFarmRegion : Server.Regions.BaseRegion
+    {
+        public TamingFarmRegion(Point3D p, Region parent)
+            : base("브리튼 테이밍 사육장", Map.Trammel, parent, new Rectangle2D(p.X-4,p.Y-4,9,9)) { }
+        public override bool AllowHarmful(Mobile from, IDamageable target) { return false; }
+        public override bool OnDamage(Mobile m, ref int damage) { return false; }
+        public override bool AllowHousing(Mobile from, Point3D p) { return false; }
+        public override bool AllowSpawn() { return false; }
+        public override bool OnMoveInto(Mobile m, Direction d, Point3D next, Point3D old)
+        {
+            if (m is BaseCreature creature && !creature.Controlled && !creature.Summoned) return false;
+            return base.OnMoveInto(m,d,next,old);
+        }
+    }
+
+    // Persistent slot stores only its own native wild animal. Owned pets are
+    // detached on tame, so neither respawn nor restart can delete a player's pet.
+    public sealed class TamingFarmPen : Item
+    {
+        private int _species;
+        private BaseCreature _wild;
+        private FightMode _originalFight;
+        private DateTime _next;
+        private TamingFarmRegion _region;
+        internal int Species { get { return _species; } }
+        internal BaseCreature Wild { get { return _wild; } }
+        internal bool Active { get { return _region != null && _region.Registered; } }
+        internal Region Protection { get { return _region; } }
+
+        public TamingFarmPen(int species) : base(0x1B7A)
+        { _species=species; Movable=false; Visible=false; Name="Britain taming pen " + species; }
+        public TamingFarmPen(Serial serial) : base(serial) { }
+
+        internal void Activate()
+        {
+            if (Active) return;
+            Region parent = Region.Find(Location,Map);
+            if (Map != Map.Trammel || !parent.IsPartOf<Server.Regions.GuardedRegion>() || !parent.IsPartOf("Britain")) return;
+            _region = new TamingFarmRegion(Location,parent);
+            _region.Register();
+            Maintain();
+        }
+
+        private BaseCreature CreateCreature()
+        {
+            switch (_species)
+            {
+                case 0: return new GrizzlyBear();
+                case 1: return new DireWolf();
+                case 2: return new Drake();
+                case 3: return new HellHound();
+                case 4: return new Dragon();
+                default: return null;
+            }
+        }
+
+        private void Protect(BaseCreature creature)
+        {
+            creature.Blessed=true;
+            creature.Frozen=true;
+            creature.FightMode=FightMode.None;
+            creature.Combatant=null;
+            creature.Home=Location;
+            creature.RangeHome=0;
+            creature.NoLootOnDeath=true;
+            creature.NoKillAwards=true;
+            creature.RemoveIfUntamed=false;
+        }
+
+        internal void Graduate()
+        {
+            BaseCreature pet = _wild;
+            if (pet == null || pet.Deleted || !pet.Controlled) return;
+            pet.Blessed=false;
+            pet.Frozen=false;
+            pet.FightMode=_originalFight;
+            pet.Home=Point3D.Zero;
+            pet.Loyalty=BaseCreature.MaxLoyalty;
+            // Remain non-lootable even if deliberately released and killed.
+            _wild=null;
+            _next=DateTime.UtcNow.AddSeconds(Utility.RandomMinMax(60,120));
+        }
+
+        internal void Maintain()
+        {
+            if (!Active) return;
+            if (_wild != null && !_wild.Deleted && _wild.Controlled) Graduate();
+            if (_wild != null && !_wild.Deleted)
+            {
+                Protect(_wild);
+                if (_wild.Map != Map || _wild.Location != Location)
+                    if (Map.CanFit(Location,16,true,true)) _wild.MoveToWorld(Location,Map);
+                return;
+            }
+            if (_wild != null) { _wild=null; _next=DateTime.UtcNow.AddSeconds(Utility.RandomMinMax(60,120)); }
+            if (DateTime.UtcNow < _next || !Map.CanFit(Location,16,true,true)) return;
+            BaseCreature creature=CreateCreature();
+            if (creature == null) return;
+            try
+            {
+                _originalFight=creature.FightMode;
+                Protect(creature);
+                creature.MoveToWorld(Location,Map);
+                _wild=creature;
+            }
+            catch { if (!creature.Deleted) creature.Delete(); throw; }
+        }
+
+        public override void Serialize(GenericWriter w)
+        { base.Serialize(w); w.Write(0); w.Write(_species); w.Write((Mobile)_wild); w.Write((int)_originalFight); w.Write(_next); }
+        public override void Deserialize(GenericReader r)
+        { base.Deserialize(r); r.ReadInt(); _species=r.ReadInt(); _wild=r.ReadMobile() as BaseCreature; _originalFight=(FightMode)r.ReadInt(); _next=r.ReadDateTime(); }
+    }
+
+    public sealed class TamingFarmEntrance : Item
+    {
+        public TamingFarmEntrance() : base(0x0BD2) { Movable=false; Name="무료 테이밍 사육장"; }
+        public TamingFarmEntrance(Serial serial) : base(serial) { }
+        public override void OnDoubleClick(Mobile from)
+        { if (from is PlayerMobile p && p.Map==Map && p.InRange(Location,4)) BritainTamingFarm.Open(p); }
+        public override void Serialize(GenericWriter w) { base.Serialize(w); w.Write(0); }
+        public override void Deserialize(GenericReader r) { base.Deserialize(r); r.ReadInt(); }
+    }
+
+    internal sealed class TamingFarmGump : Gump
+    {
+        private readonly PlayerMobile _owner;
+        private readonly DateTime _expires;
+        public TamingFarmGump(PlayerMobile player) : base(25,25)
+        {
+            _owner=player; _expires=DateTime.UtcNow.AddMinutes(2);
+            AddPage(0); AddBackground(0,0,350,310,5054);
+            AddLabel(18,15,1153,"브리튼 테이밍 사육장 (무료)");
+            for (int i=0;i<BritainTamingFarm.Labels.Length;i++)
+            {
+                int y=48+i*35;
+                if (BritainTamingFarm.IsAvailable(i)) AddButton(18,y,4005,4007,i+1,GumpButtonType.Reply,0);
+                AddLabel(55,y,1153,BritainTamingFarm.Labels[i]+(BritainTamingFarm.IsAvailable(i)?"":" (준비 중)"));
+            }
+            AddButton(18,230,4005,4007,6,GumpButtonType.Reply,0); AddLabel(55,230,1153,"브리튼 광장 복귀");
+            AddButton(18,265,4017,4019,0,GumpButtonType.Reply,0); AddLabel(55,265,1153,"닫기");
+        }
+        public override void OnResponse(NetState sender, RelayInfo info)
+        {
+            if (sender==null || sender.Mobile!=_owner || _owner.NetState!=sender || DateTime.UtcNow>_expires) return;
+            if (info.ButtonID>=1 && info.ButtonID<=6) BritainTamingFarm.Travel(_owner,info.ButtonID==6?-1:info.ButtonID-1);
+        }
+    }
+}
+
+namespace Server.Custom
+{
+    public static class BlackmanDec17FarmRescue
+    {
+        private const string Done = "Saves/Misc/BlackmanDec17FarmRescue.done";
+        public static void Initialize()
+        {
+            EventSink.ServerStarted += Run;
+        }
+
+        private static void Run()
+        {
+            if (File.Exists(Done)) return;
+            try
+            {
+                var player = World.FindMobile((Serial)0x1AE) as PlayerMobile;
+                if (player == null || player.Deleted || player.NetState != null ||
+                    !string.Equals(player.Name, "blackman", StringComparison.OrdinalIgnoreCase) ||
+                    player.Account == null || !string.Equals(player.Account.Username, "yycrrsh", StringComparison.OrdinalIgnoreCase))
+                {
+                    Console.WriteLine("BLACKMAN FARM RESCUE: identity check failed; no changes.");
+                    return;
+                }
+
+                if (player.Alive)
+                {
+                    Console.WriteLine("BLACKMAN FARM RESCUE: already alive; no changes.");
+                    return;
+                }
+                Corpse corpse = player.Corpse as Corpse;
+                if (corpse == null || corpse.Deleted || corpse.Owner != player)
+                {
+                    corpse = null;
+                    foreach (Item item in World.Items.Values)
+                    {
+                        var candidate = item as Corpse;
+                        if (candidate != null && !candidate.Deleted && candidate.Owner == player &&
+                            (corpse == null || candidate.TimeOfDeath > corpse.TimeOfDeath))
+                            corpse = candidate;
+                    }
+                }
+
+                Map map = Map.Trammel;
+                Point3D safe = Point3D.Zero;
+                bool found = false;
+                for (int radius = 0; radius <= 5 && !found; radius++)
+                    for (int dx = -radius; dx <= radius && !found; dx++)
+                        for (int dy = -radius; dy <= radius && !found; dy++)
+                        {
+                            var loc = new Point3D(1601 + dx, 1568 + dy, 20);
+                            if (map.CanSpawnMobile(loc) && Region.Find(loc, map).IsPartOf<Server.Regions.GuardedRegion>())
+                            {
+                                safe = loc;
+                                found = true;
+                            }
+                        }
+                if (!found)
+                {
+                    Console.WriteLine("BLACKMAN FARM RESCUE: no safe plaza tile; no changes.");
+                    return;
+                }
+
+                if (corpse != null) corpse.BeginDecay(TimeSpan.FromHours(2));
+                else Console.WriteLine("BLACKMAN FARM RESCUE: corpse not found; no items will be recreated.");
+                player.MoveToWorld(safe, map);
+                if (!player.Alive) player.Resurrect();
+                if (!player.Alive)
+                {
+                    Console.WriteLine("BLACKMAN FARM RESCUE: resurrection refused.");
+                    return;
+                }
+                player.Hits = player.HitsMax;
+                player.Stam = player.StamMax;
+                player.Mana = player.ManaMax;
+
+                int recovered = 0, remaining = 0;
+                if (corpse != null && player.Backpack != null)
+                {
+                    foreach (Item item in new List<Item>(corpse.Items))
+                    {
+                        if (item.Deleted || item.Parent != corpse || !item.Movable ||
+                            item.Layer == Layer.Hair || item.Layer == Layer.FacialHair) continue;
+                        if (corpse.EquipItems != null && corpse.EquipItems.Contains(item) && player.EquipItem(item))
+                            recovered++;
+                        else if (player.Backpack.CheckHold(player, item, false, true))
+                        {
+                            player.Backpack.AddItem(item);
+                            recovered++;
+                        }
+                    }
+                }
+                if (corpse != null)
+                {
+                    foreach (Item item in corpse.Items)
+                        if (!item.Deleted && item.Movable && item.Layer != Layer.Hair && item.Layer != Layer.FacialHair) remaining++;
+                    if (remaining > 0)
+                    {
+                        corpse.MoveToWorld(safe, map);
+                        corpse.BeginDecay(TimeSpan.FromHours(2));
+                    }
+                }
+
+                player.LogoutLocation = safe;
+                player.LogoutMap = map;
+                player.Internalize();
+                World.Save();
+                Directory.CreateDirectory("Saves/Misc");
+                File.WriteAllText(Done, DateTime.UtcNow.ToString("O"));
+                Console.WriteLine("BLACKMAN FARM RESCUE: alive={0}, corpseFound={1}, recoveredStacks={2}, remainingStacks={3}, location={4}, STR={5}, INT={6}, DEX={7}",
+                    player.Alive, corpse != null, recovered, remaining, safe, player.RawStr, player.RawInt, player.RawDex);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("BLACKMAN FARM RESCUE FAILED: {0}", ex);
+            }
+        }
     }
 }
