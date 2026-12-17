@@ -13,6 +13,17 @@ def apply(root):
             raise SystemExit("Unexpected spellbook source: " + old)
         source = source.replace(old, new, 1)
     path.write_bytes(source.replace("\n", "\r\n" if b"\r\n" in raw else "\n").encode("utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8"))
+    # Manual skill shortcuts may toggle server automation without consuming skill cooldowns.
+    packet_path = root / "Server/Network/PacketHandlers.cs"
+    packet_raw = packet_path.read_bytes()
+    packet_source = packet_raw.decode("utf-8-sig").replace("\r\n", "\n")
+    for old, new in [["\tpublic static class PacketHandlers\n\t{","\tpublic static class PacketHandlers\n\t{\n\t\tpublic static Func<Mobile, int, bool> ManualSkillOverride;"],["\t\t\t\t\t\tSkills.UseSkill(m, skillIndex);","\t\t\t\t\t\tif (ManualSkillOverride == null || !ManualSkillOverride(m, skillIndex))\n\t\t\t\t\t\t\tSkills.UseSkill(m, skillIndex);"]]:
+        if packet_source.count(new) == 1:
+            continue
+        if packet_source.count(old) != 1:
+            raise SystemExit("Unexpected skill shortcut packet layout: " + old)
+        packet_source = packet_source.replace(old, new, 1)
+    packet_path.write_bytes(packet_source.replace("\n", "\r\n" if b"\r\n" in packet_raw else "\n").encode("utf-8-sig" if packet_raw.startswith(b"\xef\xbb\xbf") else "utf-8"))
     print("Spellbook ownership and null spell guards applied")
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
