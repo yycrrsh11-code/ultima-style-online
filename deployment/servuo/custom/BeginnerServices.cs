@@ -929,9 +929,9 @@ namespace Server.Custom
     // Public Trammel taming grounds. Native species, native taming and pet training.
     internal static class BritainTamingFarm
     {
-        internal static readonly string[] Labels = { "회색곰 (59.1)", "다이어 울프 (83.1)", "드레이크 (84.3)", "헬하운드 (85.5)", "드래곤 (93.9)" };
+        internal static readonly string[] Labels = { "회색곰 (59.1)", "다이어 울프 (83.1)", "드레이크 (84.3)", "헬하운드 (85.5)", "드래곤 (93.9)", "에이션트 웜 (110.0)" };
         internal static readonly Point3D Plaza = new Point3D(1601, 1568, 20);
-        private static readonly TamingFarmPen[] Pens = new TamingFarmPen[5];
+        private static readonly TamingFarmPen[] Pens = new TamingFarmPen[Labels.Length];
         private static bool _ready;
 
         public static void Initialize()
@@ -948,6 +948,17 @@ namespace Server.Custom
         {
             try
             {
+                // Upgrade only previously wild native ancient wyrms, never alter owned pets.
+                foreach (Mobile m in World.Mobiles.Values)
+                    if (m is AncientWyrm wyrm && !wyrm.Deleted && !wyrm.Controlled && !wyrm.Summoned && !wyrm.IsStabled && wyrm.Owners.Count == 0 && wyrm.ControlMaster == null)
+                    {
+                        wyrm.Tamable = true;
+                        wyrm.MinTameSkill = 110.0;
+                        wyrm.CurrentTameSkill = 110.0;
+                        wyrm.ControlSlotsMin = 5;
+                        wyrm.ControlSlotsMax = 5;
+                        wyrm.ControlSlots = 5;
+                    }
                 foreach (Item item in World.Items.Values)
                     if (item is TamingFarmPen pen && !pen.Deleted && pen.Map == Map.Trammel &&
                         pen.Species >= 0 && pen.Species < Pens.Length && Pens[pen.Species] == null)
@@ -1059,6 +1070,14 @@ namespace Server.Custom
             p.SendGump(new TamingFarmGump(p));
         }
 
+        internal static bool IsProtectedWild(BaseCreature creature)
+        {
+            if (creature == null || creature.Deleted || creature.Controlled || creature.Summoned) return false;
+            foreach (TamingFarmPen pen in Pens)
+                if (pen != null && !pen.Deleted && pen.Active && pen.Wild == creature && creature.Map == Map.Trammel && creature.Region == pen.Protection) return true;
+            return false;
+        }
+
         internal static bool IsAvailable(int index)
         {
             return index >= 0 && index < Pens.Length && Pens[index] != null && Pens[index].Active;
@@ -1149,6 +1168,7 @@ namespace Server.Custom
                 case 2: return new Drake();
                 case 3: return new HellHound();
                 case 4: return new Dragon();
+                case 5: return new AncientWyrm();
                 default: return null;
             }
         }
@@ -1228,7 +1248,7 @@ namespace Server.Custom
         public TamingFarmGump(PlayerMobile player) : base(25,25)
         {
             _owner=player; _expires=DateTime.UtcNow.AddMinutes(2);
-            AddPage(0); AddBackground(0,0,350,310,5054);
+            AddPage(0); AddBackground(0,0,350,345,5054);
             AddLabel(18,15,1153,"브리튼 테이밍 사육장 (무료)");
             for (int i=0;i<BritainTamingFarm.Labels.Length;i++)
             {
@@ -1236,13 +1256,14 @@ namespace Server.Custom
                 if (BritainTamingFarm.IsAvailable(i)) AddButton(18,y,4005,4007,i+1,GumpButtonType.Reply,0);
                 AddLabel(55,y,1153,BritainTamingFarm.Labels[i]+(BritainTamingFarm.IsAvailable(i)?"":" (준비 중)"));
             }
-            AddButton(18,230,4005,4007,6,GumpButtonType.Reply,0); AddLabel(55,230,1153,"브리튼 광장 복귀");
-            AddButton(18,265,4017,4019,0,GumpButtonType.Reply,0); AddLabel(55,265,1153,"닫기");
+            AddButton(18,265,4005,4007,100,GumpButtonType.Reply,0); AddLabel(55,265,1153,"브리튼 광장 복귀");
+            AddButton(18,300,4017,4019,0,GumpButtonType.Reply,0); AddLabel(55,300,1153,"닫기");
         }
         public override void OnResponse(NetState sender, RelayInfo info)
         {
             if (sender==null || sender.Mobile!=_owner || _owner.NetState!=sender || DateTime.UtcNow>_expires) return;
-            if (info.ButtonID>=1 && info.ButtonID<=6) BritainTamingFarm.Travel(_owner,info.ButtonID==6?-1:info.ButtonID-1);
+            if (info.ButtonID==100) BritainTamingFarm.Travel(_owner,-1);
+            else if (info.ButtonID>=1 && info.ButtonID<=BritainTamingFarm.Labels.Length) BritainTamingFarm.Travel(_owner,info.ButtonID-1);
         }
     }
 }
