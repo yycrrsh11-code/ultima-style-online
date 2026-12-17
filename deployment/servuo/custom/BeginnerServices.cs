@@ -929,7 +929,7 @@ namespace Server.Custom
     // Public Trammel taming grounds. Native species, native taming and pet training.
     internal static class BritainTamingFarm
     {
-        internal static readonly string[] Labels = { "회색곰 (59.1)", "다이어 울프 (83.1)", "드레이크 (84.3)", "헬하운드 (85.5)", "드래곤 (93.9)", "에이션트 웜 (100.0)", "스왐프 드래곤 (93.9)", "렙탈론 (101.1)", "히류 (98.7)", "그레이터 드래곤 (104.7)" };
+        internal static readonly string[] Labels = { "회색곰 (59.1)", "다이어 울프 (83.1)", "드레이크 (84.3)", "헬하운드 (85.5)", "드래곤 (93.9)", "에이션트 웜 (100.0)", "스왐프 드래곤 (93.9)", "렙탈론 (101.1)", "히류 (98.7)", "그레이터 드래곤 (100.0)" };
         internal static readonly Point3D Plaza = new Point3D(1601, 1568, 20);
         private static readonly TamingFarmPen[] Pens = new TamingFarmPen[Labels.Length];
         private static bool _ready;
@@ -948,9 +948,9 @@ namespace Server.Custom
         {
             try
             {
-                // Upgrade only previously wild native ancient wyrms, never alter owned pets.
+                // Upgrade only previously wild ancient wyrms and greater dragons, never alter owned pets.
                 foreach (Mobile m in World.Mobiles.Values)
-                    if (m is AncientWyrm wyrm && !wyrm.Deleted && !wyrm.Controlled && !wyrm.Summoned && !wyrm.IsStabled && wyrm.Owners.Count == 0 && wyrm.ControlMaster == null)
+                    if (m is BaseCreature wyrm && (wyrm is AncientWyrm || wyrm is GreaterDragon) && !wyrm.Deleted && !wyrm.Controlled && !wyrm.Summoned && !wyrm.IsStabled && wyrm.Owners.Count == 0 && wyrm.ControlMaster == null)
                     {
                         wyrm.Tamable = true;
                         wyrm.MinTameSkill = 100.0;
