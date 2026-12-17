@@ -348,6 +348,9 @@ python3 "$PATCH_TMP/reliable_tcp_send_patch.py" "$SERVUO_DIR" --apply
 curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/mobile_session_patch.py" -o "$PATCH_TMP/mobile_session_patch.py"
 python3 "$PATCH_TMP/mobile_session_patch.py" "$SERVUO_DIR" --apply
 
+curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/carry_weight_patch.py" -o "$PATCH_TMP/carry_weight_patch.py"
+python3 "$PATCH_TMP/carry_weight_patch.py" "$SERVUO_DIR" --apply
+
 # Save on Linux service stop, on the main world thread.
 curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/graceful_save_patch.py" -o "$PATCH_TMP/graceful_save_patch.py"
 python3 "$PATCH_TMP/graceful_save_patch.py" "$SERVUO_DIR" --apply

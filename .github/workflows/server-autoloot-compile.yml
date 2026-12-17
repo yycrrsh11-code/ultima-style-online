@@ -41,6 +41,9 @@ jobs:
           python deployment/servuo/reliable_tcp_send_patch.py upstream --apply
           python deployment/servuo/graceful_save_patch.py upstream --apply
           python deployment/servuo/graceful_save_patch.py upstream --apply
+          python -m py_compile deployment/servuo/carry_weight_patch.py
+          python deployment/servuo/carry_weight_patch.py upstream --apply
+          python deployment/servuo/carry_weight_patch.py upstream --apply
           python -m py_compile deployment/servuo/mobile_session_patch.py
           python deployment/servuo/mobile_session_patch.py upstream --apply
           python deployment/servuo/mobile_session_patch.py upstream --apply
