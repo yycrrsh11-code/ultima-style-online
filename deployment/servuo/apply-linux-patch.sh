@@ -333,6 +333,9 @@ python3 "$PATCH_TMP/patch_server_ko.py" "$SERVUO_DIR" --apply
 curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/account_shared_bank_patch.py" -o "$PATCH_TMP/account_shared_bank_patch.py"
 python3 "$PATCH_TMP/account_shared_bank_patch.py" "$SERVUO_DIR" --apply
 
+curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/bank_menu_patch.py" -o "$PATCH_TMP/bank_menu_patch.py"
+python3 "$PATCH_TMP/bank_menu_patch.py" "$SERVUO_DIR" --apply
+
 # Scoped gold pickup range only; preserve manual lift distance.
 curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/autoloot_range_patch.py" -o "$PATCH_TMP/autoloot_range_patch.py"
 python3 "$PATCH_TMP/autoloot_range_patch.py" "$SERVUO_DIR" --apply

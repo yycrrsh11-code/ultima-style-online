@@ -44,6 +44,9 @@ jobs:
           python -m py_compile deployment/servuo/spell_trace_patch.py
           python deployment/servuo/spell_trace_patch.py upstream --apply
           python deployment/servuo/spell_trace_patch.py upstream --apply
+          python -m py_compile deployment/servuo/bank_menu_patch.py
+          python deployment/servuo/bank_menu_patch.py upstream --apply
+          python deployment/servuo/bank_menu_patch.py upstream --apply
           python -m py_compile deployment/servuo/carry_weight_patch.py
           python deployment/servuo/carry_weight_patch.py upstream --apply
           python deployment/servuo/carry_weight_patch.py upstream --apply
