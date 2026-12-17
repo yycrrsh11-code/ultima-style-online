@@ -712,7 +712,11 @@ namespace Server.Mobiles
             if (handler == null || handler.OnReceive == null ||
                 (handler.Length > 0 && handler.Length != data.Length)) return false;
             if (handler.ThrottleCallback != null && !handler.ThrottleCallback(data[0], state, out bool drop)) return false;
-            handler.OnReceive(state, new PacketReader(data, data.Length, handler.Length > 0));
+            // Automated client session requests must not toggle the manual skill shortcut.
+            bool previous = AutoDiscordance.InNativeSessionDispatch;
+            AutoDiscordance.InNativeSessionDispatch = true;
+            try { handler.OnReceive(state, new PacketReader(data, data.Length, handler.Length > 0)); }
+            finally { AutoDiscordance.InNativeSessionDispatch = previous; }
             return true;
         }
 
@@ -1410,10 +1414,16 @@ namespace Server.Mobiles
     {
         private const int ScreenRange = 8;
         private static readonly HashSet<PlayerMobile> Enabled = new HashSet<PlayerMobile>();
+        private static readonly HashSet<PlayerMobile> SelfCare = new HashSet<PlayerMobile>();
+        private static readonly HashSet<PlayerMobile> PetCare = new HashSet<PlayerMobile>();
+        private static readonly HashSet<PlayerMobile> CareConfigured = new HashSet<PlayerMobile>();
+        private static readonly Dictionary<PlayerMobile, DateTime> CareRetry = new Dictionary<PlayerMobile, DateTime>();
+        internal static bool InNativeSessionDispatch;
         private static readonly Dictionary<PlayerMobile, DateTime> Retry = new Dictionary<PlayerMobile, DateTime>();
 
         public static void Initialize()
         {
+            PacketHandlers.ManualSkillOverride = HandleSkillShortcut;
             Server.Commands.CommandSystem.Register("AutoDiscord", AccessLevel.Player, e =>
             {
                 if (e.Mobile is PlayerMobile player) Open(player);
@@ -1428,7 +1438,60 @@ namespace Server.Mobiles
         private static void Disable(PlayerMobile player)
         {
             Enabled.Remove(player);
+            SelfCare.Remove(player);
+            PetCare.Remove(player);
+            CareConfigured.Remove(player);
+            CareRetry.Remove(player);
             Retry.Remove(player);
+        }
+
+        private static void SetDiscord(PlayerMobile player, bool enabled)
+        {
+            if (enabled)
+            {
+                if (CareConfigured.Add(player))
+                {
+                    SelfCare.Add(player);
+                    PetCare.Add(player);
+                }
+                Enabled.Add(player);
+            }
+            else
+            {
+                Enabled.Remove(player);
+                Retry.Remove(player);
+            }
+            player.SendMessage(enabled ? "자동 불협화음 ON" : "자동 불협화음 OFF");
+        }
+
+        private static void ToggleCare(PlayerMobile player, bool pet)
+        {
+            CareConfigured.Add(player);
+            var set = pet ? PetCare : SelfCare;
+            bool enabled = !set.Remove(player);
+            if (enabled) set.Add(player);
+            player.SendMessage((pet ? "펫 자동 응급치료 " : "본인 자동 응급치료 ") + (enabled ? "ON" : "OFF"));
+        }
+
+        private static bool HandleSkillShortcut(Mobile mobile, int skill)
+        {
+            if (!(mobile is PlayerMobile player) || player.Deleted || player.NetState == null ||
+                !player.NetState.Running || player.NetState.IsDisposing ||
+                World.Saving || World.Loading || Core.Closing) return false;
+            if (InNativeSessionDispatch)
+                return skill == (int)SkillName.Discordance && Enabled.Contains(player);
+            if (skill == (int)SkillName.Discordance)
+            {
+                SetDiscord(player, !Enabled.Contains(player));
+                return true;
+            }
+            // Passive skill buttons may not be available in the client; the settings gump also provides these switches.
+            if (skill == (int)SkillName.Healing || skill == (int)SkillName.Veterinary)
+            {
+                ToggleCare(player, skill == (int)SkillName.Veterinary);
+                return true;
+            }
+            return false;
         }
 
         private static void Open(PlayerMobile player)
@@ -1444,7 +1507,7 @@ namespace Server.Mobiles
             {
                 _owner = owner;
                 AddPage(0);
-                AddBackground(0, 0, 310, 190, 5054);
+                AddBackground(0, 0, 310, 260, 5054);
                 AddLabel(20, 18, 1153, "자동 불협화음 설정");
                 AddLabel(20, 50, 1153, Enabled.Contains(owner) ? "현재: 사용 중" : "현재: 꺼짐");
                 AddLabel(20, 78, 1153, "주변 8칸 이내 적대 몬스터");
@@ -1453,21 +1516,21 @@ namespace Server.Mobiles
                 AddLabel(54, 140, 1153, "켜기");
                 AddButton(155, 140, 4005, 4007, 2, Server.Gumps.GumpButtonType.Reply, 0);
                 AddLabel(189, 140, 1153, "끄기");
+                AddButton(20, 180, 4005, 4007, 3, Server.Gumps.GumpButtonType.Reply, 0);
+                AddLabel(54, 180, 1153, SelfCare.Contains(owner) ? "본인 응급치료 ON" : "본인 응급치료 OFF");
+                AddButton(20, 215, 4005, 4007, 4, Server.Gumps.GumpButtonType.Reply, 0);
+                AddLabel(54, 215, 1153, PetCare.Contains(owner) ? "펫 응급치료 ON" : "펫 응급치료 OFF");
             }
             public override void OnResponse(NetState sender, Server.Gumps.RelayInfo info)
             {
                 if (sender == null || sender.Mobile != _owner || _owner.NetState != sender ||
                     !sender.Running || _owner.Deleted) return;
-                if (info.ButtonID == 1)
-                {
-                    Enabled.Add(_owner);
-                    _owner.SendMessage("자동 불협화음 ON");
-                }
-                else if (info.ButtonID == 2)
-                {
-                    Disable(_owner);
-                    _owner.SendMessage("자동 불협화음 OFF");
-                }
+                if (info.ButtonID == 1) SetDiscord(_owner, true);
+                else if (info.ButtonID == 2) SetDiscord(_owner, false);
+                else if (info.ButtonID == 3) ToggleCare(_owner, false);
+                else if (info.ButtonID == 4) ToggleCare(_owner, true);
+                else return;
+                Open(_owner);
             }
         }
 
@@ -1476,7 +1539,7 @@ namespace Server.Mobiles
             if (creature == null || creature.Deleted || !creature.Alive || creature.IsDeadPet ||
                 creature.Controlled || creature.Summoned || creature.IsStabled || creature.GetMaster() != null ||
                 creature.Blessed || creature.IsInvulnerable || creature.BardImmune ||
-                creature is BaseVendor || creature is BaseGuard ||
+                creature is BaseVendor ||
                 creature.Map != player.Map || !player.InRange(creature, range) ||
                 !player.InUpdateRange(creature.Location) || !player.CanSee(creature) ||
                 !player.InLOS(creature) || !player.CanBeHarmful(creature, false) ||
@@ -1491,8 +1554,11 @@ namespace Server.Mobiles
 
         private static void Tick()
         {
-            if (World.Saving || World.Loading || Core.Closing || Enabled.Count == 0) return;
-            foreach (PlayerMobile player in new List<PlayerMobile>(Enabled))
+            if (World.Saving || World.Loading || Core.Closing) return;
+            var active = new HashSet<PlayerMobile>(Enabled);
+            active.UnionWith(SelfCare);
+            active.UnionWith(PetCare);
+            foreach (PlayerMobile player in active)
             {
                 try { Process(player); }
                 catch (Exception ex)
@@ -1503,14 +1569,61 @@ namespace Server.Mobiles
             }
         }
 
+        private static bool NeedsCare(PlayerMobile healer, Mobile patient)
+        {
+            if (patient == null || patient.Deleted || !patient.Alive || patient.IsDeadBondedPet ||
+                patient.Map != healer.Map || !healer.InRange(patient, Bandage.Range) ||
+                !healer.CanSee(patient) || !healer.InLOS(patient) ||
+                !healer.CanBeBeneficial(patient, false, true)) return false;
+            if (patient.Poisoned)
+            {
+                // Native poison cure requires both skills at 60; do not waste bandages below that threshold.
+                return healer.Skills[BandageContext.GetPrimarySkill(healer, patient)].Value >= 60.0 &&
+                    healer.Skills[BandageContext.GetSecondarySkill(healer, patient)].Value >= 60.0;
+            }
+            return BleedAttack.IsBleeding(patient);
+        }
+
+        private static bool TryEmergencyCare(PlayerMobile player)
+        {
+            Mobile patient = SelfCare.Contains(player) && NeedsCare(player, player) ? player : null;
+            if (patient == null && PetCare.Contains(player))
+            {
+                var nearby = player.GetMobilesInRange(Bandage.Range);
+                try
+                {
+                    foreach (Mobile mobile in nearby)
+                        if (mobile is BaseCreature pet && pet.Controlled && !pet.Summoned &&
+                            pet.ControlMaster == player && !pet.IsDeadPet && !pet.IsStabled &&
+                            NeedsCare(player, pet) &&
+                            (patient == null || pet.Hits * (double)patient.HitsMax < patient.Hits * (double)pet.HitsMax))
+                            patient = pet;
+                }
+                finally { nearby.Free(); }
+            }
+            if (patient == null) return false;
+            Bandage bandage = null;
+            foreach (Bandage item in player.Backpack.FindItemsByType<Bandage>())
+                if (!item.Deleted && item.Amount > 0 && item.IsChildOf(player.Backpack))
+                { bandage = item; break; }
+            if (bandage == null) return false;
+            if (CareRetry.TryGetValue(player, out DateTime next) && DateTime.UtcNow < next) return true;
+            CareRetry[player] = DateTime.UtcNow.AddSeconds(2);
+            Bandage.BandageTargetRequest(bandage, player, patient);
+            return true;
+        }
+
         private static void Process(PlayerMobile player)
         {
             if (player.Deleted || player.NetState == null || !player.NetState.Running || player.NetState.IsDisposing)
             { Disable(player); return; }
             if (!player.Alive || player.Hidden || player.Frozen || player.Paralyzed ||
                 player.Map == null || player.Map == Map.Internal || player.Spell != null ||
-                player.Target != null || player.Backpack == null ||
-                Core.TickCount < player.NextSkillTime ||
+                player.Target != null || player.Backpack == null) return;
+            // Existing manual or automatic bandaging has absolute priority over our bard automation.
+            if (BandageContext.GetContext(player) != null) return;
+            if (TryEmergencyCare(player)) return;
+            if (!Enabled.Contains(player) || Core.TickCount < player.NextSkillTime ||
                 (Retry.TryGetValue(player, out DateTime next) && DateTime.UtcNow < next)) return;
 
             int range = Math.Min(ScreenRange, BaseInstrument.GetBardRange(player, SkillName.Discordance));
@@ -1541,7 +1654,8 @@ namespace Server.Mobiles
             }
             if (instrument == null)
             {
-                Disable(player);
+                Enabled.Remove(player);
+                Retry.Remove(player);
                 player.SendMessage("가방에 사용 가능한 악기가 없어 자동 불협화음을 종료합니다.");
                 return;
             }
