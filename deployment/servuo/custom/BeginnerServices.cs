@@ -929,7 +929,7 @@ namespace Server.Custom
     // Public Trammel taming grounds. Native species, native taming and pet training.
     internal static class BritainTamingFarm
     {
-        internal static readonly string[] Labels = { "회색곰 (59.1)", "다이어 울프 (83.1)", "드레이크 (84.3)", "헬하운드 (85.5)", "드래곤 (93.9)", "에이션트 웜 (110.0)" };
+        internal static readonly string[] Labels = { "회색곰 (59.1)", "다이어 울프 (83.1)", "드레이크 (84.3)", "헬하운드 (85.5)", "드래곤 (93.9)", "에이션트 웜 (100.0)", "스왐프 드래곤 (93.9)", "렙탈론 (101.1)", "히류 (98.7)", "그레이터 드래곤 (104.7)" };
         internal static readonly Point3D Plaza = new Point3D(1601, 1568, 20);
         private static readonly TamingFarmPen[] Pens = new TamingFarmPen[Labels.Length];
         private static bool _ready;
@@ -953,11 +953,11 @@ namespace Server.Custom
                     if (m is AncientWyrm wyrm && !wyrm.Deleted && !wyrm.Controlled && !wyrm.Summoned && !wyrm.IsStabled && wyrm.Owners.Count == 0 && wyrm.ControlMaster == null)
                     {
                         wyrm.Tamable = true;
-                        wyrm.MinTameSkill = 110.0;
-                        wyrm.CurrentTameSkill = 110.0;
-                        wyrm.ControlSlotsMin = 5;
-                        wyrm.ControlSlotsMax = 5;
-                        wyrm.ControlSlots = 5;
+                        wyrm.MinTameSkill = 100.0;
+                        wyrm.CurrentTameSkill = 100.0;
+                        wyrm.ControlSlotsMin = 4;
+                        wyrm.ControlSlotsMax = 4;
+                        wyrm.ControlSlots = 4;
                     }
                 foreach (Item item in World.Items.Values)
                     if (item is TamingFarmPen pen && !pen.Deleted && pen.Map == Map.Trammel &&
@@ -1169,6 +1169,10 @@ namespace Server.Custom
                 case 3: return new HellHound();
                 case 4: return new Dragon();
                 case 5: return new AncientWyrm();
+                case 6: return new SwampDragon();
+                case 7: return new Reptalon();
+                case 8: return new Hiryu();
+                case 9: return new GreaterDragon();
                 default: return null;
             }
         }
@@ -1248,16 +1252,16 @@ namespace Server.Custom
         public TamingFarmGump(PlayerMobile player) : base(25,25)
         {
             _owner=player; _expires=DateTime.UtcNow.AddMinutes(2);
-            AddPage(0); AddBackground(0,0,350,345,5054);
+            AddPage(0); AddBackground(0,0,450,310,5054);
             AddLabel(18,15,1153,"브리튼 테이밍 사육장 (무료)");
             for (int i=0;i<BritainTamingFarm.Labels.Length;i++)
             {
-                int y=48+i*35;
-                if (BritainTamingFarm.IsAvailable(i)) AddButton(18,y,4005,4007,i+1,GumpButtonType.Reply,0);
-                AddLabel(55,y,1153,BritainTamingFarm.Labels[i]+(BritainTamingFarm.IsAvailable(i)?"":" (준비 중)"));
+                int x=18+(i/5)*218, y=48+(i%5)*35;
+                if (BritainTamingFarm.IsAvailable(i)) AddButton(x,y,4005,4007,i+1,GumpButtonType.Reply,0);
+                AddLabel(x+32,y,1153,BritainTamingFarm.Labels[i]+(BritainTamingFarm.IsAvailable(i)?"":" (준비 중)"));
             }
-            AddButton(18,265,4005,4007,100,GumpButtonType.Reply,0); AddLabel(55,265,1153,"브리튼 광장 복귀");
-            AddButton(18,300,4017,4019,0,GumpButtonType.Reply,0); AddLabel(55,300,1153,"닫기");
+            AddButton(18,245,4005,4007,100,GumpButtonType.Reply,0); AddLabel(55,245,1153,"브리튼 광장 복귀");
+            AddButton(236,245,4017,4019,0,GumpButtonType.Reply,0); AddLabel(268,245,1153,"닫기");
         }
         public override void OnResponse(NetState sender, RelayInfo info)
         {
