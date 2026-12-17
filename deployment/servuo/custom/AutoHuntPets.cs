@@ -1482,7 +1482,7 @@ namespace Server.Mobiles
                 return skill == (int)SkillName.Discordance && Enabled.Contains(player);
             if (skill == (int)SkillName.Discordance)
             {
-                SetDiscord(player, !Enabled.Contains(player));
+                Open(player);
                 return true;
             }
             // Passive skill buttons may not be available in the client; the settings gump also provides these switches.
