@@ -361,6 +361,9 @@ python3 "$PATCH_TMP/taming_guard_patch.py" "$SERVUO_DIR" --apply
 curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/combat_guard_patch.py" -o "$PATCH_TMP/combat_guard_patch.py"
 python3 "$PATCH_TMP/combat_guard_patch.py" "$SERVUO_DIR" --apply
 
+curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/spell_trace_patch.py" -o "$PATCH_TMP/spell_trace_patch.py"
+python3 "$PATCH_TMP/spell_trace_patch.py" "$SERVUO_DIR" --apply
+
 
 # Upgrade both general merchant purchase tables, including previously patched servers.
 curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/merchant_sell_patch.py" -o "$PATCH_TMP/merchant_sell_patch.py"
