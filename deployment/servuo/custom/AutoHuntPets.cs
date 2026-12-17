@@ -1414,6 +1414,7 @@ namespace Server.Mobiles
     {
         private const int ScreenRange = 8;
         private const int AutoBleedCareRange = 8;
+        private const int PetHealPercent = 70;
         // Reserve time for client healing at any configurable threshold (up to 95%).
         private const int HealPriorityPercent = 95;
         private static readonly HashSet<PlayerMobile> Enabled = new HashSet<PlayerMobile>();
@@ -1435,6 +1436,12 @@ namespace Server.Mobiles
             {
                 if (e.Mobile is PlayerMobile player) Open(player);
             });
+            // Veterinary users default to pet care on login, independently of the bard toggle.
+            EventSink.Login += e =>
+            {
+                if (e.Mobile is PlayerMobile player && player.Skills[SkillName.Veterinary].Value >= 60.0)
+                    PetCare.Add(player);
+            };
             EventSink.Disconnected += e =>
             {
                 if (e.Mobile is PlayerMobile player) Disable(player);
@@ -1497,7 +1504,7 @@ namespace Server.Mobiles
             var set = pet ? PetCare : SelfCare;
             bool enabled = !set.Remove(player);
             if (enabled) set.Add(player);
-            player.SendMessage((pet ? "펫 자동 지혈 " : "본인 자동 지혈 ") + (enabled ? "ON" : "OFF"));
+            player.SendMessage((pet ? "펫 자동 치료 " : "본인 자동 지혈 ") + (enabled ? "ON" : "OFF"));
         }
 
         private static bool HandleSkillShortcut(Mobile mobile, int skill)
@@ -1547,7 +1554,7 @@ namespace Server.Mobiles
                 AddLabel(20, 18, 1153, "자동 불협화음 설정");
                 AddLabel(20, 50, 1153, Enabled.Contains(owner) ? "현재: 사용 중" : "현재: 꺼짐");
                 AddLabel(20, 78, 1153, "주변 8칸 이내 적대 몬스터");
-                AddLabel(20, 100, 1153, "자동 지혈: 8칸 / 붕대 1개");
+                AddLabel(20, 100, 1153, "펫 체력 70% 이하 치료 / 8칸");
                 AddButton(20, 140, 4005, 4007, 1, Server.Gumps.GumpButtonType.Reply, 0);
                 AddLabel(54, 140, 1153, "켜기");
                 AddButton(155, 140, 4005, 4007, 2, Server.Gumps.GumpButtonType.Reply, 0);
@@ -1555,7 +1562,7 @@ namespace Server.Mobiles
                 AddButton(20, 180, 4005, 4007, 3, Server.Gumps.GumpButtonType.Reply, 0);
                 AddLabel(54, 180, 1153, SelfCare.Contains(owner) ? "본인 자동 지혈 ON" : "본인 자동 지혈 OFF");
                 AddButton(20, 215, 4005, 4007, 4, Server.Gumps.GumpButtonType.Reply, 0);
-                AddLabel(54, 215, 1153, PetCare.Contains(owner) ? "펫 자동 지혈 ON" : "펫 자동 지혈 OFF");
+                AddLabel(54, 215, 1153, PetCare.Contains(owner) ? "펫 자동 치료 ON" : "펫 자동 치료 OFF");
             }
             public override void OnResponse(NetState sender, Server.Gumps.RelayInfo info)
             {
@@ -1611,8 +1618,10 @@ namespace Server.Mobiles
                 patient.Map != healer.Map || !healer.InRange(patient, AutoBleedCareRange) ||
                 !healer.CanSee(patient) || !healer.InLOS(patient) ||
                 !healer.CanBeBeneficial(patient, false, true)) return false;
-            // Automatic bandages are triggered only by active bleeding, never by low HP or poison alone.
-            return BleedAttack.IsBleeding(patient);
+            if (BleedAttack.IsBleeding(patient)) return true;
+            return patient is BaseCreature pet && pet.Controlled && !pet.Summoned &&
+                !pet.IsStabled && !pet.IsDeadPet && pet.ControlMaster == healer &&
+                pet.HitsMax > 0 && pet.Hits * 100L <= pet.HitsMax * (long)PetHealPercent;
         }
 
         private static bool TryEmergencyCare(PlayerMobile player)
@@ -1641,16 +1650,32 @@ namespace Server.Mobiles
             if (bandage == null)
             {
                 CareRetry[player] = DateTime.UtcNow.AddSeconds(5);
-                player.SendMessage("자동 지혈 실패: 가방에 붕대가 없습니다.");
+                player.SendMessage("자동 치료 실패: 가방에 붕대가 없습니다.");
                 return true;
             }
 
-            // Dedicated bleed-only emergency action. Do not enter the normal bandage
-            // target cursor or HP/poison healing pipeline, and do not interrupt spells.
-            // Consume exactly one owned bandage for an active bleed.
+            // Bleeding remains immediate; ordinary pet HP recovery uses the native
+            // veterinary context, including native timing, skill checks and heal amount.
+            // Neither path creates or cancels a client target cursor.
             if (!NeedsCare(player, patient) || bandage.Deleted || bandage.Amount <= 0 ||
                 !bandage.IsChildOf(player.Backpack)) return true;
             CareRetry[player] = DateTime.UtcNow.AddSeconds(1);
+            if (!BleedAttack.IsBleeding(patient))
+            {
+                if (patient == player || BandageContext.GetContext(player) != null) return true;
+                var context = BandageContext.BeginHeal(player, patient, bandage is EnhancedBandage);
+                if (context == null)
+                {
+                    CareRetry[player] = DateTime.UtcNow.AddSeconds(3);
+                    player.SendMessage("펫 자동 치료 시작 실패: " + patient.Name);
+                    return true;
+                }
+                context.TreatmentRange = AutoBleedCareRange;
+                bandage.Consume();
+                player.SendMessage("펫 자동 붕대 치료 시작: " + patient.Name + " (" +
+                    (patient.Hits * 100 / patient.HitsMax) + "%, 붕대 1개)");
+                return true;
+            }
             player.DoBeneficial(patient);
             bandage.Consume();
             BleedAttack.EndBleed(patient, true);
@@ -1688,8 +1713,8 @@ namespace Server.Mobiles
             { Disable(player); return; }
             if (!player.Alive || player.Hidden || player.Frozen || player.Paralyzed ||
                 player.Map == null || player.Map == Map.Internal || player.Backpack == null) return;
-            // Emergency bleed-only care never creates or cancels a target cursor.
-            // Run it even during spellcasting / client target selection; do not restart manual bandages.
+            // Pet HP care and emergency bleeding take precedence over bard automation.
+            // Run independently of client spell/target selection; never restart active bandages.
             if (BandageContext.GetContext(player) == null && TryEmergencyCare(player)) return;
             if (BandageContext.GetContext(player) != null || player.Spell != null || player.Target != null) return;
             if (!Enabled.Contains(player)) return;
