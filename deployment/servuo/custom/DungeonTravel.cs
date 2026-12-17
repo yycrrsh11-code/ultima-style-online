@@ -598,6 +598,22 @@ namespace Server.Custom
             TryTravelTo(player, destination.Name, destination.Cost, destination.X, destination.Y, destination.Z, destination.Map);
         }
 
+        internal static void TryTravelFloor(PlayerMobile player, int index, DungeonFloor floor)
+        {
+            if (floor == null || !floor.Enabled || index < 0 || index >= Destinations.Count) return;
+            DungeonDestination d = Destinations[index];
+            if (d.Map != Map.Felucca || !IsNativeEntrance(d.Name, new Point3D(d.X, d.Y, d.Z)) ||
+                d.Name.IndexOf(floor.Dungeon, StringComparison.OrdinalIgnoreCase) < 0) return;
+            if (!Region.Find(floor.Anchor, d.Map).IsPartOf(floor.Dungeon) ||
+                Region.Find(floor.Anchor, d.Map).IsPartOf(typeof(Server.Engines.CannedEvil.ChampionSpawnRegion)))
+            {
+                player.SendMessage(38, "특수 구역 또는 잘못된 층 좌표입니다. 비용은 차감하지 않았습니다.");
+                return;
+            }
+            TryTravelTo(player, DungeonTravelGump.KoreanDungeonName(floor.Dungeon) + " " + floor.Level + "층",
+                d.Cost, floor.Anchor.X, floor.Anchor.Y, floor.Anchor.Z, d.Map, false, false, floor.Dungeon);
+        }
+
         public static void TryTravelTown(PlayerMobile player, int index)
         {
             if (index < 0 || index >= _towns.Length)
@@ -638,7 +654,7 @@ namespace Server.Custom
             TryTravelTo(player, "초보자 사냥터 - 헤이븐 광산", 1000, target.X, target.Y, target.Z, Map.Trammel);
         }
 
-        private static void TryTravelTo(PlayerMobile player, string name, int cost, int x, int y, int z, Map map, bool townTravel = false, bool britainReturn = false)
+        private static void TryTravelTo(PlayerMobile player, string name, int cost, int x, int y, int z, Map map, bool townTravel = false, bool britainReturn = false, string floorRegion = null)
         {
             if (player == null || player.Deleted || player.NetState == null)
                 return;
@@ -729,11 +745,18 @@ namespace Server.Custom
                 // necessarily a free standing tile. Resolve a nearby player landing
                 // before checking destination restrictions or withdrawing gold.
                 bool mineLanding = map == Map.Trammel && location == BeginnerServices.MineEntry;
-                bool entranceLanding = (!townTravel && IsNativeEntrance(name, location)) || (townTravel && name == "브리튼");
+                bool entranceLanding = floorRegion != null || (!townTravel && IsNativeEntrance(name, location)) || (townTravel && name == "브리튼");
                 if ((mineLanding || entranceLanding) && !TryFindEntranceLanding(map, location, mineLanding || townTravel, out location))
                 {
                     player.SendMessage(38, "던전 입구 주변에 안전한 이동 좌표가 없습니다. 비용은 차감하지 않았습니다.");
                     Console.WriteLine("DungeonPortalAudit: travel blocked {0} map={1} anchor={2},{3},{4}", name, map, x, y, z);
+                    return;
+                }
+
+                if (floorRegion != null && (!Region.Find(location, map).IsPartOf(floorRegion)
+                    || Region.Find(location, map).IsPartOf(typeof(Server.Engines.CannedEvil.ChampionSpawnRegion))))
+                {
+                    player.SendMessage(38, "해당 층의 일반 사냥터 착지 위치를 확인할 수 없습니다. 비용은 차감하지 않았습니다.");
                     return;
                 }
 
@@ -924,10 +947,10 @@ namespace Server.Custom
             AddLabel(163, 42, _page == 1 ? 63 : 1153, "던전");
             AddButton(240, 42, 4005, 4007, 1005, GumpButtonType.Reply, 0);
             AddLabel(275, 42, _page == 2 ? 63 : 1153, "초보자");
-            Map townMap = player.Map == Map.Felucca ? Map.Felucca : Map.Trammel;
+            Map townMap = Map.Trammel;
             AddLabel(20, 67, 1153, _page == 0
                 ? (player.Alive ? "마을: 2,000 골드 / " : "유령: 마을 무료 이동 / ") + FacetName(townMap)
-                : _page == 1 ? "던전 입구 이동 / 지역 및 비용 확인" : "헤이븐 광산 입구 / 1,000 골드");
+                : _page == 1 ? "던전 선택 / 층별 몬스터·드랍·이동" : "헤이븐 광산 입구 / 1,000 골드");
             int y = 94;
             for (int i = _offset; i < Math.Min(count, _offset + PageSize); i++)
             {
@@ -997,7 +1020,10 @@ namespace Server.Custom
                     if (_page == 1)
                     {
                         player.CloseGump(typeof(DungeonTravelInfoGump));
-                        player.SendGump(new DungeonTravelInfoGump(player, _offset, index));
+                        DungeonDestination d = DungeonTravel.Destinations[index];
+                        if (DungeonFloor.Find(d).Count > 0)
+                            player.SendGump(new DungeonFloorGump(player, _offset, index));
+                        else player.SendGump(new DungeonTravelInfoGump(player, _offset, index));
                     }
                     else
                         player.SendGump(new DungeonTravelConfirmGump(player, _page, _offset, index));
@@ -2015,6 +2041,221 @@ namespace Server.Custom
         }
     }
 
+    // Felucca pinned pub57 spawn groups. The numbered spawn IDs are grouped by
+    // classic floor layout; extra named rows were matched by their source coordinates.
+    // Floor anchors are classic travel locations, validated against live map on use.
+    internal sealed class DungeonFloor
+    {
+        internal readonly string Dungeon;
+        internal readonly int Level;
+        internal readonly Point3D Anchor;
+        internal readonly bool Enabled;
+        internal readonly string[] Monsters;
+        private DungeonFloor(string dungeon, int level, int x, int y, int z, bool enabled, string[] monsters)
+        { Dungeon = dungeon; Level = level; Anchor = new Point3D(x,y,z); Enabled = enabled; Monsters = monsters; }
+        private static readonly DungeonFloor[] Floors =
+        {
+            new DungeonFloor("Wrong", 1, 5825, 630, 0, true, new string[] { "golem", "golemcontroller", "jukalord", "jukamage", "jukawarrior" }),
+            new DungeonFloor("Wrong", 2, 5694, 569, 20, true, new string[] { "brigand", "golem", "jukalord", "jukamage", "jukawarrior" }),
+            new DungeonFloor("Wrong", 3, 5703, 630, 0, false, new string[] {  }),
+            new DungeonFloor("Despise", 1, 5499, 571, 59, true, new string[] { "lizardman" }),
+            new DungeonFloor("Despise", 2, 5518, 673, 20, true, new string[] { "earthelemental", "ettin" }),
+            new DungeonFloor("Despise", 3, 5405, 860, 45, true, new string[] { "cyclops", "ettin", "ogrelord", "toxicelemental", "troll" }),
+            new DungeonFloor("Deceit", 1, 5189, 637, 0, true, new string[] { "ghoul", "mummy", "shade", "skeleton", "spectre", "waterelemental", "zombie" }),
+            new DungeonFloor("Deceit", 2, 5310, 531, 0, true, new string[] { "boneknight", "bonemagi", "ghoul", "mummy", "shade", "skeletalknight", "skeleton", "wraith", "zombie" }),
+            new DungeonFloor("Deceit", 3, 5141, 651, 0, true, new string[] { "ghoul", "lich", "poisonelemental", "shade", "spectre", "wraith" }),
+            new DungeonFloor("Deceit", 4, 5307, 655, 0, true, new string[] { "fireelemental", "ghoul", "lich", "lichlord", "silverserpent" }),
+            new DungeonFloor("Covetous", 1, 5456, 1862, 0, true, new string[] { "corpser", "gazer", "gazerlarva", "harpy", "headlessone", "stoneharpy" }),
+            new DungeonFloor("Covetous", 2, 5613, 1998, 0, true, new string[] { "corpser", "dreadspider", "eldergazer", "gazer", "gazerlarva", "giantspider", "harpy", "headlessone", "slime", "stoneharpy", "waterelemental" }),
+            new DungeonFloor("Covetous", 3, 5580, 1926, 0, true, new string[] { "boneknight", "dragon", "drake", "lich", "lichlord", "mummy", "rottingcorpse", "shade", "skeletalknight", "skeleton", "spectre", "wraith", "zombie" }),
+            new DungeonFloor("Shame", 1, 5395, 126, 0, true, new string[] { "earthelemental", "scorpion" }),
+            new DungeonFloor("Shame", 2, 5515, 15, 5, true, new string[] { "airelemental", "dullcopperelemental", "kraken", "seaserpent", "waterelemental" }),
+            new DungeonFloor("Shame", 3, 5516, 142, 25, true, new string[] { "airelemental", "dullcopperelemental", "earthelemental", "eldergazer", "evilmage", "evilmagelord", "fireelemental", "kraken", "poisonelemental", "scorpion", "seaserpent", "waterelemental" }),
+            new DungeonFloor("Shame", 4, 5876, 22, -10, true, new string[] { "airelemental", "bloodelemental", "earthelemental", "eldergazer", "evilmage", "evilmagelord", "fireelemental", "kraken", "scorpion", "seaserpent", "toxicelemental", "waterelemental" }),
+            new DungeonFloor("Destard", 1, 5243, 1004, 0, true, new string[] { "dragon", "drake", "giantserpent", "greaterdragon", "waterelemental", "wyvern" }),
+            new DungeonFloor("Destard", 2, 5148, 805, 0, true, new string[] { "daemon", "drake", "evilmage", "shadowwyrm", "wyvern" }),
+            new DungeonFloor("Destard", 3, 5140, 983, 0, true, new string[] { "ancientwyrm", "fireelemental", "giantserpent", "wyvern" }),
+        };
+        internal static List<DungeonFloor> Find(DungeonDestination d)
+        {
+            var list = new List<DungeonFloor>();
+            if (d.Map != Map.Felucca || !DungeonTravel.IsNativeEntrance(d.Name, new Point3D(d.X,d.Y,d.Z))) return list;
+            foreach (DungeonFloor floor in Floors)
+                if (d.Name.IndexOf(floor.Dungeon, StringComparison.OrdinalIgnoreCase) >= 0) list.Add(floor);
+            return list;
+        }
+        internal static string Korean(string name)
+        {
+            switch (name.ToLowerInvariant())
+            {
+                case "golem": return "골렘";
+                case "golemcontroller": return "골렘 조종사";
+                case "jukalord": return "주카 로드";
+                case "jukamage": return "주카 마법사";
+                case "jukawarrior": return "주카 전사";
+                case "brigand": return "도적";
+                case "lizardman": return "리자드맨";
+                case "ettin": return "에틴";
+                case "earthelemental": return "대지 정령";
+                case "troll": return "트롤";
+                case "ogrelord": return "오우거 로드";
+                case "cyclops": return "사이클롭스";
+                case "toxicelemental": return "독성 정령";
+                case "ghoul": return "구울";
+                case "shade": return "셰이드";
+                case "skeleton": return "스켈레톤";
+                case "zombie": return "좀비";
+                case "mummy": return "미라";
+                case "waterelemental": return "물 정령";
+                case "spectre": return "스펙터";
+                case "wraith": return "레이스";
+                case "lich": return "리치";
+                case "lichlord": return "리치 로드";
+                case "silverserpent": return "은빛 뱀";
+                case "boneknight": return "뼈 기사";
+                case "skeletalknight": return "해골 기사";
+                case "bonemagi": return "뼈 마법사";
+                case "poisonelemental": return "독 정령";
+                case "fireelemental": return "불 정령";
+                case "gazer": return "게이저";
+                case "gazerlarva": return "게이저 유충";
+                case "eldergazer": return "엘더 게이저";
+                case "corpser": return "콥서";
+                case "harpy": return "하피";
+                case "stoneharpy": return "스톤 하피";
+                case "headlessone": return "헤드리스";
+                case "giantspider": return "거대 거미";
+                case "dreadspider": return "드레드 스파이더";
+                case "slime": return "슬라임";
+                case "rottingcorpse": return "썩은 시체";
+                case "dragon": return "드래곤";
+                case "drake": return "드레이크";
+                case "airelemental": return "공기 정령";
+                case "dullcopperelemental": return "덜코퍼 정령";
+                case "scorpion": return "전갈";
+                case "evilmage": return "악의 마법사";
+                case "evilmagelord": return "악의 마법사 로드";
+                case "kraken": return "크라켄";
+                case "seaserpent": return "바다뱀";
+                case "bloodelemental": return "피 정령";
+                case "giantserpent": return "거대 뱀";
+                case "greaterdragon": return "그레이터 드래곤";
+                case "wyvern": return "와이번";
+                case "shadowwyrm": return "섀도우 웜";
+                case "daemon": return "데몬";
+                case "ancientwyrm": return "고대 웜";
+                default: return name;
+            }
+        }
+    }
+
+    internal sealed class DungeonFloorGump : Gump
+    {
+        private readonly PlayerMobile _player;
+        private readonly int _offset, _index;
+        private readonly DungeonDestination _destination;
+        private readonly List<DungeonFloor> _floors;
+        public DungeonFloorGump(PlayerMobile player, int offset, int index) : base(30, 30)
+        {
+            _player = player; _offset = offset; _index = index;
+            _destination = DungeonTravel.Destinations[index];
+            _floors = DungeonFloor.Find(_destination);
+            AddPage(0);
+            AddBackground(0, 0, 380, 400, 5054);
+            AddLabel(18, 12, 1153, DungeonTravelGump.KoreanDungeonName(_destination.Name) + " / 층 선택");
+            AddLabel(18, 36, 63, "펠루카 원본 스폰 기준 / 1회 " + _destination.Cost.ToString("N0") + " 골드");
+            for (int i = 0; i < _floors.Count; i++)
+            {
+                DungeonFloor floor = _floors[i];
+                int y = 65 + i * 60;
+                AddButton(18, y, 4005, 4007, i + 1, GumpButtonType.Reply, 0);
+                AddLabel(53, y, 1153, floor.Level + "층 / " + (floor.Enabled ? "몬스터 " + floor.Monsters.Length + "종 (원본)" : "특수 구역 / 이동 미지원"));
+                string sample = "";
+                for (int j = 0; j < Math.Min(3, floor.Monsters.Length); j++)
+                    sample += (j == 0 ? "" : ", ") + DungeonFloor.Korean(floor.Monsters[j]);
+                AddLabel(53, y + 21, 1153, sample);
+            }
+            AddButton(18, 313, 4005, 4007, 100, GumpButtonType.Reply, 0);
+            AddLabel(53, 313, 1153, "기존 입구·전체 정보");
+            AddButton(18, 352, 4017, 4019, 101, GumpButtonType.Reply, 0);
+            AddLabel(53, 352, 1153, "던전 목록");
+        }
+        public override void OnResponse(NetState sender, RelayInfo info)
+        {
+            if (sender.Mobile != _player || _player.Deleted || _index >= DungeonTravel.Destinations.Count ||
+                !ReferenceEquals(_destination, DungeonTravel.Destinations[_index])) return;
+            if (info.ButtonID == 101) _player.SendGump(new DungeonTravelGump(_player, 1, _offset));
+            else if (info.ButtonID == 100) _player.SendGump(new DungeonTravelInfoGump(_player, _offset, _index));
+            else if (info.ButtonID >= 1 && info.ButtonID <= _floors.Count)
+                _player.SendGump(new DungeonFloorDetailGump(_player, _offset, _index, _floors[info.ButtonID-1], 0));
+        }
+    }
+
+    internal sealed class DungeonFloorDetailGump : Gump
+    {
+        private const int PageSize = 4;
+        private readonly PlayerMobile _player;
+        private readonly int _offset, _index, _page;
+        private readonly DungeonFloor _floor;
+        private readonly DungeonDestination _destination;
+        private readonly Map _sourceMap;
+        private readonly DateTime _expires = DateTime.UtcNow.AddSeconds(90);
+        private bool _handled;
+        public DungeonFloorDetailGump(PlayerMobile player, int offset, int index, DungeonFloor floor, int page) : base(30,30)
+        {
+            _player = player; _offset = offset; _index = index; _floor = floor; _sourceMap = player.Map;
+            _destination = DungeonTravel.Destinations[index];
+            _page = Math.Max(0, Math.Min(page, Math.Max(0,(floor.Monsters.Length-1)/PageSize)));
+            DungeonMonsterDrop[] loot = DungeonMonsterDrop.Find(_destination);
+            AddPage(0);
+            AddBackground(0, 0, 380, 435, 5054);
+            AddLabel(18, 12, 1153, DungeonTravelGump.KoreanDungeonName(floor.Dungeon) + " " + floor.Level + "층");
+            AddLabel(18, 36, 63, "원본 층별 스폰 추정 / 실제 운영 스폰은 다를 수 있음");
+            AddLabel(18, 58, 1153, "펠루카 PvP / 요금 " + _destination.Cost.ToString("N0") + " 골드");
+            for (int i = 0; i < PageSize && _page*PageSize+i < floor.Monsters.Length; i++)
+            {
+                string typeName = floor.Monsters[_page*PageSize+i];
+                int y = 86 + i*60;
+                DungeonMonsterDrop found = null;
+                foreach (DungeonMonsterDrop row in loot)
+                    if (string.Equals(row.Type.Name,typeName,StringComparison.OrdinalIgnoreCase)) { found = row; break; }
+                AddLabel(18, y, 1153, DungeonFloor.Korean(typeName) + (found == null ? "" : " / 골드 " + found.Gold));
+                AddLabel(18, y+20, 1153, found == null ? "상세 드랍 미확인" : found.Loot);
+                if (found != null) AddLabel(18, y+40, 63, "일반 아티팩트: " + OrdinaryArtifactDrops.Chance(found.Type));
+            }
+            if (floor.Monsters.Length == 0) AddLabel(18, 100, 1153, "일반 스폰 정보 없음 / 특수 구역");
+            if (_page > 0) { AddButton(18, 330, 4014, 4016, 2, GumpButtonType.Reply, 0); AddLabel(52, 330, 1153, "이전"); }
+            if ((_page+1)*PageSize < floor.Monsters.Length) { AddButton(220, 330, 4005, 4007, 3, GumpButtonType.Reply, 0); AddLabel(254,330,1153,"다음"); }
+            if (floor.Enabled)
+            {
+                AddButton(18, 367, 4005, 4007, 1, GumpButtonType.Reply, 0);
+                AddLabel(52, 367, 1153, "이 층으로 이동 (" + _destination.Cost.ToString("N0") + "G)");
+            }
+            else AddLabel(18,367,38,"특수 구역 직접 이동은 지원하지 않습니다.");
+            AddButton(18, 402, 4017, 4019, 4, GumpButtonType.Reply, 0);
+            AddLabel(52, 402, 1153, "층 목록");
+        }
+        public override void OnResponse(NetState sender, RelayInfo info)
+        {
+            if (sender.Mobile != _player || _player.Deleted || _handled || _index >= DungeonTravel.Destinations.Count ||
+                !ReferenceEquals(_destination, DungeonTravel.Destinations[_index])) return;
+            _handled = true;
+            if (info.ButtonID == 4) _player.SendGump(new DungeonFloorGump(_player,_offset,_index));
+            else if (info.ButtonID == 2 || info.ButtonID == 3)
+                _player.SendGump(new DungeonFloorDetailGump(_player,_offset,_index,_floor,_page+(info.ButtonID==2?-1:1)));
+            else if (info.ButtonID == 1 && _floor.Enabled)
+            {
+                if (_player.Map != _sourceMap || DateTime.UtcNow > _expires)
+                {
+                    _player.SendMessage(38,"이동 확인 시간이 지났거나 맵이 바뀌었습니다.");
+                    _player.SendGump(new DungeonFloorGump(_player,_offset,_index));
+                    return;
+                }
+                DungeonTravel.TryTravelFloor(_player,_index,_floor);
+            }
+        }
+    }
+
     internal sealed class DungeonTravelInfoGump : Gump
     {
         private readonly PlayerMobile _player;
@@ -2691,7 +2932,7 @@ namespace Server.Custom
             {
                 _name = DungeonTravel.GetTownName(index);
                 _cost = player.Alive ? 2000 : 0;
-                _map = player.Map == Map.Felucca ? Map.Felucca : Map.Trammel;
+                _map = Map.Trammel;
             }
             else if (page == 2)
             {
