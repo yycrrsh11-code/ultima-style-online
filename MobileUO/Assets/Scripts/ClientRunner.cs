@@ -49,6 +49,72 @@ public class ClientRunner : MonoBehaviour
 	[SerializeField]
 	private UnityEngine.UI.Button escButton;
 
+	private readonly System.Collections.Generic.Dictionary<Gump, Point> landscapeShortcuts = new System.Collections.Generic.Dictionary<Gump, Point>();
+	private readonly System.Collections.Generic.Dictionary<Gump, Point> portraitShortcuts = new System.Collections.Generic.Dictionary<Gump, Point>();
+
+	private static bool IsShortcut(Gump gump)
+	{
+		return gump is UseSpellButtonGump || gump is SkillButtonGump ||
+		       gump is UseAbilityButtonGump || gump is MacroButtonGump ||
+		       gump is AssistantHotkeyButtonGump || gump is AssistantMacroButtonGump;
+	}
+
+	private void CaptureShortcutLayout(bool landscape)
+	{
+		var layout = landscape ? landscapeShortcuts : portraitShortcuts;
+		// Remove disposed icons from both orientations, never resurrect deleted shortcuts.
+		foreach (Gump gump in landscapeShortcuts.Keys.Where(g => g.IsDisposed || !UIManager.Gumps.Contains(g)).ToArray())
+			landscapeShortcuts.Remove(gump);
+		foreach (Gump gump in portraitShortcuts.Keys.Where(g => g.IsDisposed || !UIManager.Gumps.Contains(g)).ToArray())
+			portraitShortcuts.Remove(gump);
+		foreach (Gump gump in UIManager.Gumps)
+			if (!gump.IsDisposed && IsShortcut(gump))
+				layout[gump] = new Point(gump.X, gump.Y);
+	}
+
+	private void RestoreShortcutLayout(bool landscape, Rectangle previousBounds)
+	{
+		var layout = landscape ? landscapeShortcuts : portraitShortcuts;
+		Rectangle bounds = Client.Game.Window.ClientBounds;
+		var occupied = new System.Collections.Generic.List<Rectangle>();
+		var shortcuts = UIManager.Gumps.Where(g => !g.IsDisposed && IsShortcut(g)).ToArray();
+
+		// Restore user positions first. Only new-to-orientation icons need a free slot.
+		foreach (Gump gump in shortcuts)
+		{
+			if (!layout.TryGetValue(gump, out Point point)) continue;
+			gump.X = point.X;
+			gump.Y = point.Y;
+			gump.SetInScreen();
+			occupied.Add(new Rectangle(gump.X, gump.Y, gump.Width, gump.Height));
+		}
+		foreach (Gump gump in shortcuts)
+		{
+			if (layout.ContainsKey(gump)) continue;
+			int maxX = Math.Max(0, bounds.Width - gump.Width);
+			int maxY = Math.Max(0, bounds.Height - gump.Height);
+			gump.X = (int)Math.Round(gump.X * (double)maxX / Math.Max(1, previousBounds.Width - gump.Width));
+			gump.Y = (int)Math.Round(gump.Y * (double)maxY / Math.Max(1, previousBounds.Height - gump.Height));
+			gump.SetInScreen();
+			Rectangle candidate = new Rectangle(gump.X, gump.Y, gump.Width, gump.Height);
+			if (occupied.Any(r => r.Intersects(candidate)))
+			{
+				bool found = false;
+				for (int y = maxY; y >= 0 && !found; y -= Math.Max(1, gump.Height + 2))
+					for (int x = maxX; x >= 0 && !found; x -= Math.Max(1, gump.Width + 2))
+					{
+						Rectangle slot = new Rectangle(x, y, gump.Width, gump.Height);
+						if (occupied.Any(r => r.Intersects(slot))) continue;
+						gump.X = x;
+						gump.Y = y;
+						candidate = slot;
+						found = true;
+					}
+			}
+			occupied.Add(candidate);
+		}
+	}
+
 	private int lastScreenWidth;
 	private int lastScreenHeight;
 	
@@ -264,15 +330,28 @@ public class ClientRunner : MonoBehaviour
 
 		if (lastScreenWidth != Screen.width || lastScreenHeight != Screen.height)
 		{
+			bool mobileWorld = Application.isMobilePlatform && Client.Game.Scene is GameScene;
+			bool previousLandscape = lastScreenWidth >= lastScreenHeight;
+			bool nextLandscape = Screen.width >= Screen.height;
+			Rectangle previousBounds = Client.Game.Window.ClientBounds;
+			if (mobileWorld && lastScreenWidth > 0 && lastScreenHeight > 0)
+				CaptureShortcutLayout(previousLandscape);
+
 			lastScreenWidth = Screen.width;
 			lastScreenHeight = Screen.height;
 			Client.Game.Window.ClientBounds = new Rectangle(0, 0, Screen.width, Screen.height);
 			ApplyScalingFactor();
 			if (Application.isMobilePlatform)
 			{
+				if (mobileWorld)
+				{
+					Client.Game.ResetMobileInputAfterPause();
+					RestoreShortcutLayout(nextLandscape, previousBounds);
+				}
 				foreach (Gump gump in UIManager.Gumps)
 				{
-					gump.SetInScreen();
+					if (!gump.IsDisposed && (!mobileWorld || !IsShortcut(gump)))
+						gump.SetInScreen();
 				}
 			}
 		}
@@ -493,6 +572,8 @@ public class ClientRunner : MonoBehaviour
 
     private void OnSceneChanged()
     {
+	    landscapeShortcuts.Clear();
+	    portraitShortcuts.Clear();
 	    ApplyScalingFactor();
 	    UpdateMovementJoystick();
 	    var isGameScene = Client.Game.Scene is GameScene;
