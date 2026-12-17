@@ -1413,6 +1413,8 @@ namespace Server.Mobiles
     public static class AutoDiscordance
     {
         private const int ScreenRange = 8;
+        // Reserve time for client healing at any configurable threshold (up to 95%).
+        private const int HealPriorityPercent = 95;
         private static readonly HashSet<PlayerMobile> Enabled = new HashSet<PlayerMobile>();
         private static readonly HashSet<PlayerMobile> SelfCare = new HashSet<PlayerMobile>();
         private static readonly HashSet<PlayerMobile> PetCare = new HashSet<PlayerMobile>();
@@ -1479,7 +1481,16 @@ namespace Server.Mobiles
                 !player.NetState.Running || player.NetState.IsDisposing ||
                 World.Saving || World.Loading || Core.Closing) return false;
             if (InNativeSessionDispatch)
-                return skill == (int)SkillName.Discordance && Enabled.Contains(player);
+            {
+                if (skill == (int)SkillName.Discordance && Enabled.Contains(player))
+                {
+                    // The existing APK waits for a bard result or cursor. Never silently consume
+                    // its request, otherwise its pending bard action blocks recovery/combat.
+                    player.SendLocalizedMessage(1049540);
+                    return true;
+                }
+                return false;
+            }
             if (skill == (int)SkillName.Discordance)
             {
                 Open(player);
@@ -1608,6 +1619,24 @@ namespace Server.Mobiles
             return true;
         }
 
+        private static bool RecoveryHasPriority(PlayerMobile player)
+        {
+            if (player.HitsMax <= 0 || player.Hits * 100L <= player.HitsMax * (long)HealPriorityPercent ||
+                BleedAttack.IsBleeding(player) || player.Poisoned) return true;
+            var nearby = player.GetMobilesInRange(ScreenRange);
+            try
+            {
+                foreach (Mobile m in nearby)
+                    if (m is BaseCreature pet && !pet.Deleted && pet.Alive && !pet.IsDeadPet &&
+                        pet.Controlled && !pet.Summoned && !pet.IsStabled && pet.ControlMaster == player &&
+                        (pet.HitsMax <= 0 || pet.Hits * 100L <= pet.HitsMax * (long)HealPriorityPercent ||
+                         BleedAttack.IsBleeding(pet) || pet.Poisoned))
+                        return true;
+            }
+            finally { nearby.Free(); }
+            return false;
+        }
+
         private static void Process(PlayerMobile player)
         {
             if (player.Deleted || player.NetState == null || !player.NetState.Running || player.NetState.IsDisposing)
@@ -1618,7 +1647,15 @@ namespace Server.Mobiles
             // Existing manual or automatic bandaging has absolute priority over our bard automation.
             if (BandageContext.GetContext(player) != null) return;
             if (TryEmergencyCare(player)) return;
-            if (!Enabled.Contains(player) || Core.TickCount < player.NextSkillTime ||
+            if (!Enabled.Contains(player)) return;
+            if (RecoveryHasPriority(player))
+            {
+                // Do not cast or spend bandages for ordinary HP loss. Give existing healing
+                // spells time to finish, including a short grace period after recovery.
+                Retry[player] = DateTime.UtcNow.AddSeconds(3);
+                return;
+            }
+            if (Core.TickCount < player.NextSkillTime ||
                 (Retry.TryGetValue(player, out DateTime next) && DateTime.UtcNow < next)) return;
 
             int range = Math.Min(ScreenRange, BaseInstrument.GetBardRange(player, SkillName.Discordance));
@@ -1658,7 +1695,8 @@ namespace Server.Mobiles
             if (!player.CheckAlive() || !player.Region.OnSkillUse(player, (int)SkillName.Discordance) ||
                 !player.AllowSkillUse(SkillName.Discordance)) return;
 
-            Retry[player] = DateTime.UtcNow.AddSeconds(1);
+            // Avoid repeated failed music attempts every second; preserve native skill delay.
+            Retry[player] = DateTime.UtcNow.AddSeconds(8);
             player.DisruptiveAction();
             player.NextSkillTime = Core.TickCount + 1000;
             new Discordance.DiscordanceTarget(player, instrument).Invoke(player, target);
