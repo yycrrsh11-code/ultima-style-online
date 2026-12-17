@@ -73,6 +73,69 @@ def collect(texts, names, target, existing):
                 found[name] = min(price, found.get(name, price))
     return found
 
+ARCHER_STOCK = """
+                // Premium archer stock BEGIN
+                Add(new GenericBuyInfo("상급 궁수 화살통", typeof(PremiumArcherQuiver), 60000, 20, 0x2B02, 0x489));
+                Add(new GenericBuyInfo("화살 2000개 묶음", typeof(PremiumArrowBundle), 50000, 20, 0xE76, 0));
+                // Premium archer stock END
+"""
+ARCHER_TYPES = """
+// Premium archer item classes BEGIN
+namespace Server.Items
+{
+    public sealed class PremiumArcherQuiver : BaseQuiver
+    {
+        public override int DefaultMaxWeight { get { return 250; } }
+        public override bool CanAlter { get { return false; } }
+
+        [Constructable]
+        public PremiumArcherQuiver() : base(0x2B02)
+        {
+            Name = "상급 궁수 화살통";
+            Hue = 0x489;
+            LootType = LootType.Blessed;
+            Capacity = 2000;
+            WeightReduction = 80;
+            LowerAmmoCost = 50;
+            DamageIncrease = 25;
+            Attributes.DefendChance = 10;
+        }
+        public PremiumArcherQuiver(Serial serial) : base(serial) { }
+        public override void Serialize(GenericWriter writer) { base.Serialize(writer); writer.Write(0); }
+        public override void Deserialize(GenericReader reader) { base.Deserialize(reader); reader.ReadInt(); }
+    }
+
+    public sealed class PremiumArrowBundle : Bag
+    {
+        [Constructable]
+        public PremiumArrowBundle()
+        {
+            Name = "화살 2000개 묶음";
+            DropItem(new Arrow(2000));
+        }
+        public PremiumArrowBundle(Serial serial) : base(serial) { }
+        public override void Serialize(GenericWriter writer) { base.Serialize(writer); writer.Write(0); }
+        public override void Deserialize(GenericReader reader) { base.Deserialize(reader); reader.ReadInt(); }
+    }
+}
+// Premium archer item classes END
+"""
+
+def patch_archer_stock(vendor):
+    for target in TARGETS:
+        p = vendor / (target + ".cs")
+        source = read(p)
+        source = re.sub(r"(?ms)^ *// Premium archer stock BEGIN\\n.*?^ *// Premium archer stock END\\n", "", source)
+        source = re.sub(r"(?ms)^// Premium archer item classes BEGIN\\n.*?^// Premium archer item classes END\\n?", "", source)
+        anchor = "public InternalBuyInfo()"
+        if source.count(anchor) != 1:
+            raise RuntimeError("Unexpected merchant buy list: " + target)
+        start = source.index("{", source.index(anchor)) + 1
+        source = source[:start] + ARCHER_STOCK.rstrip("\\n") + source[start:]
+        if target == "SBProvisioner":
+            source = source.rstrip() + "\\n" + ARCHER_TYPES
+        p.write_text(source, encoding="utf-8")
+
 def apply(root):
     vendor = root / "Scripts/VendorInfo"
     all_names = set(TARGETS + SOURCES + MORE_SOURCES)
@@ -97,6 +160,7 @@ def apply(root):
         if read(p) != updated:
             p.write_text(updated, encoding="utf-8")
         print(f"{target}: {len(stock)} explicit additions + concrete equipment fallback")
+    patch_archer_stock(vendor)
     p = vendor / "GenericSell.cs"
     s = read(p)
     if "public void AddUnifiedEquipmentFallback()" not in s:
