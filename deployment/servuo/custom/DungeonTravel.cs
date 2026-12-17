@@ -211,7 +211,7 @@ namespace Server.Custom
             TownDestination town = _towns[index];
             Map map = player.Map == Map.Felucca ? Map.Felucca : Map.Trammel;
             int z = map.GetAverageZ(town.X, town.Y);
-            TryTravelTo(player, town.Name, 2000, town.X, town.Y, z, map);
+            TryTravelTo(player, town.Name, player.Alive ? 2000 : 0, town.X, town.Y, z, map, true);
         }
 
         internal static void TryBeginnerMine(PlayerMobile player, bool returning)
@@ -231,7 +231,7 @@ namespace Server.Custom
             TryTravelTo(player, "초보자 사냥터 - 헤이븐 광산", 1000, target.X, target.Y, target.Z, Map.Trammel);
         }
 
-        private static void TryTravelTo(PlayerMobile player, string name, int cost, int x, int y, int z, Map map)
+        private static void TryTravelTo(PlayerMobile player, string name, int cost, int x, int y, int z, Map map, bool townTravel = false)
         {
             if (player == null || player.Deleted || player.NetState == null)
                 return;
@@ -264,17 +264,19 @@ namespace Server.Custom
                         return;
                 }
 
-                if (!player.Alive)
+                bool ghostTownTravel = !player.Alive && townTravel;
+                if (!player.Alive && !ghostTownTravel)
                 {
-                    player.SendMessage(38, "사망 상태에서는 이동할 수 없습니다.");
+                    player.SendMessage(38, "유령 상태에서는 마을로만 무료 이동할 수 있습니다.");
                     return;
                 }
+                if (ghostTownTravel) cost = 0;
 
                 // A dead, deleted, or out-of-range old NPC target must not lock travel forever.
                 Mobile combatant = player.Combatant as Mobile;
                 bool activeTarget = player.Combatant != null && (combatant == null ||
                     (!combatant.Deleted && combatant.Alive && combatant.Map == player.Map && player.InRange(combatant, 18)));
-                if (activeTarget || SpellHelper.CheckCombat(player))
+                if (!ghostTownTravel && (activeTarget || SpellHelper.CheckCombat(player)))
                 {
                     player.SendMessage(38, "전투 중에는 이동할 수 없습니다.");
                     return;
@@ -294,7 +296,7 @@ namespace Server.Custom
                 }
 
                 if (player.Criminal || player.Spell != null || player.Holding != null || player.Frozen || player.Paralyzed
-                    || Server.Factions.Sigil.ExistsOn(player) || Server.Misc.WeightOverloading.IsOverloaded(player)
+                    || Server.Factions.Sigil.ExistsOn(player) || (!ghostTownTravel && Server.Misc.WeightOverloading.IsOverloaded(player))
                     || Server.Engines.CityLoyalty.CityTradeSystem.HasTrade(player))
                 {
                     player.SendMessage(38, "현재 상태에서는 순간이동할 수 없습니다.");
@@ -364,7 +366,7 @@ namespace Server.Custom
                 var followers = PetCare.Roster(player);
                 foreach (BaseCreature pet in followers)
                 {
-                    if (pet.Map == player.Map && player.InRange(pet, 3) &&
+                    if (!ghostTownTravel && pet.Map == player.Map && player.InRange(pet, 3) &&
                         (pet.ControlOrder == OrderType.Guard || pet.ControlOrder == OrderType.Follow ||
                          pet.ControlOrder == OrderType.Come) &&
                         (pet.Alive || pet.IsDeadPet))
@@ -511,7 +513,7 @@ namespace Server.Custom
             AddLabel(275, 42, _page == 2 ? 63 : 1153, "초보자");
             Map townMap = player.Map == Map.Felucca ? Map.Felucca : Map.Trammel;
             AddLabel(20, 67, 1153, _page == 0
-                ? "마을: 2,000 골드 / " + FacetName(townMap)
+                ? (player.Alive ? "마을: 2,000 골드 / " : "유령: 마을 무료 이동 / ") + FacetName(townMap)
                 : _page == 1 ? "던전 입구 이동 / 지역 및 비용 확인" : "헤이븐 광산 입구 / 1,000 골드");
             int y = 94;
             for (int i = _offset; i < Math.Min(count, _offset + PageSize); i++)
@@ -2275,7 +2277,7 @@ namespace Server.Custom
             if (page == 0)
             {
                 _name = DungeonTravel.GetTownName(index);
-                _cost = 2000;
+                _cost = player.Alive ? 2000 : 0;
                 _map = player.Map == Map.Felucca ? Map.Felucca : Map.Trammel;
             }
             else if (page == 2)
@@ -2326,6 +2328,12 @@ namespace Server.Custom
             }
             if (_page == 0)
             {
+                if (_cost != (_player.Alive ? 2000 : 0))
+                {
+                    _player.SendMessage(38, "사망 또는 부활로 이동 비용이 변경되었습니다. 다시 선택하세요.");
+                    _player.SendGump(new DungeonTravelGump(_player, _page, _offset));
+                    return;
+                }
                 DungeonTravel.TryTravelTown(_player, _index);
                 return;
             }
