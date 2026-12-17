@@ -24,6 +24,16 @@ def apply(root):
             raise SystemExit("Unexpected skill shortcut packet layout: " + old)
         packet_source = packet_source.replace(old, new, 1)
     packet_path.write_bytes(packet_source.replace("\n", "\r\n" if b"\r\n" in packet_raw else "\n").encode("utf-8-sig" if packet_raw.startswith(b"\xef\xbb\xbf") else "utf-8"))
+    bandage_path = root / "Scripts/Items/Resource/Bandage.cs"
+    bandage_raw = bandage_path.read_bytes()
+    bandage_source = bandage_raw.decode("utf-8-sig").replace("\r\n", "\n")
+    for old, new in [["\t\tpublic Mobile Patient { get { return m_Patient; } }","\t\tpublic Mobile Patient { get { return m_Patient; } }\n        // Normal bandages retain their original range; server auto-care can opt in per context.\n        public int TreatmentRange { get; set; } = Bandage.Range;"],["else if (!m_Healer.InRange(m_Patient, Bandage.Range))","else if (!m_Healer.InRange(m_Patient, TreatmentRange) ||\n                (TreatmentRange > Bandage.Range && (m_Healer.Map != m_Patient.Map ||\n                    !m_Healer.CanSee(m_Patient) || !m_Healer.InLOS(m_Patient) ||\n                    !(m_Patient is BaseCreature autoPet) || !autoPet.Controlled || autoPet.Summoned ||\n                    autoPet.ControlMaster != m_Healer || autoPet.IsStabled || autoPet.IsDeadPet || !autoPet.Alive)))"],["                healer.DoBeneficial(patient);\n\n                BandageContext context = GetContext(healer);","                BandageContext context = GetContext(healer);\n                // Do not let repeating client bandage requests restart a pending extended auto heal.\n                if (context != null && context.TreatmentRange > Bandage.Range) return null;\n                healer.DoBeneficial(patient);"]]:
+        if bandage_source.count(new) == 1:
+            continue
+        if bandage_source.count(old) != 1:
+            raise SystemExit("Unexpected bandage context layout: " + old)
+        bandage_source = bandage_source.replace(old, new, 1)
+    bandage_path.write_bytes(bandage_source.replace("\n", "\r\n" if b"\r\n" in bandage_raw else "\n").encode("utf-8-sig" if bandage_raw.startswith(b"\xef\xbb\xbf") else "utf-8"))
     print("Spellbook ownership and null spell guards applied")
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
