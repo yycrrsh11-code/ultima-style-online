@@ -1123,6 +1123,54 @@ namespace Server.Mobiles
             return d <= radius && (Math.Abs(from.Z - center.Z) > 16 || d < Gap(from,center));
         }
 
+        private static bool Rival(PlayerMobile p, Mobile m)
+        {
+            if (m is BaseCreature pet) m = pet.GetMaster();
+            if (!(m is PlayerMobile other) || other == p || other.Hidden || !other.Alive ||
+                other.Map != p.Map || !p.InRange(other,QueryRange) || !p.CanSee(other)) return false;
+            var party = Server.Engines.PartySystem.Party.Get(p);
+            return party == null || !party.Contains(other);
+        }
+
+        private static bool Claimed(PlayerMobile p, AutoHuntSession h, BaseCreature mob)
+        {
+            if (!h.ServerMode || mob.Combatant == p || AttackingPet(p,mob)) return false;
+            return h.Claims.Contains(mob.Serial) || Rival(p,mob.Combatant as Mobile);
+        }
+
+        private sealed class DamageSample
+        {
+            public DamageEntry Entry;
+            public int Total, Peak;
+            public long Until;
+        }
+
+        private static void SampleDamage(PlayerMobile p, AutoHuntSession h, long now, bool baseline = false)
+        {
+            DateTime cutoff = DateTime.UtcNow.AddSeconds(-8);
+            foreach (var entry in p.DamageEntries)
+            {
+                if (!(entry.Damager is BaseCreature mob) || (!baseline && entry.LastDamage < cutoff)) continue;
+                if (!h.Damage.TryGetValue(mob.Serial,out var sample))
+                {
+                    if (h.Damage.Count >= 64) h.Damage.Clear();
+                    h.Damage[mob.Serial] = sample = new DamageSample();
+                }
+                // Baseline existing entries so pre-hunt damage never counts as a burst.
+                int delta = baseline ? 0 : entry.DamageGiven - (sample.Entry == entry ? sample.Total : 0);
+                sample.Entry = entry;
+                sample.Total = entry.DamageGiven;
+                if (delta > 0 && (now >= sample.Until || delta >= sample.Peak))
+                { sample.Peak = delta; sample.Until = now + 8000; }
+            }
+        }
+
+        private static int Danger(PlayerMobile p, AutoHuntSession h, BaseCreature mob, long now)
+        {
+            int burst = h.Damage.TryGetValue(mob.Serial,out var sample) && now < sample.Until ? sample.Peak : 0;
+            return (int)Math.Min(100L,(Math.Max(0,mob.DamageMax) * 25L + burst * 100L) / Math.Max(1,p.HitsMax));
+        }
+
         private static void ScanRisk(PlayerMobile p, AutoHuntSession h)
         {
             long now = Core.TickCount;
@@ -1138,9 +1186,12 @@ namespace Server.Mobiles
                 p.SendMessage("위험 지점 기록: 10분 동안 접근을 피합니다.");
             }
             if (p.Hits * 100L >= p.HitsMax * 60L) h.Critical = false;
-            if (AutoDiscordance.Profile(p).EngageBoss) { h.Bosses.Clear(); return; }
             if (now < h.NextRiskScan) return;
             h.NextRiskScan = now + 600;
+            SampleDamage(p,h,now);
+            bool skipBoss = !AutoDiscordance.Profile(p).EngageBoss;
+            h.Claims.Clear();
+            h.Busy.Clear();
             bool known = h.Bosses.Count > 0;
             h.Bosses.Clear();
             var nearby = p.GetMobilesInRange(QueryRange);
@@ -1148,10 +1199,18 @@ namespace Server.Mobiles
             {
                 foreach (Mobile m in nearby)
                 {
-                    if (!(m is BaseCreature mob) || !Boss(mob) || mob.Controlled || mob.Summoned ||
+                    if (m.Combatant is BaseCreature target && !target.Controlled && !target.Summoned &&
+                        target.Alive && target.Map == p.Map && p.InRange(target,QueryRange) &&
+                        p.CanSee(m) && p.CanSee(target) && Rival(p,m))
+                    {
+                        if (h.Claims.Add(target.Serial) && h.Busy.Count < 16) h.Busy.Add(target.Location);
+                    }
+                    if (m is BaseCreature engaged && !engaged.Controlled && !engaged.Summoned &&
+                        p.CanSee(engaged) && Rival(p,engaged.Combatant as Mobile) &&
+                        h.Claims.Add(engaged.Serial) && h.Busy.Count < 16) h.Busy.Add(engaged.Location);
+                    if (!skipBoss || h.Bosses.Count >= 8 || !(m is BaseCreature mob) || !Boss(mob) || mob.Controlled || mob.Summoned ||
                         !h.Contains(mob.Location) || !p.CanSee(mob) || !NextEnemy(p,mob,h)) continue;
                     h.Bosses.Add(mob.Location);
-                    if (h.Bosses.Count == 8) break;
                 }
             }
             finally { nearby.Free(); }
@@ -1213,11 +1272,30 @@ namespace Server.Mobiles
             }
         }
 
+        internal static string HuntStatus(PlayerMobile p)
+        {
+            AutoHuntSession h;
+            lock (RateLimitLock) Sessions.TryGetValue(p.Serial,out h);
+            if (h == null) return "중지";
+            if (!h.ServerMode) return "앱 자동사냥";
+            if (h.Trip.InTown || h.Trip.GatherUntil != 0) return "보급";
+            if (h.Emergency || h.Recovering.Count != 0 || h.RestStart != 0 ||
+                BandageContext.GetContext(p) != null || AutoDiscordance.HasPendingPetCare(p)) return "회복";
+            if (h.Focus != null && h.Focus.Alive && !h.Focus.Deleted)
+            {
+                int range = h.Mage ? 10 : p.Weapon is BaseWeapon w ? w.MaxRange : 1;
+                if (!p.InRange(h.Focus,range) || !p.InLOS(h.Focus)) return "추적";
+                return h.Dangerous != null ? "전투 (위험)" : "전투";
+            }
+            if (p.Combatant != null) return "전투";
+            return "탐색  (" + p.X / 8 + ", " + p.Y / 8 + ")";
+        }
+
         internal static bool InHuntArea(PlayerMobile player, BaseCreature foe)
         {
             lock (RateLimitLock)
                 return Sessions.TryGetValue(player.Serial, out var h) && h.ServerMode &&
-                    h.Map == foe.Map && h.Contains(foe.Location);
+                    h.Map == foe.Map && h.Contains(foe.Location) && !Claimed(player,h,foe);
         }
 
         internal static BaseCreature FocusForBard(PlayerMobile p, out bool managed)
@@ -1226,7 +1304,7 @@ namespace Server.Mobiles
             lock (RateLimitLock) Sessions.TryGetValue(p.Serial, out h);
             managed = h != null && h.ServerMode;
             return managed && !h.Emergency && h.Focus != null && !h.Focus.Deleted &&
-                !WaitForPet(p,h,h.Focus,Core.TickCount) ? h.Focus : null;
+                !Claimed(p,h,h.Focus) && !WaitForPet(p,h,h.Focus,Core.TickCount) ? h.Focus : null;
         }
 
         private static bool NextEnemy(PlayerMobile owner, BaseCreature enemy, AutoHuntSession session)
@@ -1234,7 +1312,7 @@ namespace Server.Mobiles
             return !enemy.IsDeadPet && !enemy.Blessed && !enemy.Summoned && !enemy.IsStabled &&
                 enemy.GetMaster() == null && (enemy.Combatant == owner || AttackingPet(owner, enemy) ||
                     (enemy.Karma < 0 && enemy.IsEnemy(owner) && enemy.FightMode != FightMode.None)) &&
-                IsSessionMobile(owner, session, enemy, true);
+                IsSessionMobile(owner, session, enemy, true) && !Claimed(owner,session,enemy);
         }
 
         // Server-only sessions never accept client action tokens. APK sessions
@@ -1262,6 +1340,7 @@ namespace Server.Mobiles
             if (old != null && old.ServerMode)
             { p.SendMessage("서버 사냥이 이미 진행 중입니다. 방식 변경은 종료 후 시작하세요."); return; }
             var hunt = new AutoHuntSession(0, p.Map, p.Location, 128, DateTime.MaxValue, true);
+            SampleDamage(p,hunt,Core.TickCount,true);
             hunt.Mode = mode;
             hunt.Mage = MagicMode(p,mode);
             hunt.LastWeapon = p.Weapon as BaseWeapon;
@@ -1308,6 +1387,33 @@ namespace Server.Mobiles
             private readonly Queue<Point3D> sectors = new Queue<Point3D>();
             private long relocateAt = Core.TickCount + 60000;
             private Point3D? fallback;
+            private int fallbackRank;
+            private readonly Dictionary<Point3D,long> deadEnds = new Dictionary<Point3D,long>();
+
+            private void RememberExit(PlayerMobile p, Point3D goal, long now)
+            {
+                if (lastStep == 0 || goal != previous) return;
+                int exits = 0;
+                for (int i = 0; i < 8; ++i)
+                    if (p.CheckMovement((Direction)i,out int height) && ++exits > 1) return;
+                if (exits != 1) return;
+                if (deadEnds.Count >= 128) deadEnds.Clear();
+                deadEnds[p.Location] = now + 120000;
+            }
+
+            // Serpentine preference only among reachable goals. Corridors remain traversable.
+            private int SectorRank(AutoHuntSession h, Point3D next, long now)
+            {
+                Point3D here = Sector(origin), there = Sector(next);
+                int dx = there.X - here.X, dy = there.Y - here.Y;
+                int forward = (here.Y & 1) == 0 ? 1 : -1;
+                int rank = dy == 0 && dx == forward ? 0 : dy == 1 && dx == 0 ? 1 :
+                    dy == 0 && dx == -forward ? 2 : 3;
+                if (visits.TryGetValue(there,out long visited) && now - visited < 90000) rank += 8;
+                if (relocating && Gap(origin,next) < 16) rank += 16;
+                if (h.BusyArea(next)) rank += 32;
+                return rank;
+            }
             private int fallbackLimit;
             private bool relocating;
             private Point3D lastTile;
@@ -1508,6 +1614,8 @@ namespace Server.Mobiles
                 for (int count = 0; open.Count > 0 && count < 256; ++count)
                 {
                     if (count > 0 && Core.TickCount - start >= 2) return false;
+                    if (h.NodesLeft <= 0) return false;
+                    --h.NodesLeft;
                     Point3D from = open.Dequeue();
                     for (int k = 0; k < 8; ++k)
                     {
@@ -1526,17 +1634,16 @@ namespace Server.Mobiles
                         {
                             if (p.InRange(next, 5) && Math.Abs(z - p.Z) <= 12 &&
                                 p.InLOS(new Point3D(x, y, z + 10))) seen.Add(next);
-                            else if (h.ServerMode && (relocating ||
-                                (visits.TryGetValue(Sector(next), out long visited) && now - visited < 90000)))
+                            else if (h.ServerMode)
                             {
-                                if (!fallback.HasValue)
+                                if (!deadEnds.TryGetValue(next,out long expires) || now >= expires)
                                 {
-                                    fallback = next;
-                                    fallbackLimit = parent.Count + (relocating ? 1800 : 320);
+                                    int rank = SectorRank(h,next,now);
+                                    if (!fallback.HasValue) fallbackLimit = parent.Count + (relocating ? 1800 : 320);
+                                    if (!fallback.HasValue || rank < fallbackRank)
+                                    { fallback = next; fallbackRank = rank; }
+                                    if (rank == 0) goal = true;
                                 }
-                                if (relocating && Gap(origin,next) >= 16 &&
-                                    (!visits.TryGetValue(Sector(next),out long old) || now - old >= 90000))
-                                    goal = true;
                             }
                             else goal = true;
                         }
@@ -1603,6 +1710,7 @@ namespace Server.Mobiles
                 if (route.Count == 0 && !Plan(p, h, now)) return;
                 Point3D goal = route.Peek();
                 Direction dir = p.GetDirectionTo(goal);
+                if (h.ServerMode) RememberExit(p,goal,now);
                 var before = p.Location;
                 if (!Step(p, h.Center, h.Radius, dir))
                 {
@@ -1725,6 +1833,8 @@ namespace Server.Mobiles
                 for (int n = 0; path.Count == 0 && queue.Count > 0 && n < 96; ++n)
                 {
                     if (n > 0 && Core.TickCount - now >= 2) return true;
+                    if (h.NodesLeft <= 0) return true;
+                    --h.NodesLeft;
                     Point3D from = queue.Dequeue();
                     int heading = (int)Utility.GetDirection(from, goal);
                     for (int k = 0; k < 8; ++k)
@@ -1780,7 +1890,7 @@ namespace Server.Mobiles
 
         private static bool CrowdStep(PlayerMobile p, AutoHuntSession h, BaseCreature focus, int range, long now)
         {
-            if (h.Threats.Count < 3 || h.Lagging != null || now < h.NextStride || h.Recovering.Count != 0 ||
+            if ((h.Threats.Count < 3 && h.Dangerous == null) || h.Lagging != null || now < h.NextStride || h.Recovering.Count != 0 ||
                 now - p.LastMoveTime < HuntIntervalMs || now < h.RestUntil) return false;
             int safest = -1;
             double max = 0;
@@ -1798,7 +1908,7 @@ namespace Server.Mobiles
                 foreach (var mob in h.Threats)
                 {
                     int before = Gap(p.Location, mob.Location), after = Gap(next, mob.Location);
-                    score += (after - before) * (before <= 2 ? 4 : 1);
+                    score += (after - before) * (before <= 2 ? 4 : 1) * (mob == h.Dangerous ? 3 : 1);
                     if (after <= 1 && before > 1) score -= 12;
                 }
                 if (score > max) { safest = d; max = score; }
@@ -2141,6 +2251,9 @@ namespace Server.Mobiles
             int phys = 0, fire = 0, cold = 0, poison = 0, energy = 0;
             if (h.ServerMode && !h.Mage)
                 weapon.GetDamageTypes(p,out phys,out fire,out cold,out poison,out energy,out _,out _);
+            BaseCreature finish = null;
+            h.Dangerous = null;
+            int highest = 19;
             h.Threats.Clear();
             var nearby = p.Map.GetMobilesInRange(p.Location, QueryRange);
             try
@@ -2161,9 +2274,15 @@ namespace Server.Mobiles
                     if (h.ServerMode && !assist && candidate != current && candidate != h.Focus &&
                         h.Search.Behind(p, candidate, now)) continue;
                     if (h.ServerMode && !assist && candidate.Combatant == p && p.InRange(candidate, 8))
+                    {
                         h.Threats.Add(candidate);
+                        int danger = Danger(p,h,candidate,now);
+                        if (danger > highest) { highest = danger; h.Dangerous = candidate; }
+                    }
                     h.Search.Observe(candidate, now);
                     if (h.Trip.GatherUntil != 0 && candidate != current) continue;
+                    if (h.ServerMode && candidate == h.Focus && Low(candidate,20) &&
+                        p.InRange(candidate,h.Mage ? 10 : weapon.MaxRange)) finish = candidate;
                     // Keep bard focus and current target as secondary preferences.
                     bool discord = Discordance.UnderEffects(candidate) || Discordance.UnderPVPEffects(candidate);
                     double rank = p.GetDistanceToSqrt(candidate) +
@@ -2172,6 +2291,8 @@ namespace Server.Mobiles
                         (discord ? 90 : 0) - (assist ? 30 : 0) -
                         (candidate == h.Focus ? 12 : candidate == current ? 6 : 0);
                     if (h.ServerMode) rank += ResistanceCost(candidate,h.Mage,phys,fire,cold,poison,energy);
+                    if (h.ServerMode && candidate.Combatant != p && !AttackingPet(p,candidate) &&
+                        h.BusyArea(candidate.Location)) rank += 1200;
                     if (priority == 0 && assist) rank -= 1000;
                     else if (priority == 2)
                         rank = (candidate.HitsMax > 0 ? 10000.0 * candidate.Hits / candidate.HitsMax : 10000) + rank / 1000;
@@ -2194,6 +2315,10 @@ namespace Server.Mobiles
                 foreach (var threat in h.Threats)
                     if (threat == h.Focus || (best != h.Focus && threat.Hits < best.Hits)) best = threat;
             }
+            if (h.Dangerous != null && h.Trip.GatherUntil == 0 && p.Hits * 2L <= p.HitsMax) best = h.Dangerous;
+            else if (best != null && finish != null && !h.Emergency && !h.Critical && (!h.Defending || finish.Combatant == p)) best = finish;
+            if (current is BaseCreature occupied && Claimed(p,h,occupied)) p.Combatant = null;
+            if (h.Focus != null && Claimed(p,h,h.Focus)) h.Focus = null;
             if (current != null && current != best && (current == h.Focus || current.Deleted ||
                 !current.Alive || current.Map != p.Map || !p.CanSee(current) || !p.InLOS(current)))
                 p.Combatant = null;
@@ -2455,6 +2580,9 @@ namespace Server.Mobiles
         private static void TickPetAssist()
         {
             if (World.Saving || World.Loading || Core.Closing) return;
+            int active;
+            lock (RateLimitLock) active = Sessions.Count;
+            int allowance = Math.Max(1,Math.Min(256,2048 / Math.Max(1,active)));
             bool manualDue = Core.TickCount >= NextManualAssist;
             if (manualDue) NextManualAssist = Core.TickCount + 1000;
             foreach (NetState state in NetState.Instances)
@@ -2469,6 +2597,7 @@ namespace Server.Mobiles
                     TryPetGreaterHeal(owner, hunt);
                     if (hunt != null)
                     {
+                        hunt.NodesLeft = allowance;
                         if (hunt.ServerMode) RefreshStyle(owner,hunt);
                         if (hunt.Trip.InTown) { SupplyReturn(owner, hunt); continue; }
                         string reason = !owner.Alive ? "사망" : owner.Map != hunt.Map ? "지도 변경" :
@@ -3186,6 +3315,17 @@ namespace Server.Mobiles
             public BaseWeapon LastWeapon;
             public long NextStyle, RestStart, RestRetry;
             public List<Hazard> Dangers;
+            public readonly Dictionary<Serial,DamageSample> Damage = new Dictionary<Serial,DamageSample>();
+            public readonly HashSet<Serial> Claims = new HashSet<Serial>();
+            public readonly List<Point3D> Busy = new List<Point3D>();
+            public bool BusyArea(Point3D pos)
+            {
+                foreach (var center in Busy)
+                    if (Math.Abs(center.Z-pos.Z) <= 16 && Gap(center,pos) <= 6) return true;
+                return false;
+            }
+            public int NodesLeft;
+            public BaseCreature Dangerous;
             public bool Critical;
             public long NextMelee, LeadUntil, NextRiskScan, NextAlert, NoDamageUntil;
             public readonly List<Point3D> Bosses = new List<Point3D>();
@@ -3590,6 +3730,10 @@ namespace Server.Mobiles
             {
                 if (e.Mobile is PlayerMobile player) Disable(player);
             };
+            Server.Commands.CommandSystem.Register("HuntStatus", AccessLevel.Player, e =>
+            {
+                if (e.Mobile is PlayerMobile p) p.SendMessage("자동사냥 · " + AutoHuntPets.HuntStatus(p));
+            });
             Server.Commands.CommandSystem.Register("Hunt", AccessLevel.Player, e =>
             {
                 if (e.Mobile is PlayerMobile p) Open(p);
@@ -3830,7 +3974,8 @@ namespace Server.Mobiles
                 owner = p; page = tab;
                 var f = AutoDiscordance.Profile(p);
                 AddPage(0);
-                AddBackground(0, 0, 340, 383, 5054);
+                AddBackground(0, 0, 340, 412, 5054);
+                AddLabel(18,376,63,"현재 상태  " + AutoHuntPets.HuntStatus(p));
                 AddLabel(18, 12, 63, "서버 자동사냥  /  " + (tab == 0 ? "전투" : "회복") + (AutoHuntPets.SupplyingOrHunting(p) ? "  · 진행 중" : ""));
                 Button(18, 43, 1, "전투");
                 Button(122, 43, 2, "회복");
