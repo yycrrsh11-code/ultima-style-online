@@ -589,6 +589,15 @@ namespace Server.Mobiles
             }
         }
 
+        internal static bool UsesMagicSupplies(PlayerMobile owner)
+        {
+            if (owner.FindItemOnLayer(Layer.OneHanded) is Spellbook ||
+                owner.FindItemOnLayer(Layer.TwoHanded) is Spellbook ||
+                AutoDiscordance.Profile(owner).Mode == 2) return true;
+            lock (RateLimitLock)
+                return Sessions.TryGetValue(owner.Serial, out var hunt) && hunt.ServerMode && hunt.Mage;
+        }
+
         internal static bool SupplyingOrHunting(PlayerMobile owner)
         {
             lock (RateLimitLock)

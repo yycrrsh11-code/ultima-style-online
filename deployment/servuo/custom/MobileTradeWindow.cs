@@ -40,11 +40,82 @@ namespace Server.Mobiles
             public int Art, Hue, Price, Stock, Quantity;
         }
 
+        // Snapshot once per preview and again at submission. A different
+        // equipped weapon or a new hunt profile can only remove sale candidates.
+        private sealed class Keep
+        {
+            private readonly Type ammo;
+            private readonly bool reagents, bandages, instruments;
+
+            public Keep(PlayerMobile p)
+            {
+                if (p.Weapon is BaseRanged ranged) ammo = ranged.AmmoType;
+                reagents = AutoHuntPets.UsesMagicSupplies(p);
+                bandages = p.Skills[SkillName.Healing].Value > 0 || AutoDiscordance.NeedsBandages(p);
+                instruments = AutoDiscordance.BardOn(p) ||
+                    (!AutoDiscordance.Profile(p).BardChosen && p.Skills[SkillName.Discordance].Value > 0);
+            }
+
+            public bool Protected(Item item)
+            {
+                if (item == null || item.Deleted || item.IsArtifact || item.QuestItem || item.Insured ||
+                    item.Nontransferable || item.BlessedFor != null || !item.Movable || !item.IsStandardLoot() ||
+                    item.LootType != LootType.Regular || item is Container || item is Spellbook ||
+                    item is BaseTalisman || item is BaseDecorationArtifact || item is Gold ||
+                    item is BankCheck || item is PowerScroll || item is ScrollOfAlacrity) return true;
+                if (item is BaseWeapon w && (w.IsSetItem || w.IsImbued || w.PlayerConstructed || w.Crafter != null)) return true;
+                if (item is BaseArmor a && (a.IsImbued || a.PlayerConstructed || a.Crafter != null)) return true;
+                if (ammo != null && ammo.IsInstanceOfType(item)) return true;
+                if (bandages && item is Bandage) return true;
+                if (instruments && item is BaseInstrument) return true;
+                Type t = item.GetType();
+                return reagents && (Array.IndexOf(Loot.RegTypes, t) >= 0 ||
+                    Array.IndexOf(Loot.NecroRegTypes, t) >= 0 || Array.IndexOf(Loot.MysticRegTypes, t) >= 0);
+            }
+
+            public string Summary()
+            {
+                return (ammo == typeof(Arrow) ? "화살 " : ammo == typeof(Bolt) ? "볼트 " : ammo != null ? "탄약 " : "") +
+                    (reagents ? "시약 " : "") + (bandages ? "붕대 " : "") + (instruments ? "악기 " : "");
+            }
+        }
+
         private sealed class Order
         {
             public PlayerMobile Owner;
             public BaseVendor Vendor;
-            public bool Buying, Review;
+            public bool Buying, Review, Bulk, GeneralStore;
+            public string Kept;
+
+            public void SelectBulk()
+            {
+                if (Buying || !GeneralStore || Review) return;
+                var keep = new Keep(Owner);
+                int count = 0, remaining = 0, skipped = 0;
+                long sum = 0;
+                int cap = Math.Min(Limit, BaseVendor.MaxSell);
+                foreach (var row in Rows)
+                {
+                    row.Quantity = 0;
+                    var item = World.FindItem(row.Id);
+                    if (row.Price <= 0 || keep.Protected(item) || !item.IsChildOf(Owner.Backpack))
+                    { skipped++; continue; }
+                    int quantity = Math.Min(item.Amount, row.Stock);
+                    long amount = (long)row.Price * quantity;
+                    if (count >= cap || sum + amount > Int32.MaxValue) { remaining++; continue; }
+                    row.Quantity = quantity;
+                    sum += amount;
+                    count++;
+                }
+                Selected = -1;
+                Bulk = Review = count > 0;
+                if (!Bulk) { Owner.SendMessage("보호 물품을 제외하면 일괄판매할 물건이 없습니다."); return; }
+                SourcePage = Page;
+                Page = 0;
+                Kept = keep.Summary();
+                Owner.SendMessage("판매 전 확인: " + count + "묶음 / 보호 제외 " + skipped + "묶음. 일반 마법 장비도 포함됩니다.");
+                if (remaining > 0) Owner.SendMessage("한도 초과 " + remaining + "묶음은 다음 거래에 판매하세요.");
+            }
             public int Size, Page, Selected = -1, SourcePage;
             public DateTime Expires = DateTime.UtcNow.AddMinutes(3);
             public readonly List<Row> Rows = new List<Row>();
@@ -89,6 +160,8 @@ namespace Server.Mobiles
                 long total = Total(out int lines);
                 if (!Review || !Valid() || DateTime.UtcNow >= Expires ||
                     lines < 1 || lines > Limit || total > Int32.MaxValue) return;
+                if (Bulk && (Buying || !fresh.GeneralStore || lines > BaseVendor.MaxSell)) return;
+                Keep keep = Bulk ? new Keep(Owner) : null;
                 var buy = new List<BuyItemResponse>();
                 var sell = new List<SellItemResponse>();
                 foreach (var row in Rows)
@@ -106,6 +179,12 @@ namespace Server.Mobiles
                     else
                     {
                         var item = World.FindItem(row.Id);
+                        if (Bulk && (keep.Protected(item) || updated.Price <= 0))
+                        {
+                            Owner.SendMessage("보호 대상이 바뀌어 일괄판매를 취소했습니다. 다시 선택하세요.");
+                            fresh.Show();
+                            return;
+                        }
                         if (item == null || item.Deleted || !item.IsChildOf(Owner.Backpack) ||
                             !item.IsStandardLoot() || !item.Movable || item.Amount < row.Quantity ||
                             item.Insured || item.QuestItem || item.BlessedFor != null || item.Nontransferable)
@@ -142,6 +221,9 @@ namespace Server.Mobiles
             }
             else
             {
+                foreach (var info in vendor.GetSellInfo())
+                    if (info is SBProvisioner.InternalSellInfo || info is SBVarietyDealer.InternalSellInfo)
+                    { quote.GeneralStore = true; break; }
                 vendor.MobileListSell(owner, list =>
                 {
                     foreach (var entry in list)
@@ -172,6 +254,8 @@ namespace Server.Mobiles
         {
             order = o;
             int w = Widths[o.Size], h = Heights[o.Size];
+            bool bulkButton = !o.Buying && o.GeneralStore && !o.Review;
+            if (bulkButton || o.Bulk) h += 38;
             int step = o.Size == 0 ? 45 : o.Size == 1 ? 49 : 51;
             int per = o.Size == 2 ? 5 : 4;
             var indices = new List<int>();
@@ -207,19 +291,27 @@ namespace Server.Mobiles
                 else AddLabelCropped(97, y, nameWidth, 23, 1, row.Name);
                 AddLabelCropped(97, y + 20, nameWidth, 21, 1, row.Price.ToString("N0") + " G / " + row.Stock.ToString("N0") + "개");
                 AddLabel(right, y + 9, row.Quantity > 0 ? 33 : 1, "× " + row.Quantity);
-                if (row.Quantity > 0 && !o.Review)
+                if (row.Quantity > 0 && (!o.Review || o.Bulk))
                     AddButton(w - 46, y + 8, 4017, 4019, 200 + i, GumpButtonType.Reply, 0);
                 else AddButton(w - 46, y + 8, 4005, 4007, 100 + i, GumpButtonType.Reply, 0);
             }
             int foot = h - 121;
+            if (bulkButton)
+            {
+                ActionButton(13, foot - 38, 8, "일괄판매");
+                AddLabel(133, foot - 37, 63, "소모품 보호 · 최대 99묶음");
+            }
+            if (o.Bulk && o.Review)
+                AddLabelCropped(16, foot - 35, w - 32, 26, 1153, "제외: " + o.Kept + "마법서·유물 등");
             if (!o.Review)
             {
                 string[] labels = { "-1", "+1", "+10", "+100", "최대" };
                 for (int i = 0; i < labels.Length; i++) ActionButton(12 + i * ((w - 16) / 5), foot, 10 + i, labels[i]);
             }
-            else AddLabel(17, foot, 63, "품목과 수량 확인 후 " + verb + " 확정을 누르세요.");
+            else AddLabel(17, foot, 63, o.Bulk ? "마법 장비 포함 · 오른쪽 버튼으로 제외" :
+                "품목과 수량 확인 후 " + verb + " 확정을 누르세요.");
             long total = o.Total(out int lines);
-            AddLabel(15, foot + 37, 63, lines + "종  " + total.ToString("N0") + " G");
+            AddLabel(15, foot + 37, 63, lines + "묶음  " + total.ToString("N0") + " G");
             ActionButton(w - 104, foot + 34, 4, o.Review ? "수정" : "초기화");
             ActionButton(13, h - 46, 5, "이전");
             ActionButton(99, h - 46, 6, "다음");
@@ -242,10 +334,12 @@ namespace Server.Mobiles
                 o.Page = 0;
                 o.Selected = -1;
             }
+            else if (id == 8 && o.GeneralStore && !o.Buying && !o.Review)
+                o.SelectBulk();
             else if (id == 4)
             {
                 if (o.Review) { o.Review = false; o.Page = o.SourcePage; }
-                else { foreach (var row in o.Rows) row.Quantity = 0; o.Selected = -1; }
+                else { foreach (var row in o.Rows) row.Quantity = 0; o.Selected = -1; o.Bulk = false; }
             }
             else if (id == 5 || id == 6)
             {
@@ -260,21 +354,30 @@ namespace Server.Mobiles
                 else if (o.Review) { Read(o.Vendor, o.Owner, o.Buying, o); return; }
                 else { o.SourcePage = o.Page; o.Page = 0; o.Review = true; o.Selected = -1; }
             }
-            else if (!o.Review && id >= 200 && id < 200 + visible.Count)
+            else if ((!o.Review || o.Bulk) && id >= 200 && id < 200 + visible.Count)
             {
                 int removed = visible[id - 200];
                 o.Rows[removed].Quantity = 0;
                 if (o.Selected == removed) o.Selected = -1;
+                if (o.Bulk && !o.Rows.Exists(r => r.Quantity > 0))
+                { o.Bulk = o.Review = false; o.Page = o.SourcePage; }
             }
             else if (id >= 100 && id < 100 + visible.Count)
             {
                 o.Selected = visible[id - 100];
                 if (o.Review) { o.Review = false; o.Page = o.Selected / (o.Size == 2 ? 5 : 4); }
-                else if (o.Rows[o.Selected].Quantity == 0) o.Rows[o.Selected].Quantity = 1;
+                else if (o.Rows[o.Selected].Quantity == 0)
+                {
+                    if (o.Bulk && new Keep(o.Owner).Protected(World.FindItem(o.Rows[o.Selected].Id)))
+                        o.Owner.SendMessage("일괄판매 보호 물품입니다. 개별 판매는 초기화 후 선택하세요.");
+                    else o.Rows[o.Selected].Quantity = 1;
+                }
             }
             else if (id >= 10 && id <= 14 && !o.Review && visible.Contains(o.Selected))
             {
                 var row = o.Rows[o.Selected];
+                if (o.Bulk && new Keep(o.Owner).Protected(World.FindItem(row.Id)))
+                { o.Owner.SendMessage("일괄판매 보호 물품입니다."); o.Show(); return; }
                 int change = id == 10 ? -1 : id == 11 ? 1 : id == 12 ? 10 : id == 13 ? 100 : row.Stock;
                 row.Quantity = Math.Max(0, Math.Min(row.Stock, row.Quantity + change));
             }
