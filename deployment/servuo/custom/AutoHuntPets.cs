@@ -589,11 +589,270 @@ namespace Server.Mobiles
             }
         }
 
+        internal static bool SupplyingOrHunting(PlayerMobile owner)
+        {
+            lock (RateLimitLock)
+                return Sessions.TryGetValue(owner.Serial, out var hunt) && hunt.ServerMode;
+        }
+
         internal static bool Hunting(PlayerMobile owner)
         {
             lock (RateLimitLock)
                 return Sessions.TryGetValue(owner.Serial, out var hunt) && hunt.ExpiresAt > DateTime.UtcNow &&
                     owner.Alive && owner.Map == hunt.Map && hunt.Contains(owner.Location);
+        }
+
+        private sealed class SupplyTrip
+        {
+            public bool InTown;
+            public long NextCheck, ReturnAt, GatherUntil;
+            public string Warning;
+            public Point3D Origin, Plaza;
+            public int Fare, Earned, InitialGold;
+            public string Floor;
+            public readonly HashSet<Serial> Looted = new HashSet<Serial>();
+        }
+
+        private sealed class OrderList
+        {
+            public int Arrows, Bolts, Bandages, Garlic, Lutes;
+            public bool Heavy;
+            public int Cost { get { return 2 * (Arrows + Bolts) + 5 * Bandages + 3 * Garlic + 21 * Lutes; } }
+            public string Needed
+            {
+                get
+                {
+                    return (Arrows > 0 ? "화살 " : "") + (Bolts > 0 ? "볼트 " : "") +
+                        (Bandages > 0 ? "붕대 " : "") + (Garlic > 0 ? "시약 " : "") +
+                        (Lutes > 0 ? "악기 " : "") + (Heavy ? "무게 90% " : "");
+                }
+            }
+        }
+
+        private static bool Heavy(PlayerMobile p, int extra = 0)
+        {
+            return (Mobile.BodyWeight + p.TotalWeight + extra) * 10L >= p.MaxWeight * 9L;
+        }
+
+        private static OrderList Needs(PlayerMobile p, AutoHuntSession h)
+        {
+            var list = new OrderList { Heavy = Heavy(p) };
+            var pack = p.Backpack;
+            if (!h.Mage && p.Weapon is BaseRanged bow && bow.AmmoType != null)
+            {
+                var quiver = p.FindItemOnLayer(Layer.Cloak) as BaseQuiver;
+                int ammo = pack.GetAmount(bow.AmmoType) + (quiver == null ? 0 : quiver.GetAmount(bow.AmmoType));
+                if (ammo <= 100)
+                {
+                    if (bow.AmmoType == typeof(Arrow)) list.Arrows = 1000 - ammo;
+                    if (bow.AmmoType == typeof(Bolt)) list.Bolts = 1000 - ammo;
+                }
+            }
+            if (p.Skills[SkillName.Healing].Value > 0 || AutoDiscordance.NeedsBandages(p))
+            {
+                int count = pack.GetAmount(typeof(Bandage));
+                if (count <= 30) list.Bandages = 300 - count;
+            }
+            if (h.Mage)
+            {
+                int count = pack.GetAmount(Loot.RegTypes);
+                if (count <= 50) list.Garlic = 500 - count;
+            }
+            if (AutoDiscordance.BardOn(p))
+            {
+                list.Lutes = 3;
+                foreach (BaseInstrument inst in pack.FindItemsByType<BaseInstrument>())
+                    if (!inst.Deleted && inst.UsesRemaining > 0) { list.Lutes = 0; break; }
+            }
+            return list;
+        }
+
+        internal static void TrackDrop(PlayerMobile owner, Item item, int gold)
+        {
+            AutoHuntSession h;
+            lock (RateLimitLock) Sessions.TryGetValue(owner.Serial, out h);
+            if (h == null || !h.ServerMode || h.Trip.InTown || owner.Map != h.Map) return;
+            if (gold > 0) h.Trip.Earned = (int)Math.Min(Int32.MaxValue, (long)h.Trip.Earned + gold);
+            if (item != null && !item.Deleted && item.Parent == owner.Backpack &&
+                !(item is Gold) && !(item is Container) && h.Trip.Looted.Count < 512)
+                h.Trip.Looted.Add(item.Serial);
+        }
+
+        private static bool StoreDrops(PlayerMobile p, SupplyTrip trip)
+        {
+            var bank = p.BankBox;
+            if (bank == null || bank.Deleted) return false;
+            int gold = Math.Min(trip.Earned, Math.Max(0, p.Backpack.GetAmount(typeof(Gold)) - trip.InitialGold));
+            if (gold > 0)
+            {
+                if (!p.Backpack.ConsumeTotal(typeof(Gold), gold)) return false;
+                if (!Banker.Deposit(p, gold, false))
+                {
+                    Banker.Deposit(p.Backpack, gold);
+                    return false;
+                }
+            }
+            trip.Earned = 0;
+            int stored = 0;
+            foreach (Serial serial in trip.Looted)
+            {
+                Item item = World.FindItem(serial);
+                if (item == null || item.Deleted || item.Parent != p.Backpack || !item.Movable ||
+                    item.QuestItem || item.Insured || item.Nontransferable || item.BlessedFor != null ||
+                    item is Gold || item is Container || item is BaseInstrument || item is Bandage ||
+                    item is Arrow || item is Bolt || Array.IndexOf(Loot.RegTypes, item.GetType()) >= 0) continue;
+                if (!bank.TryDropItem(p, item, false)) return false;
+                stored++;
+            }
+            trip.Looted.Clear();
+            p.SendMessage("자동 입고: " + gold + " 골드 / 전리품 " + stored + "묶음");
+            return true;
+        }
+
+        private static void Stock(List<Item> order, Type type, int count)
+        {
+            if (count <= 0) return;
+            Item item = (Item)Activator.CreateInstance(type);
+            order.Add(item);
+            item.Amount = count;
+        }
+
+        // Plaza bulk orders use fixed shop base prices and do not consume retail NPC stock.
+        private static string BuySupplies(PlayerMobile p, OrderList list, int fare)
+        {
+            var order = new List<Item>();
+            try
+            {
+                Stock(order, typeof(Arrow), list.Arrows);
+                Stock(order, typeof(Bolt), list.Bolts);
+                Stock(order, typeof(Bandage), list.Bandages);
+                Stock(order, typeof(Garlic), list.Garlic);
+                for (int i = 0; i < list.Lutes; ++i) Stock(order, typeof(Lute), 1);
+                int weight = 0, slots = 0;
+                foreach (Item item in order)
+                {
+                    if (!p.Backpack.CheckHold(p, item, false, true, slots, weight)) return "가방 공간 부족";
+                    weight += item.PileWeight;
+                    slots++;
+                }
+                if (Heavy(p, weight)) return "보급 후 무게가 90% 이상입니다.";
+                int cash = p.Backpack.GetAmount(typeof(Gold)), balance = Banker.GetBalance(p);
+                int cost = list.Cost;
+                bool payCash = cash >= cost && (cash - cost >= fare || balance >= fare);
+                if (!payCash && !(balance >= cost && (balance - cost >= fare || cash >= fare)))
+                    return "보급비 또는 복귀비 부족";
+                if (cost > 0 && !(payCash ? p.Backpack.ConsumeTotal(typeof(Gold), cost) : Banker.Withdraw(p, cost, false)))
+                    return "보급비 결제 실패";
+                // Do not merge before the whole order is delivered, so a failed delivery can roll back.
+                try
+                {
+                    foreach (Item item in order)
+                    {
+                        p.Backpack.DropItem(item);
+                        if (item.Parent != p.Backpack) throw new InvalidOperationException("Supply delivery failed");
+                    }
+                }
+                catch
+                {
+                    foreach (Item item in order) if (!item.Deleted) item.Delete();
+                    if (payCash || !Banker.Deposit(p, cost, false)) Banker.Deposit(p.Backpack, cost);
+                    throw;
+                }
+                order.Clear();
+                if (cost > 0) p.SendMessage("대량 보급 " + cost + "골드: 화살 " + list.Arrows +
+                    " / 볼트 " + list.Bolts + " / 붕대 " + list.Bandages + " / 마늘 " + list.Garlic + " / 류트 " + list.Lutes);
+                return null;
+            }
+            finally
+            {
+                foreach (Item item in order) if (!item.Deleted && item.Parent == null) item.Delete();
+            }
+        }
+
+        private static bool Gather(PlayerMobile p, AutoHuntSession h)
+        {
+            bool ready = true;
+            foreach (BaseCreature pet in Server.Custom.PetCare.Roster(p))
+            {
+                if (pet is IMount mount && mount.Rider == p) continue;
+                if (!h.Companions.Contains(pet) && (pet.Map != p.Map || !p.InRange(pet, QueryRange))) continue;
+                if (pet.Map != p.Map || pet.IsDeadPet || !pet.Alive ||
+                    pet.ControlOrder == OrderType.Stop || pet.ControlOrder == OrderType.Stay) return false;
+                if (p.InRange(pet, 3) && (pet.ControlOrder == OrderType.Come ||
+                    pet.ControlOrder == OrderType.Guard || pet.ControlOrder == OrderType.Follow)) continue;
+                ready = false;
+                if (pet.ControlOrder != OrderType.Follow || pet.ControlTarget != p)
+                    TryApplyPetOrder(p, 6, unchecked((uint)(int)pet.Serial), 0);
+            }
+            return ready;
+        }
+
+        private static bool SupplyCheck(PlayerMobile p, AutoHuntSession h)
+        {
+            var trip = h.Trip;
+            long now = Core.TickCount;
+            if (p.Backpack == null || (now < trip.NextCheck && trip.GatherUntil == 0 &&
+                (!AutoDiscordance.SupplyOn(p) || h.Mage || !OutOfAmmo(p)))) return false;
+            trip.NextCheck = now + 2000;
+            var list = Needs(p, h);
+            string warning = list.Needed;
+            if (warning != trip.Warning && warning.Length > 0) p.SendMessage("보급 알림: " + warning);
+            trip.Warning = warning;
+            if (warning.Length == 0 || !AutoDiscordance.SupplyOn(p))
+            { trip.GatherUntil = 0; return false; }
+            if (trip.GatherUntil == 0) trip.GatherUntil = now + 20000;
+            if (now >= trip.GatherUntil)
+            { EndHunt(p, h, "보급 대기 초과: 전투 상태와 펫 거리를 확인하세요."); return true; }
+            if (!h.Mage && OutOfAmmo(p) && p.Combatant is BaseCreature victim && !victim.Controlled)
+                p.Combatant = null;
+            if (p.Hidden || p.Frozen || p.Paralyzed || p.Spell != null || p.Target != null ||
+                p.Holding != null || p.HasTrade || BandageContext.GetContext(p) != null ||
+                p.Combatant != null || Server.Spells.SpellHelper.CheckCombat(p)) return p.Combatant == null;
+            if (!Gather(p, h)) return true;
+            trip.Origin = p.Location;
+            trip.Fare = Server.Custom.DungeonTravel.SupplyFare(h.Map, trip.Origin, out trip.Floor);
+            if (trip.Fare < 0 || (trip.Floor == null &&
+                !Server.Spells.SpellHelper.CheckTravel(p, h.Map, trip.Origin, Server.Spells.TravelCheckType.RecallTo)))
+            { EndHunt(p, h, "이 지역은 자동 복귀를 지원하지 않습니다."); return true; }
+            if ((long)p.Backpack.GetAmount(typeof(Gold)) + Banker.GetBalance(p) < 2000 + trip.Fare + list.Cost)
+            { EndHunt(p, h, "왕복 이동비와 보급비가 부족합니다."); return true; }
+            Server.Custom.DungeonTravel.TryTravelTown(p, 0);
+            if (p.Map != Map.Trammel || !p.InRange(new Point3D(1601, 1568, 20), 8) ||
+                (p.Map == h.Map && p.Location == trip.Origin))
+            { EndHunt(p, h, "브리튼 이동 실패"); return true; }
+            trip.InTown = true;
+            trip.Plaza = p.Location;
+            trip.ReturnAt = now + 3000;
+            trip.GatherUntil = 0;
+            return true;
+        }
+
+        private static void SupplyReturn(PlayerMobile p, AutoHuntSession h)
+        {
+            var trip = h.Trip;
+            if (!AutoDiscordance.SupplyOn(p) || !p.Alive || p.Map != Map.Trammel || p.Location != trip.Plaza ||
+                p.Backpack == null || p.Holding != null || p.HasTrade || p.Warmode || p.Combatant != null ||
+                p.Spell != null || p.Target != null || p.Frozen || p.Paralyzed)
+            { EndHunt(p, h, "보급 중단: 상태 또는 위치 변경"); return; }
+            if (Core.TickCount < trip.ReturnAt) return;
+            if (!Gather(p, h)) { EndHunt(p, h, "펫 동행 불가"); return; }
+            if (BandageContext.GetContext(p) != null || AutoDiscordance.ShouldReturn(p))
+            { EndHunt(p, h, "회복 상태 확인 필요"); return; }
+            if (!StoreDrops(p, trip)) { EndHunt(p, h, "은행 공간 또는 입금 확인 필요"); return; }
+            string failure = BuySupplies(p, Needs(p, h), trip.Fare);
+            if (failure != null) { EndHunt(p, h, failure); return; }
+            Server.Custom.DungeonTravel.ResumeHunt(p, h.Map, trip.Origin, trip.Fare, trip.Floor);
+            if (p.Map != h.Map || !p.InRange(trip.Origin, 6) || !h.Contains(p.Location) ||
+                (p.Map == Map.Trammel && p.Location == trip.Plaza))
+            { EndHunt(p, h, "사냥터 복귀 실패: 브리튼에서 확인하세요."); return; }
+            trip.InitialGold = p.Backpack.GetAmount(typeof(Gold));
+            trip.InTown = false;
+            trip.NextCheck = Core.TickCount + 2000;
+            trip.Warning = null;
+            h.Focus = null;
+            h.Search.Fight();
+            p.Warmode = true;
+            p.SendMessage("자동 보급 완료: 원래 사냥을 재개합니다.");
         }
 
         private static bool OutOfAmmo(PlayerMobile owner)
@@ -778,6 +1037,7 @@ namespace Server.Mobiles
                 else p.SendMessage("진행 중인 사냥이 없습니다.");
                 return;
             }
+            if (old != null && old.Trip.InTown) { p.SendMessage("보급 중입니다. 종료는 [HuntStop"); return; }
             if (old != null && Hunting(p) && !old.ServerMode)
             { p.SendMessage("앱 자동사냥을 먼저 꺼주세요."); return; }
             if (!p.Alive || p.Map == null || p.Map == Map.Internal || p.Backpack == null ||
@@ -789,6 +1049,7 @@ namespace Server.Mobiles
             if (old != null && old.ServerMode && old.Focus == p.Combatant) p.Combatant = null;
             var hunt = new AutoHuntSession(0, p.Map, p.Location, 64, DateTime.MaxValue, true);
             hunt.Mage = mode == 2;
+            hunt.Trip.InitialGold = p.Backpack.GetAmount(typeof(Gold));
             lock (RateLimitLock) Sessions[p.Serial] = hunt;
             p.Warmode = true;
             p.SendMessage("서버 사냥 시작: " + (hunt.Mage ? "파이어볼 / 힐" : "무기 / 붕대") +
@@ -1160,6 +1421,7 @@ namespace Server.Mobiles
                     if (candidate == null || (h.Ignored.TryGetValue(candidate.Serial, out long until) && now < until) ||
                         !NextEnemy(p, candidate, h)) continue;
                     h.Search.Observe(candidate, now);
+                    if (h.Trip.GatherUntil != 0 && candidate != current) continue;
                     // Protect pets first, finish wounded enemies, then stay on the bard's target.
                     bool discord = Discordance.UnderEffects(candidate) || Discordance.UnderPVPEffects(candidate);
                     double rank = p.GetDistanceToSqrt(candidate) +
@@ -1215,7 +1477,7 @@ namespace Server.Mobiles
                 p.SendMessage("공격 진행이 없어 다른 대상을 찾습니다.");
                 return;
             }
-            if (!treating && h.ServerMode && now >= h.NextOrder)
+            if (!treating && h.ServerMode && h.Trip.GatherUntil == 0 && now >= h.NextOrder)
             {
                 h.NextOrder = now + 1000;
                 int delay = 0;
@@ -1281,13 +1543,17 @@ namespace Server.Mobiles
                 {
                     if (hunt != null)
                     {
+                        if (hunt.Trip.InTown) { SupplyReturn(owner, hunt); continue; }
                         string reason = !owner.Alive ? "사망" : owner.Map != hunt.Map ? "지도 변경" :
                             !hunt.Contains(owner.Location) ? "사냥 범위 이탈" :
                             hunt.ExpiresAt <= DateTime.UtcNow ? "앱 연결 확인 시간 초과" :
                             hunt.ServerMode && !owner.Warmode ? "전투 모드 해제" : null;
                         if (reason != null) { EndHunt(owner, hunt, reason); continue; }
-                        if (StopIfNeeded(state, owner, hunt)) continue;
+                        if (AutoDiscordance.ShouldReturn(owner) && StopIfNeeded(state, owner, hunt)) continue;
                         if (hunt.ServerMode && ProtectPets(owner, hunt)) continue;
+                        if (hunt.ServerMode && SupplyCheck(owner, hunt)) continue;
+                        if (StopIfNeeded(state, owner, hunt)) continue;
+                        if (hunt.Trip.GatherUntil != 0 && owner.Combatant == null) continue;
                     }
                     if (!owner.Alive || owner.Map == null || owner.Map == Map.Internal ||
                         !owner.Warmode || owner.Hidden || owner.Frozen || owner.Paralyzed ||
@@ -1464,6 +1730,8 @@ namespace Server.Mobiles
                     int before = owner.Backpack.GetAmount(typeof(Gold));
                     bool gear = Server.Custom.Convenience.Gear(candidate) || candidate is BaseClothing;
                     owner.Drop(owner.Backpack, new Point3D(-1, -1, 0));
+                    if (owner is PlayerMobile looter)
+                        TrackDrop(looter, candidate, owner.Backpack.GetAmount(typeof(Gold)) - before);
                     if (owner is PlayerMobile player)
                         Server.Custom.Convenience.RecordLoot(player, (long)owner.Backpack.GetAmount(typeof(Gold)) - before,
                             gear && !candidate.Deleted && candidate.IsChildOf(owner.Backpack));
@@ -1998,6 +2266,7 @@ namespace Server.Mobiles
             public int Radius { get; }
             public readonly Region Dungeon;
             public readonly Sweep Search = new Sweep();
+            public readonly SupplyTrip Trip = new SupplyTrip();
             public bool Contains(Point3D point)
             {
                 if (!Utility.InRange(point, Center, Radius)) return false;
@@ -2305,6 +2574,18 @@ namespace Server.Mobiles
             else player.SendMessage("공격 대상 없음: 몬스터를 더블터치하거나 공격 버튼을 누른 후 확인하세요.");
         }
 
+        private static readonly HashSet<PlayerMobile> Supply = new HashSet<PlayerMobile>();
+        internal static bool SupplyOn(PlayerMobile p) { return Supply.Contains(p); }
+        internal static bool BardOn(PlayerMobile p) { return Enabled.Contains(p); }
+        internal static bool NeedsBandages(PlayerMobile p)
+        {
+            if (SelfCare.Contains(p) || PetCare.Contains(p)) return true;
+            if (TreatPets(p))
+                foreach (Mobile m in p.AllFollowers)
+                    if (m is BaseCreature pet && pet.ControlMaster == p && !pet.IsStabled && !pet.Summoned &&
+                        !pet.IsDeadPet && pet.Alive && !(pet is IMount mount && mount.Rider != null)) return true;
+            return false;
+        }
         private static readonly HashSet<PlayerMobile> Retreat = new HashSet<PlayerMobile>();
         private static readonly HashSet<PlayerMobile> ContinueAfterDeath = new HashSet<PlayerMobile>();
         internal static bool StopOnDeath(PlayerMobile owner) { return !ContinueAfterDeath.Contains(owner); }
@@ -2323,6 +2604,7 @@ namespace Server.Mobiles
             Enabled.Remove(player);
             SelfCare.Remove(player);
             PetCare.Remove(player);
+            Supply.Remove(player);
             Retreat.Remove(player);
             ContinueAfterDeath.Remove(player);
             CareConfigured.Remove(player);
@@ -2395,6 +2677,41 @@ namespace Server.Mobiles
             player.SendGump(new SettingsGump(player));
         }
 
+        private sealed class SupplyGump : Server.Gumps.Gump
+        {
+            private readonly PlayerMobile owner;
+            public SupplyGump(PlayerMobile p) : base(20, 20)
+            {
+                owner = p;
+                AddPage(0);
+                AddBackground(0, 0, 360, 391, 5054);
+                AddLabel(18, 14, 1153, "서버 사냥 자동 보급 (접속 중만 유지)");
+                AddLabel(18, 44, 63, "남은 수량 → 보충 목표 / 개당 골드");
+                AddLabel(18, 70, 1153, "화살·볼트 100 → 1000 / 2");
+                AddLabel(18, 95, 1153, "붕대 30 → 300 / 5");
+                AddLabel(18, 120, 1153, "일반 시약 합계 50 → 500 / 마늘 3");
+                AddLabel(18, 145, 1153, "사용 가능 악기 0 → 류트 3 / 21");
+                AddLabel(18, 177, 63, "무게 90% 또는 부족 시 브리튼 귀환");
+                AddLabel(18, 202, 1153, "왕복: 야외 4천 / 던전 3천~1.2만");
+                AddLabel(18, 227, 1153, "가방·은행 골드 자동 결제 (반복)");
+                AddLabel(18, 252, 1153, "사냥 골드·전리품 은행 입고 후 복귀");
+                AddLabel(18, 277, 1153, "보급 후 무게 90% 이상이면 중지");
+                AddLabel(18, 302, 1153, "기존 묶음에 합쳐진 물품은 가방 유지");
+                AddButton(20, 340, 4005, 4007, 1, Server.Gumps.GumpButtonType.Reply, 0);
+                AddLabel(54, 340, 1153, "켜기");
+                AddButton(176, 340, 4017, 4019, 2, Server.Gumps.GumpButtonType.Reply, 0);
+                AddLabel(210, 340, 1153, "끄기");
+            }
+            public override void OnResponse(NetState sender, Server.Gumps.RelayInfo info)
+            {
+                if (sender == null || sender.Mobile != owner || owner.NetState != sender ||
+                    !sender.Running || owner.Deleted) return;
+                if (info.ButtonID == 1) Supply.Add(owner);
+                else if (info.ButtonID == 2) Supply.Remove(owner);
+                Open(owner);
+            }
+        }
+
         private sealed class SettingsGump : Server.Gumps.Gump
         {
             private readonly PlayerMobile _owner;
@@ -2405,7 +2722,8 @@ namespace Server.Mobiles
                 AddBackground(0, 0, 360, 422, 5054);
                 AddLabel(20, 18, 1153, "서버 사냥 / 자동 불협화음 설정");
                 AddLabel(20, 50, 1153, Enabled.Contains(owner) ? "현재: 사용 중" : "현재: 꺼짐");
-                AddLabel(20, 78, 1153, "주변 8칸 이내 적대 몬스터");
+                AddButton(20, 76, 4005, 4007, 10, Server.Gumps.GumpButtonType.Reply, 0);
+                AddLabel(54, 76, 1153, "자동 보급 설정 " + (SupplyOn(owner) ? "ON" : "OFF"));
                 AddLabel(20, 100, 1153, "펫 체력 70% 이하 치료 / 8칸");
                 AddButton(20, 140, 4005, 4007, 1, Server.Gumps.GumpButtonType.Reply, 0);
                 AddLabel(54, 140, 1153, "켜기");
@@ -2439,6 +2757,12 @@ namespace Server.Mobiles
                 else if (info.ButtonID == 5)
                 {
                     if (!Retreat.Remove(_owner)) Retreat.Add(_owner);
+                }
+                else if (info.ButtonID == 10)
+                {
+                    _owner.CloseGump(typeof(SupplyGump));
+                    _owner.SendGump(new SupplyGump(_owner));
+                    return;
                 }
                 else if (info.ButtonID == 9)
                 {
@@ -2693,6 +3017,8 @@ namespace Server.Mobiles
             }
             if (instrument == null)
             {
+                if (SupplyOn(player) && AutoHuntPets.SupplyingOrHunting(player))
+                { Retry[player] = DateTime.UtcNow.AddSeconds(3); return; }
                 Enabled.Remove(player);
                 Retry.Remove(player);
                 player.SendMessage("가방에 사용 가능한 악기가 없어 자동 불협화음을 종료합니다.");

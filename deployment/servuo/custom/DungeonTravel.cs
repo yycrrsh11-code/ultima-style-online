@@ -666,6 +666,26 @@ namespace Server.Custom
             TryTravelTo(player, town.Name, player.Alive ? 2000 : 0, target.X, target.Y, target.Z, map, true, britainReturn);
         }
 
+        internal static int SupplyFare(Map map, Point3D origin, out string floor)
+        {
+            floor = null;
+            if (map != Map.Trammel && map != Map.Felucca) return -1;
+            Region region = Region.Find(origin, map);
+            if (!region.IsPartOf<Server.Regions.DungeonRegion>()) return 2000;
+            string[] names = { "Wrong", "Despise", "Deceit", "Covetous", "Shame", "Destard" };
+            for (int i = 0; i < names.Length; i++)
+                if (IsOrdinaryFloorRegion(map, origin, names[i]))
+                { floor = names[i]; return DungeonCost(i); }
+            return -1;
+        }
+
+        internal static void ResumeHunt(PlayerMobile player, Map map, Point3D origin, int cost, string floor)
+        {
+            if (!player.Alive || player.Map != Map.Trammel || !player.InRange(new Point3D(1601, 1568, 20), 8) ||
+                cost <= 0 || SupplyFare(map, origin, out string expected) != cost || expected != floor) return;
+            TryTravelTo(player, "원래 사냥터", cost, origin.X, origin.Y, origin.Z, map, false, false, floor);
+        }
+
         private static bool IsDungeonReturnSource(PlayerMobile player)
         {
             if (player.Region.IsPartOf<Server.Regions.DungeonRegion>()) return true;
@@ -1232,7 +1252,10 @@ namespace Server.Custom
                 reward = (Item)Activator.CreateInstance(pool[Utility.Random(pool.Length)]);
                 if (reward == null) return;
                 if (winner.Backpack != null && winner.Backpack.TryDropItem(winner, reward, false))
+                {
+                    AutoHuntPets.TrackDrop(winner, reward, 0);
                     winner.SendMessage(0x35, "일반 사냥 아티팩트를 획득했습니다! 가방을 확인하세요.");
+                }
                 else
                 {
                     corpse.AddCarvedItem(reward, winner);
@@ -1416,7 +1439,10 @@ namespace Server.Custom
             try
             {
                 if (winner.Backpack != null && winner.Backpack.TryDropItem(winner, item, false))
+                {
+                    AutoHuntPets.TrackDrop(winner, item, 0);
                     winner.SendMessage(0x35, message + " - 가방에 지급되었습니다.");
+                }
                 else
                 {
                     corpse.AddCarvedItem(item, winner);
