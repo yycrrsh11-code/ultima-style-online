@@ -1495,7 +1495,7 @@ namespace Server.Mobiles
                 p.SendMessage("공격 진행이 없어 다른 대상을 찾습니다.");
                 return;
             }
-            if (!treating && h.ServerMode && h.Trip.GatherUntil == 0 && now >= h.NextOrder)
+            if (!treating && h.ServerMode && h.Trip.GatherUntil == 0 && !h.Defending && now >= h.NextOrder)
             {
                 h.NextOrder = now + 1000;
                 int delay = 0;
@@ -1536,13 +1536,68 @@ namespace Server.Mobiles
             if (!ActiveOwner(owner.NetState, owner) || !owner.Alive || !owner.Warmode ||
                 owner.Hidden || owner.Frozen || owner.Paralyzed || owner.Map != hunt.Map ||
                 !hunt.Contains(owner.Location) || hunt.Focus != enemy || enemy.Deleted || !enemy.Alive ||
-                hunt.Emergency || hunt.Recovering.Contains(pet) || Low(pet, 40) ||
+                hunt.Emergency || hunt.Defending ||
+                hunt.Recovering.Contains(pet) || Low(pet, 40) ||
                 pet.Deleted || pet.Map != hunt.Map || pet.IsStabled || pet.IsDeadPet ||
                 pet.Combatant == enemy || pet.ControlTarget == enemy || !hunt.Contains(pet.Location) ||
                 !(pet.ControlOrder == OrderType.Guard || pet.ControlOrder == OrderType.Attack ||
                   (pet.ControlOrder == OrderType.Follow && pet.ControlTarget == owner)) ||
                 !NextEnemy(owner, enemy, hunt)) return;
             TryApplyPetOrder(owner, 1, unchecked((uint)(int)pet.Serial), unchecked((uint)(int)enemy.Serial));
+        }
+
+        // React independently of the owner's weapon, spell, cursor and bandage timers.
+        private static bool DefendOwner(PlayerMobile owner, AutoHuntSession hunt)
+        {
+            if (!owner.Alive || owner.Hidden || owner.Map == null || owner.Map == Map.Internal ||
+                owner.Followers <= 0 || owner.Combatant is PlayerMobile ||
+                (hunt != null && (hunt.Emergency || hunt.Trip.InTown || hunt.Trip.GatherUntil != 0)))
+                return false;
+
+            BaseCreature threat = null;
+            double nearest = double.MaxValue;
+            var nearby = owner.GetMobilesInRange(QueryRange);
+            try
+            {
+                foreach (Mobile m in nearby)
+                {
+                    if (!(m is BaseCreature enemy) || enemy.Combatant != owner || enemy.Summoned ||
+                        enemy.IsDeadPet || enemy.IsStabled || enemy.Blessed || enemy.GetMaster() != null ||
+                        (hunt != null && !hunt.Contains(enemy.Location)) ||
+                        !IsSafeAttackTarget(owner, enemy, null)) continue;
+                    double distance = owner.GetDistanceToSqrt(enemy);
+                    if (distance < nearest) { nearest = distance; threat = enemy; }
+                }
+            }
+            finally { nearby.Free(); }
+            if (threat == null) return false;
+
+            // Issue one order per tick, rotating past pets that refused an order.
+            BaseCreature selected = null;
+            DateTime now = DateTime.UtcNow, oldest = DateTime.MaxValue;
+            foreach (Mobile m in owner.AllFollowers)
+            {
+                if (!(m is BaseCreature pet) || pet.Deleted || !pet.Alive || !pet.Controlled ||
+                    pet.ControlMaster != owner || !pet.Commandable || pet.AIObject == null ||
+                    pet.IsDeadPet || pet.IsStabled || pet.Summoned || pet.Map != owner.Map ||
+                    (pet is IMount mount && mount.Rider != null) || !owner.InRange(pet, 14) ||
+                    Low(pet, 40) || (hunt != null && (hunt.Recovering.Contains(pet) || !hunt.Contains(pet.Location))) ||
+                    !(pet.ControlOrder == OrderType.None || pet.ControlOrder == OrderType.Attack ||
+                      (pet.ControlOrder == OrderType.Guard && (pet.ControlTarget == null || pet.ControlTarget == owner)) ||
+                      (pet.ControlOrder == OrderType.Follow && pet.ControlTarget == owner)) ||
+                    pet.Combatant == threat || (pet.ControlOrder == OrderType.Attack && pet.ControlTarget == threat) ||
+                    pet.Combatant is PlayerMobile || pet.ControlTarget is PlayerMobile other && other != owner)
+                    continue;
+                DateTime last;
+                lock (RateLimitLock)
+                    last = LastPetOrders.TryGetValue(pet.Serial, out var stamp) ? stamp.Time : DateTime.MinValue;
+                if (last >= oldest || now - last < TimeSpan.FromSeconds(1)) continue;
+                selected = pet;
+                oldest = last;
+            }
+            if (selected != null)
+                TryApplyPetOrder(owner, 1, unchecked((uint)(int)selected.Serial), unchecked((uint)(int)threat.Serial));
+            return true;
         }
 
         private static void TickPetAssist()
@@ -1556,7 +1611,7 @@ namespace Server.Mobiles
                 if (!ActiveOwner(state, owner)) continue;
                 AutoHuntSession hunt;
                 lock (RateLimitLock) Sessions.TryGetValue(owner.Serial, out hunt);
-                if (hunt == null && !manualDue) continue;
+                if (hunt == null && !manualDue && owner.Followers <= 0) continue;
                 try
                 {
                     if (hunt != null)
@@ -1573,6 +1628,9 @@ namespace Server.Mobiles
                         if (StopIfNeeded(state, owner, hunt)) continue;
                         if (hunt.Trip.GatherUntil != 0 && owner.Combatant == null) continue;
                     }
+                    bool defending = DefendOwner(owner, hunt);
+                    if (hunt != null) hunt.Defending = defending;
+                    if (hunt == null && !manualDue) continue;
                     if (!owner.Alive || owner.Map == null || owner.Map == Map.Internal ||
                         !owner.Warmode || owner.Hidden || owner.Frozen || owner.Paralyzed ||
                         owner.Spell != null || owner.Target != null || owner.Holding != null || owner.HasTrade ||
@@ -2277,6 +2335,7 @@ namespace Server.Mobiles
             public readonly Dictionary<Serial, long> Ignored = new Dictionary<Serial, long>();
             public int PetSteps, LastHits;
             public double BestDistance;
+            public bool Defending;
             public long NextCast, NextHeal, NextBandage, NextPatrol, NextOrder, NextPetStep, Deadline, Swing;
             public bool ServerOwnsLoot { get; }
             public uint Token { get; }
