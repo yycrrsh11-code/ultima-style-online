@@ -116,6 +116,20 @@ def install_melee():
 
 install_melee()
 
+# Revalidate auto-cast chain lightning at impact; leave normal player casts unchanged.
+chain_path = 'Scripts/Spells/Seventh/ChainLightning.cs'
+replace(chain_path, '        public void Target(IPoint3D p)', '''        internal Func<IDamageable, bool> HuntFilter { get; set; }
+
+        public void Target(IPoint3D p)''')
+replace(chain_path, '            if (!Caster.CanSee(p))', '''            if (HuntFilter != null && (!(p is IDamageable center) || !HuntFilter(center)))
+            {
+                FinishSequence();
+                return;
+            }
+            if (!Caster.CanSee(p))''')
+replace(chain_path, 'var targets = AcquireIndirectTargets(p, 2).ToList();',
+        'var targets = AcquireIndirectTargets(p, 2).Where(victim => HuntFilter == null || HuntFilter(victim)).ToList();')
+
 def set_player_caps():
     p = root / 'Config/PlayerCaps.cfg'
     text = read_text(p)

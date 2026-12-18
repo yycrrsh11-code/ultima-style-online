@@ -1171,8 +1171,8 @@ namespace Server.Mobiles
                 p.Hidden || p.Frozen || p.Paralyzed || p.HasTrade || p.Holding != null ||
                 p.Target != null || p.Spell != null || p.Combatant is PlayerMobile)
             { p.SendMessage("현재 상태에서는 서버 사냥을 시작할 수 없습니다."); return; }
-            if (mode == 2 && Spellbook.Find(p, 17) == null)
-            { p.SendMessage("파이어볼이 등록된 마법서가 필요합니다."); return; }
+            if (mode == 2 && !HasAttackSpell(p))
+            { p.SendMessage("마법 화살·파이어볼·번개·에너지 볼트 중 시전 가능한 주문이 필요합니다."); return; }
             if (old != null && old.ServerMode)
             { p.SendMessage("서버 사냥이 이미 진행 중입니다. 방식 변경은 종료 후 시작하세요."); return; }
             var hunt = new AutoHuntSession(0, p.Map, p.Location, 128, DateTime.MaxValue, true);
@@ -1181,7 +1181,7 @@ namespace Server.Mobiles
             hunt.Trip.InitialGold = p.Backpack.GetAmount(typeof(Gold));
             lock (RateLimitLock) Sessions[p.Serial] = hunt;
             p.Warmode = true;
-            p.SendMessage("서버 사냥 시작: " + (hunt.Mage ? "파이어볼 / 힐" : "무기 / 붕대") +
+            p.SendMessage("서버 사냥 시작: " + (hunt.Mage ? "자동 마법 / 해독·치유" : "무기 / 붕대") +
                 (hunt.Dungeon == null ? " · 야외 반경 128칸" : " · 던전 층 탐색") +
                 " · 종료는 [HuntStop 또는 전투 모드 해제");
         }
@@ -1768,22 +1768,164 @@ namespace Server.Mobiles
             return true;
         }
 
-        private static bool CastHuntSpell(PlayerMobile p, AutoHuntSession h, Mobile target, int id)
+        private const int ArrowSpell = 4, Fireball = 17, Lightning = 29, EnergyBolt = 41;
+        private const int Heal = 3, Cure = 10, GreaterHeal = 28, ChainLightning = 48;
+        private static readonly int[] Offense = { ArrowSpell, Fireball, Lightning, EnergyBolt };
+
+        private static bool Learned(PlayerMobile p, int id)
         {
-            if (Core.TickCount < p.NextSpellTime || Core.TickCount < h.NextCast ||
-                p.Spell != null || p.Target != null || !Server.Multis.DesignContext.Check(p)) return false;
-            h.NextCast = Core.TickCount + (id == 17 ? 1500 : 2500);
-            var book = Spellbook.Find(p, id);
-            if (book == null || book.Deleted || !book.HasSpell(id) ||
-                !(book.Parent == p || book.Parent == p.Backpack))
+            var book = Spellbook.Find(p,id);
+            return book != null && !book.Deleted && book.HasSpell(id) &&
+                (book.Parent == p || book.Parent == p.Backpack);
+        }
+
+        private static Server.Spells.Spell ReadySpell(PlayerMobile p, int id)
+        {
+            if (!Learned(p,id)) return null;
+            var spell = Server.Spells.SpellRegistry.NewSpell(id,p,null);
+            if (spell == null) return null;
+            spell.GetCastSkills(out double min, out double max);
+            if (p.Skills[SkillName.Magery].Value <= min) return null;
+            return spell;
+        }
+
+        private static bool HasAttackSpell(PlayerMobile p)
+        {
+            foreach (int id in Offense)
             {
-                if (id == 17) EndHunt(p, h, "파이어볼 마법서 없음");
-                return false;
+                var spell = ReadySpell(p,id);
+                if (spell != null && spell.ScaleMana(spell.GetMana()) <= p.ManaMax) return true;
             }
-            var spell = Server.Spells.SpellRegistry.NewSpell(id, p, null);
-            if (spell == null) return false;
+            return false;
+        }
+
+        private static bool AreaEnemy(PlayerMobile p, AutoHuntSession h, BaseCreature mob)
+        {
+            return mob != null && !mob.Deleted && mob.Alive &&
+                (mob == h.Focus || mob.Combatant == p || AttackingPet(p,mob)) &&
+                (!Boss(mob) || AutoDiscordance.Profile(p).EngageBoss) && NextEnemy(p,mob,h);
+        }
+
+        private static bool Cluster(PlayerMobile p, AutoHuntSession h, BaseCreature center)
+        {
+            if (!AreaEnemy(p,h,center)) return false;
+            int count = 0;
+            var nearby = center.GetMobilesInRange(2);
+            try
+            {
+                foreach (Mobile m in nearby)
+                {
+                    if (m == p || !m.Alive) continue;
+                    if (!(m is BaseCreature mob) || !AreaEnemy(p,h,mob)) return false;
+                    ++count;
+                }
+            }
+            finally { nearby.Free(); }
+            return count >= 3;
+        }
+
+        private static bool StartSpell(PlayerMobile p, AutoHuntSession h, Mobile target,
+            Server.Spells.Spell spell, long now)
+        {
+            if (!Server.Multis.DesignContext.Check(p) || p.Spell != null || p.Target != null ||
+                now < p.NextSpellTime || now < h.NextCast) return false;
+            if (spell is Server.Spells.Seventh.ChainLightningSpell chain)
+            {
+                chain.HuntFilter = victim =>
+                {
+                    lock (RateLimitLock)
+                        if (!Sessions.TryGetValue(p.Serial, out var current) || current != h) return false;
+                    return ActiveOwner(p.NetState,p) && p.Alive && p.Warmode && !h.Emergency &&
+                        !h.Trip.InTown && p.Map == h.Map && h.Contains(p.Location) &&
+                        AutoDiscordance.Profile(p).AreaMagic && victim is BaseCreature mob && AreaEnemy(p,h,mob);
+                };
+            }
+            h.NextCast = now + 1200;
             spell.InstantTarget = target;
             return spell.Cast();
+        }
+
+        private static bool HasCastingSupply(PlayerMobile p, AutoHuntSession h, long now)
+        {
+            if (now < h.ReagentCheck) return true;
+            h.ReagentCheck = now + 2000;
+            if (p.Backpack.GetAmount(Loot.RegTypes) > 0 ||
+                AosAttributes.GetValue(p,AosAttribute.LowerRegCost) > 0) return true;
+            foreach (Item item in p.Items)
+                if (item is IArcaneEquip eq && eq.IsArcane && eq.CurArcaneCharges > 0) return true;
+            EndHunt(p,h,"시약이 없습니다. 일반 시약 또는 비전 충전 장비를 준비하세요.");
+            return false;
+        }
+
+        private static bool MageCare(PlayerMobile p, AutoHuntSession h, long now)
+        {
+            if (now < h.NextHeal) return false;
+            if (!p.Poisoned && MortalStrike.IsWounded(p)) return false;
+            int id = p.Poisoned ? Cure : p.HitsMax - p.Hits >= 25 ? GreaterHeal : Heal;
+            var spell = ReadySpell(p,id);
+            if (id != Cure && (spell == null || spell.ScaleMana(spell.GetMana()) > p.Mana ||
+                (id == GreaterHeal && p.Skills[SkillName.Magery].Value < 45 && Learned(p,Heal))))
+            {
+                id = id == GreaterHeal ? Heal : GreaterHeal;
+                spell = ReadySpell(p,id);
+            }
+            if (spell == null || spell.ScaleMana(spell.GetMana()) > p.Mana) return false;
+            if (now < h.NextCast || now < p.NextSpellTime) return true;
+            if (!StartSpell(p,h,p,spell,now)) return false;
+            h.NextHeal = now + (id == Cure ? 2000 : 3000);
+            return true;
+        }
+
+        private static void MageAttack(PlayerMobile p, AutoHuntSession h, BaseCreature enemy, long now)
+        {
+            if (now < h.NextCast || now < p.NextSpellTime) return;
+            if (!NextEnemy(p,enemy,h) || !p.InRange(enemy,10)) return;
+            double skill = p.Skills[SkillName.Magery].Value;
+            int reserve = p.Poisoned && Learned(p,Cure) ? 6 : Learned(p,Heal) ? 4 :
+                Learned(p,GreaterHeal) ? 11 : 0;
+            Server.Spells.Spell chosen = null;
+            int choice = -1, score = Int32.MinValue;
+            bool capable = false;
+            foreach (int id in Offense)
+            {
+                var spell = ReadySpell(p,id);
+                if (spell == null) continue;
+                int cost = spell.ScaleMana(spell.GetMana());
+                if (cost > p.ManaMax) continue;
+                capable = true;
+                if (cost > p.Mana) continue;
+                int rank;
+                if (id == ArrowSpell) rank = enemy.Hits <= 12 ? 100 : 25;
+                else if (id == Fireball) rank = enemy.Hits <= 23 ? 85 : 50;
+                else if (id == Lightning) rank = enemy.Hits <= 38 ? 75 : 60;
+                else rank = enemy.Hits > 38 ? 80 : 35;
+                spell.GetCastSkills(out double minSkill, out double maxSkill);
+                rank -= (int)Math.Max(0.0, maxSkill - skill) * 2;
+                if (p.Mana - cost < reserve) rank -= 150;
+                if (p.Mana * 4L < p.ManaMax) rank -= cost * 5;
+                if (rank > score) { chosen = spell; choice = id; score = rank; }
+            }
+            if (!capable) { EndHunt(p,h,"사용 가능한 공격 주문과 마법서를 확인하세요."); return; }
+            if (chosen == null)
+            {
+                h.NextCast = now + 900;
+                h.Deadline = Math.Max(h.Deadline,now + StallMs);
+                if (now >= h.ManaNotice)
+                {
+                    h.ManaNotice = now + 15000;
+                    p.SendMessage("마나 회복 중입니다. 회복되면 자동 시전합니다.");
+                }
+                return;
+            }
+            if (AutoDiscordance.Profile(p).AreaMagic && skill >= 85 && now >= h.NextArea &&
+                enemy.Hits > 12 && Cluster(p,h,enemy))
+            {
+                var area = ReadySpell(p,ChainLightning);
+                if (area != null && p.Mana >= area.ScaleMana(area.GetMana()) + Math.Max(11,reserve))
+                { chosen = area; choice = ChainLightning; }
+            }
+            if (StartSpell(p,h,enemy,chosen,now) && choice == ChainLightning)
+                h.NextArea = now + 8000;
         }
 
         // Resolve only the current native swing. Never leave an AI ability queued
@@ -1870,6 +2012,7 @@ namespace Server.Mobiles
                 (!(current is BaseCreature wild) || wild.Controlled || wild.Summoned ||
                 wild is BaseVendor || wild is BaseFactionGuard)) return;
             long now = Core.TickCount;
+            if (h.ServerMode && h.Mage && h.Trip.GatherUntil == 0 && !HasCastingSupply(p,h,now)) return;
             if (now >= h.NextPetStep && AutoDiscordance.ApproachPet(p, h.Center, h.Radius))
             {
                 if (++h.PetSteps >= 8) { h.PetSteps = 0; h.NextPetStep = now + 4000; }
@@ -1881,18 +2024,11 @@ namespace Server.Mobiles
             bool melee = h.ServerMode && !h.Mage && !(weapon is BaseRanged);
             bool selfBandage = treating && melee && BandageContext.GetContext(p).Patient == p;
             if (treating ? h.Mage : AutoDiscordance.HasPendingPetCare(p)) return;
-            if (!treating && h.ServerMode && p.HitsMax > 0 && ((melee && p.Poisoned) ||
+            if (!treating && h.ServerMode && p.HitsMax > 0 && (((melee || h.Mage) && p.Poisoned) ||
                 p.Hits * 100L <= p.HitsMax * (long)AutoDiscordance.Profile(p).Self))
             {
-                if (h.Mage && !p.Poisoned && Spellbook.Find(p, 3) != null)
-                {
-                    if (now >= h.NextHeal && now >= h.NextCast && now >= p.NextSpellTime)
-                    {
-                        h.NextHeal = now + 6500;
-                        if (CastHuntSpell(p, h, p, 3)) return;
-                    }
-                }
-                else if (now >= h.NextBandage && p.Skills[SkillName.Healing].Value > 0)
+                if (h.Mage && MageCare(p,h,now)) return;
+                if (now >= h.NextBandage && p.Skills[SkillName.Healing].Value > 0)
                 {
                     h.NextBandage = now + 5000;
                     foreach (var b in p.Backpack.FindItemsByType<Bandage>())
@@ -2073,7 +2209,7 @@ namespace Server.Mobiles
             if (!treating && h.ServerMode && (h.Mage ? now < h.NextCast :
                 weapon is BaseRanged ? CanShootAfterStep(p,now) : p.NextCombatTime - now >= 650) &&
                 CrowdStep(p, h, best, attackRange, now)) return;
-            if (h.Mage) CastHuntSpell(p, h, best, 17);
+            if (h.Mage) MageAttack(p,h,best,now);
             else
             {
                 if (p.Combatant != best) p.Attack(best);
@@ -2968,7 +3104,7 @@ namespace Server.Mobiles
             public Point3D LastVisible;
             public long PursueUntil, LootUntil, NextLootScan, RestUntil, PetEscapeAt;
             public int Evades;
-            public long NextCast, NextHeal, NextBandage, NextPatrol, NextOrder, NextPetStep, Deadline, Swing;
+            public long NextCast, NextHeal, NextArea, ManaNotice, ReagentCheck, NextBandage, NextPatrol, NextOrder, NextPetStep, Deadline, Swing;
             public bool ServerOwnsLoot { get; }
             public uint Token { get; }
             public Map Map { get; }
@@ -3230,7 +3366,7 @@ namespace Server.Mobiles
             public int Mode = 1, Priority, Distance = 6, Pet = 70, Self = 60, Return = 30;
             public bool Loot = true;
             public bool BardChosen, EngageBoss;
-            public bool Melee = true;
+            public bool Melee = true, AreaMagic = true;
         }
 
         private static readonly Dictionary<PlayerMobile, Preferences> Profiles = new Dictionary<PlayerMobile, Preferences>();
@@ -3252,6 +3388,7 @@ namespace Server.Mobiles
                 (SelfCare.Contains(p) ? 4 : 0) | (PetCare.Contains(p) ? 8 : 0) |
                 (Retreat.Contains(p) ? 16 : 0) | (ContinueAfterDeath.Contains(p) ? 32 : 0) |
                 (CareConfigured.Contains(p) ? 64 : 0) | (f.BardChosen ? 128 : 0);
+            account.SetTag(Key(p) + "_Area", f.AreaMagic ? "1" : "0");
             account.SetTag(Key(p) + "_Melee", f.Melee ? "1" : "0");
             account.SetTag(Key(p) + "_Boss", f.EngageBoss ? "1" : "0");
             account.SetTag(Key(p), String.Join(",", new int[] {
@@ -3264,6 +3401,7 @@ namespace Server.Mobiles
             var f = Profile(p);
             if (p.Skills[SkillName.Veterinary].Value >= 60.0) PetCare.Add(p);
             if (!(p.Account is Server.Accounting.Account account)) return;
+            f.AreaMagic = account.GetTag(Key(p) + "_Area") != "0";
             f.Melee = account.GetTag(Key(p) + "_Melee") != "0";
             f.EngageBoss = account.GetTag(Key(p) + "_Boss") == "1";
             string raw = account.GetTag(Key(p));
@@ -3532,9 +3670,10 @@ namespace Server.Mobiles
                 {
                     string weapon = p.Weapon is BaseRanged bow ?
                         (bow.AmmoType == typeof(Bolt) ? "석궁" : "활") : "근접";
-                    Button(18, 83, 4, "전투 방식  " + (f.Mode == 2 ? "파이어볼" : "무기 자동 / " + weapon));
+                    Button(18, 83, 4, "전투 방식  " + (f.Mode == 2 ? "마법 자동" : "무기 자동 / " + weapon));
                     Button(18, 118, 5, "공격 우선  " + Priorities[f.Priority]);
-                    Adjust(153, 6, "활·석궁 거리  " + (f.Distance == 6 ? "6~9" : f.Distance.ToString()) + "칸");
+                    if (f.Mode == 2) Button(18, 153, 24, "연쇄 번개 (3마리 이상)" + Status(f.AreaMagic));
+                    else Adjust(153, 6, "활·석궁 거리  " + (f.Distance == 6 ? "6~9" : f.Distance.ToString()) + "칸");
                     Button(18, 188, 8, "불협화음" + Status(BardOn(p)) + (!f.BardChosen ? " (자동)" : ""));
                     Button(18, 223, 9, "전리품" + Status(f.Loot));
                     Button(170, 223, 3, "보급" + Status(SupplyOn(p)));
@@ -3590,6 +3729,7 @@ namespace Server.Mobiles
                     case 21: AutoHuntPets.ServerHunt(owner, 0); return;
                     case 22: f.EngageBoss = !f.EngageBoss; break;
                     case 23: f.Melee = !f.Melee; break;
+                    case 24: if (f.Mode == 2) f.AreaMagic = !f.AreaMagic; break;
                     default: return;
                 }
                 SaveProfile(owner);
