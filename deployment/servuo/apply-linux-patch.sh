@@ -83,6 +83,39 @@ def protect_durability():
 
 protect_durability()
 
+# Limit the selected ability to this one approved swing, including misses.
+def install_melee():
+    import re
+    path = root / 'Scripts/Items/Equipment/Weapons/BaseWeapon.cs'
+    src = read_text(path)
+    if 'AutoHuntPets.PrepareMelee(' in src:
+        return
+    pattern = (r'(?m)^([ \t]*)if \(CheckHit\(attacker, damageable\)\)\s*\{\s*'
+               r'OnHit\(attacker, damageable, damageBonus\);\s*\}\s*else\s*\{\s*'
+               r'OnMiss\(attacker, damageable\);\s*\}')
+    matches = list(re.finditer(pattern,src))
+    if len(matches) != 1:
+        raise SystemExit('Unexpected BaseWeapon swing dispatch')
+    m = matches[0]
+    code = """                WeaponAbility autoMelee = null;
+                try
+                {
+                    if (attacker is PlayerMobile hunter && damageable is BaseCreature foe && !(this is BaseRanged))
+                        autoMelee = Server.Mobiles.AutoHuntPets.PrepareMelee(hunter, foe, this);
+                    if (CheckHit(attacker, damageable))
+                        OnHit(attacker, damageable, damageBonus);
+                    else
+                        OnMiss(attacker, damageable);
+                }
+                finally
+                {
+                    if (autoMelee != null && WeaponAbility.Table[attacker] == autoMelee)
+                        WeaponAbility.ClearCurrentAbility(attacker);
+                }"""
+    write_text(path,src[:m.start()] + normalize_newlines(code,src) + src[m.end():])
+
+install_melee()
+
 def set_player_caps():
     p = root / 'Config/PlayerCaps.cfg'
     text = read_text(p)

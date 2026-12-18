@@ -1786,6 +1786,82 @@ namespace Server.Mobiles
             return spell.Cast();
         }
 
+        // Resolve only the current native swing. Never leave an AI ability queued
+        // for the player's next target or the second strike of Double Strike.
+        internal static WeaponAbility PrepareMelee(PlayerMobile p, BaseCreature foe, BaseWeapon weapon)
+        {
+            if (!Core.AOS || p == null || foe == null || weapon is BaseRanged || weapon.Parent != p ||
+                p.Weapon != weapon || p.Combatant != foe || !p.Alive || !p.Warmode || p.Hidden ||
+                p.Spell != null || p.Target != null || p.Holding != null || p.HasTrade ||
+                !ActiveOwner(p.NetState,p)) return null;
+            AutoHuntSession h;
+            lock (RateLimitLock) Sessions.TryGetValue(p.Serial, out h);
+            long now = Core.TickCount;
+            if (h == null || !h.ServerMode || h.Mage || h.Focus != foe || h.Emergency ||
+                h.Trip.InTown || h.Trip.GatherUntil != 0 || now < h.NextMelee || h.Map != p.Map ||
+                !h.Contains(p.Location) || !p.InRange(foe,weapon.MaxRange) || !NextEnemy(p,foe,h) ||
+                !AutoDiscordance.Profile(p).Melee || BandageContext.GetContext(p) != null ||
+                WeaponAbility.Table[p] != null || Server.Spells.SpecialMove.GetCurrentMove(p) != null ||
+                SkillMasterySpell.HasSpell<ShieldBashSpell>(p)) return null;
+
+            var first = weapon.PrimaryAbility;
+            var second = weapon.SecondaryAbility;
+            bool surrounded = false;
+            if (first == WeaponAbility.WhirlwindAttack || second == WeaponAbility.WhirlwindAttack)
+            {
+                var nearby = p.GetMobilesInRange(1);
+                try
+                {
+                    foreach (Mobile m in nearby)
+                    {
+                        if (m == p || m == foe || !m.Alive) continue;
+                        // Do not start extra fights, hit players, or draw an idle boss.
+                        if (!(m is BaseCreature mob) || !NextEnemy(p,mob,h) ||
+                            (mob.Combatant != p && !AttackingPet(p,mob)))
+                        { surrounded = false; break; }
+                        surrounded = true;
+                    }
+                }
+                finally { nearby.Free(); }
+            }
+            bool defend = h.Threats.Count >= 2 || p.Hits * 100L <= p.HitsMax * 50L;
+            int a = MeleeRank(p,weapon,foe,first,surrounded,defend);
+            int b = MeleeRank(p,weapon,foe,second,surrounded,defend);
+            if (a == 0 && b == 0) return null;
+            var choice = b > a ? second : first;
+            h.NextMelee = now + 3200;
+            if (!WeaponAbility.SetCurrentAbility(p,choice)) return null;
+            if (choice.OnBeforeSwing(p,foe)) return choice;
+            WeaponAbility.ClearCurrentAbility(p);
+            return null;
+        }
+
+        private static int MeleeRank(PlayerMobile p, BaseWeapon weapon, BaseCreature foe,
+            WeaponAbility ability, bool surrounded, bool defend)
+        {
+            if (ability == null || (ability.RequiresSE && !p.NetState.SupportsExpansion(Expansion.SE))) return 0;
+            int rank;
+            if (ability == WeaponAbility.WhirlwindAttack) rank = surrounded ? 95 : 0;
+            else if (ability == WeaponAbility.Block || ability == WeaponAbility.Feint ||
+                ability == WeaponAbility.DefenseMastery) rank = defend ? 100 : 0;
+            else if (foe.Hits <= 10) return 0;
+            else if (ability == WeaponAbility.ArmorIgnore) rank = 85;
+            else if (ability == WeaponAbility.DoubleStrike) rank = 80;
+            else if (ability == WeaponAbility.CrushingBlow) rank = 75;
+            else if (ability == WeaponAbility.BleedAttack) rank = BleedAttack.IsBleeding(foe) || foe.BleedImmune ? 0 : 65;
+            else if (ability == WeaponAbility.ConcussionBlow || ability == WeaponAbility.MortalStrike ||
+                     ability == WeaponAbility.ParalyzingBlow) rank = 55;
+            else return 0;
+            if (rank == 0 || p.Mana < ability.CalculateMana(p) + 10) return 0;
+            double required = ability.GetRequiredSkill(p);
+            if (p.Skills[weapon.Skill].Base < required && (weapon.WeaponAttributes.UseBestSkill <= 0 ||
+                (p.Skills[SkillName.Swords].Base < required && p.Skills[SkillName.Macing].Base < required &&
+                 p.Skills[SkillName.Fencing].Base < required))) return 0;
+            if (Core.ML && p.Skills[Core.TOL ? ability.GetSecondarySkill(p) : SkillName.Tactics].Base <
+                ability.GetRequiredSecondarySkill(p)) return 0;
+            return rank;
+        }
+
         private static void RunHunt(PlayerMobile p, AutoHuntSession h, BaseWeapon weapon)
         {
             var current = p.Combatant as Mobile;
@@ -1802,8 +1878,11 @@ namespace Server.Mobiles
             // Once a bandage has started, allow stationary weapon attacks without
             // restarting the treatment or walking the healer away from the patient.
             bool treating = BandageContext.GetContext(p) != null;
+            bool melee = h.ServerMode && !h.Mage && !(weapon is BaseRanged);
+            bool selfBandage = treating && melee && BandageContext.GetContext(p).Patient == p;
             if (treating ? h.Mage : AutoDiscordance.HasPendingPetCare(p)) return;
-            if (!treating && h.ServerMode && p.HitsMax > 0 && p.Hits * 100L <= p.HitsMax * (long)AutoDiscordance.Profile(p).Self)
+            if (!treating && h.ServerMode && p.HitsMax > 0 && ((melee && p.Poisoned) ||
+                p.Hits * 100L <= p.HitsMax * (long)AutoDiscordance.Profile(p).Self))
             {
                 if (h.Mage && !p.Poisoned && Spellbook.Find(p, 3) != null)
                 {
@@ -1864,6 +1943,9 @@ namespace Server.Mobiles
                         rank = (candidate.HitsMax > 0 ? 10000.0 * candidate.Hits / candidate.HitsMax : 10000) + rank / 1000;
                     else if (priority == 3)
                         rank = p.GetDistanceToSqrt(candidate) * 100 + rank / 1000;
+                    // Avoid switching away from an enemy already in striking range.
+                    if (melee && priority == 0 && !assist && p.InRange(candidate,weapon.MaxRange))
+                        rank -= candidate == h.Focus ? 340 : 220;
                     if (rank < score) { best = candidate; score = rank; }
                 }
             }
@@ -1979,7 +2061,15 @@ namespace Server.Mobiles
             if (!treating && WaitForPet(p,h,best,now)) return;
             int attackRange = h.Mage ? 10 : weapon.MaxRange;
             if (!p.InRange(best, attackRange))
-            { if (!treating) Walk(p, h, best.Location, attackRange); return; }
+            {
+                if (!treating || selfBandage)
+                {
+                    if (!Walk(p, h, best.Location, attackRange) && melee && h.Lagging == null &&
+                        h.Recovering.Count == 0 && !h.Defending)
+                        h.Deadline = Math.Min(h.Deadline, now + 2000);
+                }
+                return;
+            }
             if (!treating && h.ServerMode && (h.Mage ? now < h.NextCast :
                 weapon is BaseRanged ? CanShootAfterStep(p,now) : p.NextCombatTime - now >= 650) &&
                 CrowdStep(p, h, best, attackRange, now)) return;
@@ -2849,7 +2939,7 @@ namespace Server.Mobiles
             public bool Mage;
             public List<Hazard> Dangers;
             public bool Critical;
-            public long LeadUntil, NextRiskScan, NextAlert, NoDamageUntil;
+            public long NextMelee, LeadUntil, NextRiskScan, NextAlert, NoDamageUntil;
             public readonly List<Point3D> Bosses = new List<Point3D>();
             public bool Avoids(Point3D from, Point3D next)
             {
@@ -3140,6 +3230,7 @@ namespace Server.Mobiles
             public int Mode = 1, Priority, Distance = 6, Pet = 70, Self = 60, Return = 30;
             public bool Loot = true;
             public bool BardChosen, EngageBoss;
+            public bool Melee = true;
         }
 
         private static readonly Dictionary<PlayerMobile, Preferences> Profiles = new Dictionary<PlayerMobile, Preferences>();
@@ -3161,6 +3252,7 @@ namespace Server.Mobiles
                 (SelfCare.Contains(p) ? 4 : 0) | (PetCare.Contains(p) ? 8 : 0) |
                 (Retreat.Contains(p) ? 16 : 0) | (ContinueAfterDeath.Contains(p) ? 32 : 0) |
                 (CareConfigured.Contains(p) ? 64 : 0) | (f.BardChosen ? 128 : 0);
+            account.SetTag(Key(p) + "_Melee", f.Melee ? "1" : "0");
             account.SetTag(Key(p) + "_Boss", f.EngageBoss ? "1" : "0");
             account.SetTag(Key(p), String.Join(",", new int[] {
                 f.Mode, f.Priority, f.Distance, f.Pet, f.Self, f.Return, flags }));
@@ -3172,6 +3264,7 @@ namespace Server.Mobiles
             var f = Profile(p);
             if (p.Skills[SkillName.Veterinary].Value >= 60.0) PetCare.Add(p);
             if (!(p.Account is Server.Accounting.Account account)) return;
+            f.Melee = account.GetTag(Key(p) + "_Melee") != "0";
             f.EngageBoss = account.GetTag(Key(p) + "_Boss") == "1";
             string raw = account.GetTag(Key(p));
             if (String.IsNullOrEmpty(raw)) return;
@@ -3446,6 +3539,7 @@ namespace Server.Mobiles
                     Button(18, 223, 9, "전리품" + Status(f.Loot));
                     Button(170, 223, 3, "보급" + Status(SupplyOn(p)));
                     Button(18, 260, 22, "보스 접근" + Status(f.EngageBoss));
+                    Button(170, 260, 23, "근접 특수기" + Status(f.Melee));
                 }
                 else
                 {
@@ -3495,6 +3589,7 @@ namespace Server.Mobiles
                     case 20: AutoHuntPets.ServerHunt(owner, f.Mode); return;
                     case 21: AutoHuntPets.ServerHunt(owner, 0); return;
                     case 22: f.EngageBoss = !f.EngageBoss; break;
+                    case 23: f.Melee = !f.Melee; break;
                     default: return;
                 }
                 SaveProfile(owner);
