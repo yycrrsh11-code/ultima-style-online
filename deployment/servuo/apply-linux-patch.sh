@@ -375,4 +375,11 @@ python3 "$PATCH_TMP/spell_trace_patch.py" "$SERVUO_DIR" --apply
 curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/merchant_sell_patch.py" -o "$PATCH_TMP/merchant_sell_patch.py"
 python3 "$PATCH_TMP/merchant_sell_patch.py" "$SERVUO_DIR"
 
+# Present ordinary NPC trade lists with a server-sent mobile gump.
+curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/mobile_shop_patch.py" -o "$PATCH_TMP/mobile_shop_patch.py"
+curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/custom/MobileTradeWindow.cs" -o "$PATCH_TMP/MobileTradeWindow.cs"
+test -s "$PATCH_TMP/MobileTradeWindow.cs"
+python3 "$PATCH_TMP/mobile_shop_patch.py" "$SERVUO_DIR"
+install -m 0644 "$PATCH_TMP/MobileTradeWindow.cs" "$SERVUO_DIR/Scripts/Custom/MobileTradeWindow.cs"
+
 echo "ServUO Linux compatibility patch applied to $SERVUO_DIR"
