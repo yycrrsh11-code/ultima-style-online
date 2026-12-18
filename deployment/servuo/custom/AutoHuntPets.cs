@@ -420,6 +420,8 @@ namespace Server.Mobiles
             switch (b[0])
             {
                 case 0x05: // Attack: never attack other players or pets through automation.
+                    if (owner is PlayerMobile hunter && (StopIfNeeded(state, hunter, session) ||
+                        AutoDiscordance.HasPendingPetCare(hunter) || BandageContext.GetContext(hunter) != null)) return false;
                     if (b.Length != 5 || !IsSessionMobile(owner, session, World.FindMobile(unchecked((int)UInt32At(b, 1))), true)) return false;
                     break;
                 case 0x06: // Double click: owned tool/bandage or nearby corpse.
@@ -434,6 +436,13 @@ namespace Server.Mobiles
                     if (target != null)
                     {
                         if (!IsSessionMobile(owner, session, target, owner.Target.Flags == TargetFlags.Harmful)) return false;
+                        if (owner.Target is Discordance.DiscordanceTarget && target is BaseCreature bardTarget &&
+                            (Discordance.UnderEffects(bardTarget) || Discordance.UnderPVPEffects(bardTarget)))
+                        {
+                            Target.Cancel(owner);
+                            owner.SendLocalizedMessage(1049540);
+                            return true;
+                        }
                         if (owner.Target.Flags == TargetFlags.Beneficial && target != owner &&
                             !(target is BaseCreature beneficialPet && beneficialPet.Controlled && beneficialPet.ControlMaster == owner)) return false;
                     }
@@ -562,8 +571,56 @@ namespace Server.Mobiles
             }
         }
 
-        // Warmode is the explicit opt-in for weapon assistance, including manual pet orders.
-        // Reuse the native attack packet handler; no synthetic damage, movement or ammo bypass.
+        internal static bool Hunting(PlayerMobile owner)
+        {
+            lock (RateLimitLock)
+                return Sessions.TryGetValue(owner.Serial, out var hunt) && hunt.ExpiresAt > DateTime.UtcNow &&
+                    owner.Alive && owner.Map == hunt.Map && owner.InRange(hunt.Center, hunt.Radius);
+        }
+
+        private static bool OutOfAmmo(PlayerMobile owner)
+        {
+            if (!(owner.Weapon is BaseRanged bow) || bow.AmmoType == null) return false;
+            var quiver = owner.FindItemOnLayer(Layer.Cloak) as BaseQuiver;
+            return (quiver == null || quiver.GetAmount(bow.AmmoType) == 0) &&
+                (owner.Backpack == null || owner.Backpack.GetAmount(bow.AmmoType) == 0);
+        }
+
+        private static bool StopIfNeeded(NetState state, PlayerMobile owner, AutoHuntSession session)
+        {
+            bool retreat = AutoDiscordance.ShouldReturn(owner);
+            if (!retreat && !OutOfAmmo(owner)) return false;
+            lock (RateLimitLock)
+            {
+                if (!Sessions.TryGetValue(owner.Serial, out var active) || active != session) return true;
+                Sessions.Remove(owner.Serial);
+            }
+            state.Send(new AutoHuntSessionResultPacket(3, true, 0));
+            owner.Combatant = null;
+            owner.Warmode = false;
+            if (!retreat)
+            {
+                owner.SendMessage("자동사냥 중지: 가방과 화살통에 맞는 화살 또는 볼트가 없습니다.");
+                return true;
+            }
+            owner.SendMessage("체력 30% 이하: 자동사냥 중지, 브리튼 귀환 시도");
+            var map = owner.Map;
+            var location = owner.Location;
+            Server.Custom.DungeonTravel.TryTravelTown(owner, 0);
+            if (owner.Map == map && owner.Location == location)
+                owner.SendMessage("귀환 실패: 자동사냥은 중지된 상태입니다.");
+            return true;
+        }
+
+        private static bool NextEnemy(PlayerMobile owner, BaseCreature enemy, AutoHuntSession session)
+        {
+            return !enemy.IsDeadPet && !enemy.Blessed && !enemy.Summoned && !enemy.IsStabled &&
+                enemy.GetMaster() == null && (enemy.Combatant == owner ||
+                    (enemy.Karma < 0 && enemy.IsEnemy(owner) && enemy.FightMode != FightMode.None)) &&
+                IsSessionMobile(owner, session, enemy, true);
+        }
+
+        // Reuse native attack packets. Only an active hunt can move or acquire a new enemy.
         private static void TickPetAssist()
         {
             if (World.Saving || World.Loading || Core.Closing) return;
@@ -571,12 +628,18 @@ namespace Server.Mobiles
             {
                 PlayerMobile owner = state.Mobile as PlayerMobile;
                 if (!ActiveOwner(state, owner) || owner == null || !owner.Alive ||
-                    !owner.Warmode || owner.Hidden || owner.Frozen || owner.Paralyzed ||
-                    owner.Map == null || owner.Map == Map.Internal || owner.Spell != null ||
-                    owner.Target != null || owner.Holding != null || owner.HasTrade ||
-                    owner.Backpack == null || BandageContext.GetContext(owner) != null ||
-                    !(owner.Weapon is BaseWeapon weapon)) continue;
-                try { AssistPetTarget(state, owner, weapon); }
+                    owner.Map == null || owner.Map == Map.Internal) continue;
+                try
+                {
+                    AutoHuntSession hunt;
+                    lock (RateLimitLock) Sessions.TryGetValue(owner.Serial, out hunt);
+                    if (hunt != null && TryGetActionSession(owner, hunt.Token, out var active) &&
+                        StopIfNeeded(state, owner, active)) continue;
+                    if (!owner.Warmode || owner.Hidden || owner.Frozen || owner.Paralyzed ||
+                        owner.Spell != null || owner.Target != null || owner.Holding != null || owner.HasTrade ||
+                        owner.Backpack == null || !(owner.Weapon is BaseWeapon weapon)) continue;
+                    AssistPetTarget(state, owner, weapon);
+                }
                 catch (Exception ex)
                 {
                     Console.WriteLine("PetAssist: {0}: {1}", owner.Serial, ex.GetType().Name);
@@ -588,8 +651,8 @@ namespace Server.Mobiles
         {
             // Do not interfere with a manual PvP fight or a non-monster combatant.
             Mobile current = owner.Combatant as Mobile;
-            if (current != null && current.Alive && !(current is BaseCreature)) return;
-            if (current is BaseCreature currentCreature && currentCreature.Alive &&
+            if (current != null && !current.Deleted && current.Alive && !(current is BaseCreature)) return;
+            if (current is BaseCreature currentCreature && !currentCreature.Deleted && currentCreature.Alive &&
                 !IsSafeAttackTarget(owner, currentCreature, null)) return;
 
             AutoHuntSession session;
@@ -597,12 +660,19 @@ namespace Server.Mobiles
             if (session != null && (session.ExpiresAt <= DateTime.UtcNow ||
                 session.Map != owner.Map || !owner.InRange(session.Center, session.Radius))) return;
 
-            BaseCreature chosen = null;
+            if (session != null && AutoDiscordance.ApproachPet(owner, session.Center, session.Radius)) return;
+            if (BandageContext.GetContext(owner) != null || OutOfAmmo(owner)) return;
+            bool vacant = current == null || current.Deleted || !current.Alive;
+            BaseCreature chosen = null, fallback = null;
             IPooledEnumerable nearby = owner.Map.GetMobilesInRange(owner.Location, 14);
             try
             {
                 foreach (Mobile mobile in nearby)
                 {
+                    if (session != null && vacant && mobile is BaseCreature enemy &&
+                        owner.InRange(enemy, weapon.MaxRange) && NextEnemy(owner, enemy, session) &&
+                        (fallback == null || owner.GetDistanceToSqrt(enemy) < owner.GetDistanceToSqrt(fallback)))
+                        fallback = enemy;
                     if (!(mobile is BaseCreature pet) || pet.Deleted || !pet.Alive ||
                         !pet.Controlled || pet.ControlMaster != owner || pet.IsDeadPet ||
                         pet.IsStabled || pet.Map != owner.Map ||
@@ -621,6 +691,7 @@ namespace Server.Mobiles
                 }
             }
             finally { nearby.Free(); }
+            if (chosen == null) chosen = fallback;
             if (chosen == null || AutoDiscordance.HasPendingPetCare(owner)) return;
             if (!ActiveOwner(state, owner) || !owner.Warmode ||
                 !IsSafeAttackTarget(owner, chosen, null) ||
@@ -1567,11 +1638,23 @@ namespace Server.Mobiles
             else player.SendMessage("공격 대상 없음: 몬스터를 더블터치하거나 공격 버튼을 누른 후 확인하세요.");
         }
 
+        private static readonly HashSet<PlayerMobile> Retreat = new HashSet<PlayerMobile>();
+        private static bool TreatPets(PlayerMobile owner)
+        {
+            return PetCare.Contains(owner) || (!CareConfigured.Contains(owner) && AutoHuntPets.Hunting(owner));
+        }
+
+        internal static bool ShouldReturn(PlayerMobile owner)
+        {
+            return Retreat.Contains(owner) && owner.HitsMax > 0 && owner.Hits * 100L <= owner.HitsMax * 30L;
+        }
+
         private static void Disable(PlayerMobile player)
         {
             Enabled.Remove(player);
             SelfCare.Remove(player);
             PetCare.Remove(player);
+            Retreat.Remove(player);
             CareConfigured.Remove(player);
             CareRetry.Remove(player);
             Retry.Remove(player);
@@ -1598,6 +1681,7 @@ namespace Server.Mobiles
 
         private static void ToggleCare(PlayerMobile player, bool pet)
         {
+            if (pet && TreatPets(player)) PetCare.Add(player);
             CareConfigured.Add(player);
             var set = pet ? PetCare : SelfCare;
             bool enabled = !set.Remove(player);
@@ -1648,7 +1732,7 @@ namespace Server.Mobiles
             {
                 _owner = owner;
                 AddPage(0);
-                AddBackground(0, 0, 310, 260, 5054);
+                AddBackground(0, 0, 340, 320, 5054);
                 AddLabel(20, 18, 1153, "자동 불협화음 설정");
                 AddLabel(20, 50, 1153, Enabled.Contains(owner) ? "현재: 사용 중" : "현재: 꺼짐");
                 AddLabel(20, 78, 1153, "주변 8칸 이내 적대 몬스터");
@@ -1659,8 +1743,11 @@ namespace Server.Mobiles
                 AddLabel(189, 140, 1153, "끄기");
                 AddButton(20, 180, 4005, 4007, 3, Server.Gumps.GumpButtonType.Reply, 0);
                 AddLabel(54, 180, 1153, SelfCare.Contains(owner) ? "본인 자동 지혈 ON" : "본인 자동 지혈 OFF");
+                AddButton(20, 255, 4005, 4007, 5, Server.Gumps.GumpButtonType.Reply, 0);
+                AddLabel(54, 255, 1153, "체력 30% 브리튼 귀환 " + (Retreat.Contains(owner) ? "ON" : "OFF"));
+                AddLabel(20, 282, 1153, "2,000골드 / 동행 조건 밖 펫은 남음");
                 AddButton(20, 215, 4005, 4007, 4, Server.Gumps.GumpButtonType.Reply, 0);
-                AddLabel(54, 215, 1153, PetCare.Contains(owner) ? "펫 자동 치료 ON" : "펫 자동 치료 OFF");
+                AddLabel(54, 215, 1153, TreatPets(owner) ? "펫 자동 치료 ON" : "펫 자동 치료 OFF");
             }
             public override void OnResponse(NetState sender, Server.Gumps.RelayInfo info)
             {
@@ -1670,6 +1757,10 @@ namespace Server.Mobiles
                 else if (info.ButtonID == 2) SetDiscord(_owner, false);
                 else if (info.ButtonID == 3) ToggleCare(_owner, false);
                 else if (info.ButtonID == 4) ToggleCare(_owner, true);
+                else if (info.ButtonID == 5)
+                {
+                    if (!Retreat.Remove(_owner)) Retreat.Add(_owner);
+                }
                 else return;
                 Open(_owner);
             }
@@ -1699,6 +1790,8 @@ namespace Server.Mobiles
             var active = new HashSet<PlayerMobile>(Enabled);
             active.UnionWith(SelfCare);
             active.UnionWith(PetCare);
+            foreach (NetState state in NetState.Instances)
+                if (state.Mobile is PlayerMobile hunter && AutoHuntPets.Hunting(hunter)) active.Add(hunter);
             foreach (PlayerMobile player in active)
             {
                 try { Process(player); }
@@ -1708,6 +1801,47 @@ namespace Server.Mobiles
                     Console.WriteLine("AutoDiscordance: disabled after error: {0}", ex);
                 }
             }
+        }
+
+        internal static bool ApproachPet(PlayerMobile owner, Point3D center, int radius)
+        {
+            if (!TreatPets(owner)) return false;
+            var context = BandageContext.GetContext(owner);
+            if (context == null && owner.Backpack.GetAmount(typeof(Bandage)) <= 0) return false;
+            BaseCreature patient = null;
+            var nearby = owner.GetMobilesInRange(14);
+            try
+            {
+                foreach (Mobile m in nearby)
+                {
+                    if (!(m is BaseCreature pet) || pet.Deleted || !pet.Alive || pet.IsDeadPet ||
+                        pet.IsStabled || !pet.Controlled || pet.Summoned || pet.ControlMaster != owner ||
+                        !pet.InRange(center, radius) || !owner.CanSee(pet) || !owner.InLOS(pet) ||
+                        !owner.CanBeBeneficial(pet, false, true)) continue;
+                    if (context != null)
+                    {
+                        if (context.Patient != pet || context.TreatmentRange != AutoBleedCareRange) continue;
+                    }
+                    else if (!BleedAttack.IsBleeding(pet) && (pet.HitsMax <= 0 ||
+                        pet.Hits * 100L > pet.HitsMax * (long)PetHealPercent)) continue;
+                    if (owner.InRange(pet, AutoBleedCareRange)) return false;
+                    if (patient == null || pet.Hits * (long)patient.HitsMax < patient.Hits * (long)pet.HitsMax)
+                        patient = pet;
+                }
+            }
+            finally { nearby.Free(); }
+            if (patient == null) return false;
+            // One normal step per tick, never teleport or walk outside the hunt area.
+            Direction direction = owner.GetDirectionTo(patient);
+            int x = owner.X, y = owner.Y;
+            // UO compass starts at north and proceeds clockwise.
+            int d = (int)direction & 7;
+            if (d >= 1 && d <= 3) x++;
+            if (d >= 5) x--;
+            if (d >= 3 && d <= 5) y++;
+            if (d == 7 || d <= 1) y--;
+            if (Math.Abs(x - center.X) > radius || Math.Abs(y - center.Y) > radius) return false;
+            return owner.Move(direction);
         }
 
         private static bool NeedsCare(PlayerMobile healer, Mobile patient)
@@ -1726,7 +1860,7 @@ namespace Server.Mobiles
         // Missing bandages must not prevent the player from defending themselves.
         internal static bool HasPendingPetCare(PlayerMobile player)
         {
-            if (!PetCare.Contains(player) || player.Backpack == null ||
+            if (!TreatPets(player) || player.Backpack == null ||
                 player.Backpack.GetAmount(typeof(Bandage)) <= 0) return false;
             var nearby = player.GetMobilesInRange(AutoBleedCareRange);
             try
@@ -1742,8 +1876,8 @@ namespace Server.Mobiles
 
         private static bool TryEmergencyCare(PlayerMobile player)
         {
-            Mobile patient = SelfCare.Contains(player) && NeedsCare(player, player) ? player : null;
-            if (patient == null && PetCare.Contains(player))
+            Mobile patient = null;
+            if (TreatPets(player))
             {
                 var nearby = player.GetMobilesInRange(AutoBleedCareRange);
                 try
@@ -1757,17 +1891,18 @@ namespace Server.Mobiles
                 }
                 finally { nearby.Free(); }
             }
+            if (patient == null && SelfCare.Contains(player) && NeedsCare(player, player)) patient = player;
             if (patient == null) return false;
             Bandage bandage = null;
             foreach (Bandage item in player.Backpack.FindItemsByType<Bandage>())
                 if (!item.Deleted && item.Amount > 0 && item.IsChildOf(player.Backpack))
                 { bandage = item; break; }
-            if (CareRetry.TryGetValue(player, out DateTime next) && DateTime.UtcNow < next) return true;
+            if (CareRetry.TryGetValue(player, out DateTime next) && DateTime.UtcNow < next) return bandage != null;
             if (bandage == null)
             {
                 CareRetry[player] = DateTime.UtcNow.AddSeconds(5);
                 player.SendMessage("자동 치료 실패: 가방에 붕대가 없습니다.");
-                return true;
+                return false;
             }
 
             // Bleeding remains immediate; ordinary pet HP recovery uses the native
