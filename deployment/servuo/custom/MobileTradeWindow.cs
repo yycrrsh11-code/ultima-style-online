@@ -45,16 +45,17 @@ namespace Server.Mobiles
         // equipped weapon or a new hunt profile can only remove sale candidates.
         private sealed class Keep
         {
+            private readonly PlayerMobile owner;
             private readonly Type ammo;
             private readonly bool reagents, bandages, instruments;
 
             public Keep(PlayerMobile p)
             {
+                owner = p;
                 if (p.Weapon is BaseRanged ranged) ammo = ranged.AmmoType;
                 reagents = AutoHuntPets.UsesMagicSupplies(p);
-                bandages = p.Skills[SkillName.Healing].Value > 0 || AutoDiscordance.NeedsBandages(p);
-                instruments = AutoDiscordance.BardOn(p) ||
-                    (!AutoDiscordance.Profile(p).BardChosen && p.Skills[SkillName.Discordance].Value > 0);
+                bandages = AutoHuntPets.NeedsHuntBandages(p);
+                instruments = AutoHuntPets.NeedsMusic(p);
             }
 
             public bool Protected(Item item)
@@ -66,6 +67,7 @@ namespace Server.Mobiles
                     item is BankCheck || item is PowerScroll || item is ScrollOfAlacrity) return true;
                 if (item is BaseWeapon w && (w.IsSetItem || w.IsImbued || w.PlayerConstructed || w.Crafter != null)) return true;
                 if (item is BaseArmor a && (a.IsImbued || a.PlayerConstructed || a.Crafter != null)) return true;
+                if (AutoHuntPets.KeepUpgrade(owner,item,reagents)) return true;
                 if (ammo != null && ammo.IsInstanceOfType(item)) return true;
                 if (bandages && item is Bandage) return true;
                 if (instruments && item is BaseInstrument) return true;
@@ -77,6 +79,7 @@ namespace Server.Mobiles
             public string Summary()
             {
                 return (ammo == typeof(Arrow) ? "화살 " : ammo == typeof(Bolt) ? "볼트 " : ammo != null ? "탄약 " : "") +
+                    (AutoDiscordance.Profile(owner).Allows(10) ? "유용 장비 " : "") +
                     (reagents ? "시약 " : "") + (bandages ? "붕대 " : "") + (instruments ? "악기 " : "");
             }
         }

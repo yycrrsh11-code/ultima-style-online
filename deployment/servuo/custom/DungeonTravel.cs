@@ -1762,7 +1762,7 @@ namespace Server.Custom
         {
             return item is BaseWeapon || item is BaseArmor || item is BaseJewel || item is BaseHat;
         }
-        private static bool Disposable(Item item)
+        private static bool Disposable(PlayerMobile owner, Item item)
         {
             if (item == null || item.Deleted || !Gear(item) || item.Amount != 1 || !item.Movable ||
                 item.Nontransferable || item.QuestItem || item.Insured || item.BlessedFor != null ||
@@ -1771,6 +1771,7 @@ namespace Server.Custom
                 Server.SkillHandlers.Imbuing.IsSpecialItem(item)) return false;
             if (item is BaseWeapon w && (w.PlayerConstructed || w.Crafter != null)) return false;
             if (item is BaseArmor a && (a.PlayerConstructed || a.Crafter != null)) return false;
+            if (AutoHuntPets.KeepUpgrade(owner,item,AutoHuntPets.UsesMagicSupplies(owner))) return false;
             // Jewelry and hats are kept out of automatic disposal unless manually handled.
             return item is BaseWeapon || item is BaseArmor;
         }
@@ -1810,7 +1811,7 @@ namespace Server.Custom
             // Only ordinary unmodified weapons/armor placed in a dedicated bag.
             foreach (Item item in new List<Item>(session.SellBag.Items))
             {
-                if (!Disposable(item) || Server.SkillHandlers.Imbuing.GetTotalWeight(item, -1, false, true) > 0) continue;
+                if (!Disposable(owner,item) || Server.SkillHandlers.Imbuing.GetTotalWeight(item, -1, false, true) > 0) continue;
                 IPooledEnumerable nearby = owner.Map.GetMobilesInRange(owner.Location, 2);
                 try
                 {
@@ -1840,7 +1841,7 @@ namespace Server.Custom
             if (!Server.SkillHandlers.Imbuing.CheckSoulForge(owner, 2, false, false)) return false;
             foreach (Item item in new List<Item>(session.UnravelBag.Items))
             {
-                if (!Disposable(item)) continue;
+                if (!Disposable(owner,item)) continue;
                 int weight = Server.SkillHandlers.Imbuing.GetTotalWeight(item, -1, false, true);
                 // Keep high-value items out of automatic processing.
                 if (weight <= 0 || weight >= 200 ||
