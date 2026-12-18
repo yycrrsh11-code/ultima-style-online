@@ -409,7 +409,7 @@ namespace Server.Mobiles
 
         private static bool IsSessionMobile(Mobile owner, AutoHuntSession session, Mobile target, bool harmful)
         {
-            if (target == null || target.Deleted || target.Map != session.Map || !target.InRange(session.Center, session.Radius) ||
+            if (target == null || target.Deleted || target.Map != session.Map || !session.Contains(target.Location) ||
                 !owner.InRange(target, QueryRange) || !owner.CanSee(target) || !owner.InLOS(target)) return false;
             if (harmful) return IsSafeAttackTarget(owner, target, null);
             BaseCreature pet = target as BaseCreature;
@@ -590,7 +590,7 @@ namespace Server.Mobiles
         {
             lock (RateLimitLock)
                 return Sessions.TryGetValue(owner.Serial, out var hunt) && hunt.ExpiresAt > DateTime.UtcNow &&
-                    owner.Alive && owner.Map == hunt.Map && owner.InRange(hunt.Center, hunt.Radius);
+                    owner.Alive && owner.Map == hunt.Map && hunt.Contains(owner.Location);
         }
 
         private static bool OutOfAmmo(PlayerMobile owner)
@@ -657,12 +657,13 @@ namespace Server.Mobiles
             if (mode == 2 && Spellbook.Find(p, 17) == null)
             { p.SendMessage("파이어볼이 등록된 마법서가 필요합니다."); return; }
             if (old != null && old.ServerMode && old.Focus == p.Combatant) p.Combatant = null;
-            var hunt = new AutoHuntSession(0, p.Map, p.Location, 10, DateTime.MaxValue, true);
+            var hunt = new AutoHuntSession(0, p.Map, p.Location, 64, DateTime.MaxValue, true);
             hunt.Mage = mode == 2;
             lock (RateLimitLock) Sessions[p.Serial] = hunt;
             p.Warmode = true;
             p.SendMessage("서버 사냥 시작: " + (hunt.Mage ? "파이어볼 / 힐" : "무기 / 붕대") +
-                " · 반경 10칸 · 종료는 [HuntStop 또는 전투 모드 해제");
+                (hunt.Dungeon == null ? " · 야외 반경 64칸" : " · 던전 층 탐색") +
+                " · 종료는 [HuntStop 또는 전투 모드 해제");
         }
 
         private static void EndHunt(PlayerMobile p, AutoHuntSession hunt, string reason)
@@ -679,6 +680,126 @@ namespace Server.Mobiles
             p.SendMessage("자동사냥 중지: " + reason);
         }
 
+        // Plan only through native walkable tiles. A wall keeps an adjacent
+        // room unobserved until a sight line through its entrance is found.
+        private sealed class Sweep
+        {
+            private readonly HashSet<Point3D> seen = new HashSet<Point3D>();
+            private readonly Queue<Point3D> open = new Queue<Point3D>();
+            private readonly Dictionary<Point3D, Point3D> parent = new Dictionary<Point3D, Point3D>();
+            private readonly Stack<Point3D> route = new Stack<Point3D>();
+            private Point3D origin;
+            private int heading;
+            private Point3D obstruction;
+            private long retry;
+
+            private void ResetPath()
+            {
+                open.Clear();
+                parent.Clear();
+                route.Clear();
+            }
+
+            public void Fight()
+            {
+                if (open.Count != 0 || route.Count != 0) ResetPath();
+            }
+
+            private bool Plan(PlayerMobile p, AutoHuntSession h, long now)
+            {
+                if (open.Count == 0 || origin != p.Location)
+                {
+                    ResetPath();
+                    origin = p.Location;
+                    parent[origin] = origin;
+                    open.Enqueue(origin);
+                    seen.Add(origin);
+                }
+                // Spread long searches over ticks. No movement or blocking wait
+                // during planning, so each combat scan can pre-empt the search.
+                long start = Core.TickCount;
+                for (int count = 0; open.Count > 0 && count < 256; ++count)
+                {
+                    if (count > 0 && Core.TickCount - start >= 2) return false;
+                    Point3D from = open.Dequeue();
+                    for (int k = 0; k < 8; ++k)
+                    {
+                        Direction dir = (Direction)((heading + Turns[k]) & 7);
+                        int x = from.X, y = from.Y;
+                        Server.Movement.Movement.Offset(dir, ref x, ref y);
+                        if (x < 0 || y < 0 || x >= h.Map.Width || y >= h.Map.Height ||
+                            Math.Abs(x - h.Center.X) > h.Radius || Math.Abs(y - h.Center.Y) > h.Radius ||
+                            !Server.Movement.Movement.CheckMovement(p, h.Map, from, dir, out int z)) continue;
+                        var next = new Point3D(x, y, z);
+                        if (parent.ContainsKey(next) || (now < retry && next == obstruction) ||
+                            !h.Contains(next) || Portal(h.Map, next)) continue;
+                        parent.Add(next, from);
+                        if (!seen.Contains(next))
+                        {
+                            if (p.InRange(next, 5) && Math.Abs(z - p.Z) <= 12 &&
+                                p.InLOS(new Point3D(x, y, z + 10))) seen.Add(next);
+                            else
+                            {
+                                for (Point3D at = next; at != origin; at = parent[at]) route.Push(at);
+                                open.Clear();
+                                parent.Clear();
+                                return true;
+                            }
+                        }
+                        open.Enqueue(next);
+                    }
+                    if (parent.Count >= 32768) break;
+                }
+                if (open.Count == 0 || parent.Count >= 32768)
+                {
+                    ResetPath();
+                    seen.Clear();
+                    heading = (heading + 2) & 7;
+                    h.NextPatrol = now + 2000;
+                }
+                return false;
+            }
+
+            private static readonly int[] Turns = { 0, 2, 6, 4, 1, 7, 3, 5 };
+
+            public void Advance(PlayerMobile p, AutoHuntSession h, long now)
+            {
+                if (now - p.LastMoveTime < 800) return;
+                if (route.Count > 0 && origin != p.Location) ResetPath();
+                if (route.Count == 0 && !Plan(p, h, now)) return;
+                Point3D goal = route.Peek();
+                Direction dir = p.GetDirectionTo(goal);
+                var before = p.Location;
+                if (!Step(p, h.Center, h.Radius, dir))
+                {
+                    obstruction = goal;
+                    retry = now + 8000;
+                    ResetPath();
+                    return;
+                }
+                if (p.Location == before) return; // Native turn, keep this step.
+                if (p.Location != goal) { ResetPath(); return; }
+                origin = goal;
+                route.Pop();
+                seen.Add(goal);
+                heading = (int)dir;
+                if (seen.Count >= 32768) { seen.Clear(); ResetPath(); }
+            }
+        }
+
+        private static bool Portal(Map map, Point3D point)
+        {
+            var items = map.GetItemsInRange(point, 0);
+            try
+            {
+                foreach (Item item in items)
+                    if ((item is Teleporter || item is Moongate || item is PublicMoongate) &&
+                        Math.Abs(item.Z - point.Z) <= 16) return true;
+            }
+            finally { items.Free(); }
+            return false;
+        }
+
         internal static bool Step(PlayerMobile p, Point3D center, int radius, Direction direction)
         {
             if (Core.TickCount - p.LastMoveTime < 800 || p.NetState == null) return false;
@@ -689,6 +810,10 @@ namespace Server.Mobiles
             if (d == 7 || d <= 1) y--;
             if (Math.Abs(x - center.X) > radius || Math.Abs(y - center.Y) > radius ||
                 !p.CheckMovement(direction, out int z)) return false;
+            AutoHuntSession active;
+            lock (RateLimitLock) Sessions.TryGetValue(p.Serial, out active);
+            var next = new Point3D(x, y, z);
+            if (active == null || active.Map != p.Map || !active.Contains(next) || Portal(p.Map, next)) return false;
             var state = p.NetState;
             if (!p.Move(direction)) return false;
             // A server step has no client-predicted position.
@@ -776,7 +901,7 @@ namespace Server.Mobiles
                 {
                     if (!(m is BaseCreature mob)) continue;
                     bool assist = mob.Controlled && mob.ControlMaster == p && mob.Alive &&
-                        !mob.IsDeadPet && !mob.IsStabled && mob.InRange(h.Center, h.Radius) &&
+                        !mob.IsDeadPet && !mob.IsStabled && h.Contains(mob.Location) &&
                         mob.ControlOrder != OrderType.Stop && mob.ControlOrder != OrderType.Stay &&
                         mob.ControlOrder != OrderType.Follow;
                     BaseCreature candidate = assist ? mob.Combatant as BaseCreature : mob;
@@ -795,14 +920,10 @@ namespace Server.Mobiles
             {
                 h.Focus = null;
                 if (treating || p.Combatant != null || now < h.NextPatrol) return;
-                h.NextPatrol = now + 1500;
-                int r = Math.Max(2, h.Radius - 2);
-                var waypoint = new Point3D(h.Center.X + (h.Leg == 0 ? r : h.Leg == 2 ? -r : 0),
-                    h.Center.Y + (h.Leg == 1 ? r : h.Leg == 3 ? -r : 0), h.Center.Z);
-                if (p.InRange(waypoint, 1) || ++h.PatrolSteps > 4 * h.Radius || !Walk(p, h, waypoint))
-                { h.Leg = (h.Leg + 1) % 4; h.PatrolSteps = 0; }
+                h.Search.Advance(p, h, now);
                 return;
             }
+            h.Search.Fight();
             h.NextPatrol = now + 3000;
             if (h.Focus != best || h.LastHits != best.Hits ||
                 (!h.Mage && p.Combatant == best && p.NextCombatTime > h.Swing && p.InRange(best, weapon.MaxRange)))
@@ -830,7 +951,7 @@ namespace Server.Mobiles
                 {
                     foreach (Mobile m in pets)
                         if (m is BaseCreature pet && pet.Controlled && pet.ControlMaster == p &&
-                            !pet.IsStabled && !pet.IsDeadPet && pet.InRange(h.Center, h.Radius) &&
+                            !pet.IsStabled && !pet.IsDeadPet && h.Contains(pet.Location) &&
                             (pet.ControlOrder == OrderType.Guard || pet.ControlOrder == OrderType.Attack ||
                              (pet.ControlOrder == OrderType.Follow && pet.ControlTarget == p)) &&
                             pet.Combatant != best && pet.ControlTarget != best)
@@ -858,7 +979,7 @@ namespace Server.Mobiles
                     if (hunt != null)
                     {
                         string reason = !owner.Alive ? "사망" : owner.Map != hunt.Map ? "지도 변경" :
-                            !owner.InRange(hunt.Center, hunt.Radius) ? "사냥 범위 이탈" :
+                            !hunt.Contains(owner.Location) ? "사냥 범위 이탈" :
                             hunt.ExpiresAt <= DateTime.UtcNow ? "앱 연결 확인 시간 초과" :
                             hunt.ServerMode && !owner.Warmode ? "전투 모드 해제" : null;
                         if (reason != null) { EndHunt(owner, hunt, reason); continue; }
@@ -1550,21 +1671,30 @@ namespace Server.Mobiles
                 Token = token;
                 Map = map;
                 Center = center;
-                Radius = radius;
+                Dungeon = Region.Find(center, map).GetRegion(typeof(Server.Regions.DungeonRegion));
+                Radius = token == 0 && Dungeon != null ? Math.Max(map.Width, map.Height) : radius;
                 ExpiresAt = expiresAt;
                 ServerOwnsLoot = serverOwnsLoot;
             }
             public bool ServerMode { get { return Token == 0; } }
             public bool Mage;
             public BaseCreature Focus, Blocked;
-            public int Leg, PatrolSteps, PetSteps, LastHits;
+            public int PetSteps, LastHits;
             public double BestDistance;
             public long NextCast, NextHeal, NextBandage, NextPatrol, NextOrder, NextPetStep, Deadline, RetryAt, Swing;
             public bool ServerOwnsLoot { get; }
             public uint Token { get; }
             public Map Map { get; }
             public Point3D Center { get; }
-            public byte Radius { get; }
+            public int Radius { get; }
+            public readonly Region Dungeon;
+            public readonly Sweep Search = new Sweep();
+            public bool Contains(Point3D point)
+            {
+                if (!Utility.InRange(point, Center, Radius)) return false;
+                var region = Region.Find(point, Map);
+                return region.GetRegion(typeof(Server.Regions.DungeonRegion)) == Dungeon;
+            }
             public DateTime ExpiresAt { get; set; }
         }
 
@@ -1974,7 +2104,7 @@ namespace Server.Mobiles
                 AddButton(20, 255, 4005, 4007, 5, Server.Gumps.GumpButtonType.Reply, 0);
                 AddLabel(54, 255, 1153, "체력 30% 브리튼 귀환 " + (Retreat.Contains(owner) ? "ON" : "OFF"));
                 AddLabel(20, 282, 1153, "2,000골드 / 동행 조건 밖 펫은 남음");
-                AddLabel(20, 308, 63, "서버 사냥 10칸 / 순찰·펫 공격·회복");
+                AddLabel(20, 308, 63, "던전 층 탐색 / 야외 반경 64칸");
                 AddButton(20, 337, 4005, 4007, 6, Server.Gumps.GumpButtonType.Reply, 0);
                 AddLabel(54, 337, 1153, "무기 시작");
                 AddButton(160, 337, 4005, 4007, 7, Server.Gumps.GumpButtonType.Reply, 0);
