@@ -1058,14 +1058,14 @@ namespace Server.Mobiles
             { p.SendMessage("파이어볼이 등록된 마법서가 필요합니다."); return; }
             if (old != null && old.ServerMode)
             { p.SendMessage("서버 사냥이 이미 진행 중입니다. 방식 변경은 종료 후 시작하세요."); return; }
-            var hunt = new AutoHuntSession(0, p.Map, p.Location, 64, DateTime.MaxValue, true);
+            var hunt = new AutoHuntSession(0, p.Map, p.Location, 128, DateTime.MaxValue, true);
             hunt.Mage = mode == 2;
             AutoDiscordance.OnHuntStarted(p);
             hunt.Trip.InitialGold = p.Backpack.GetAmount(typeof(Gold));
             lock (RateLimitLock) Sessions[p.Serial] = hunt;
             p.Warmode = true;
             p.SendMessage("서버 사냥 시작: " + (hunt.Mage ? "파이어볼 / 힐" : "무기 / 붕대") +
-                (hunt.Dungeon == null ? " · 야외 반경 64칸" : " · 던전 층 탐색") +
+                (hunt.Dungeon == null ? " · 야외 반경 128칸" : " · 던전 층 탐색") +
                 " · 종료는 [HuntStop 또는 전투 모드 해제");
         }
 
@@ -1096,6 +1096,20 @@ namespace Server.Mobiles
             private readonly Dictionary<Point3D, Point3D> parent = new Dictionary<Point3D, Point3D>();
             private readonly Stack<Point3D> route = new Stack<Point3D>();
             private Point3D origin;
+            private Point3D? waypoint;
+            private long resumeLimit;
+            private const int SearchLimit = 98304;
+
+            public bool Behind(PlayerMobile p, BaseCreature mob, long now)
+            {
+                if (p.InRange(mob, 6) || mob.Combatant == p || AttackingPet(p, mob)) return false;
+                var key = new Point3D(mob.X / 12, mob.Y / 12, mob.Z / 16);
+                if (!areas.TryGetValue(key, out var area) || area.Kills == 0 ||
+                    now - area.LastKill > 120000) return false;
+                int dx = 0, dy = 0;
+                Server.Movement.Movement.Offset((Direction)heading, ref dx, ref dy);
+                return dx * (mob.X - p.X) + dy * (mob.Y - p.Y) < 0;
+            }
             private int heading;
             // Only first sightings of visible enemies and kills by this hunter
             // or their pets count. All observations expire with the session.
@@ -1188,6 +1202,7 @@ namespace Server.Mobiles
             {
                 if (blocked.Count >= 32) blocked.Clear();
                 blocked[point] = now + 8000;
+                waypoint = null;
                 heading = (heading + 2) & 7;
                 destination = null;
                 ResetPath();
@@ -1204,9 +1219,10 @@ namespace Server.Mobiles
 
             public void Fight()
             {
-                destination = null;
+                // A stationary fight leaves the route intact. After a chase,
+                // Advance replans from the new location to the same waypoint.
                 reversals = stationary = 0;
-                if (open.Count != 0 || route.Count != 0) ResetPath();
+                if (destination != null) { destination = null; ResetPath(); }
             }
 
             private bool Plan(PlayerMobile p, AutoHuntSession h, long now)
@@ -1218,12 +1234,18 @@ namespace Server.Mobiles
                 }
                 if (open.Count == 0 || origin != p.Location)
                 {
-                    if (open.Count == 0) PickArea(p, now);
+                    if (waypoint.HasValue) resumeLimit = now + 5000;
                     ResetPath();
                     origin = p.Location;
                     parent[origin] = origin;
                     open.Enqueue(origin);
                     seen.Add(origin);
+                }
+                if (waypoint.HasValue && now >= resumeLimit)
+                {
+                    waypoint = null;
+                    ResetPath();
+                    return false;
                 }
                 // Spread long searches over ticks. No movement or blocking wait
                 // during planning, so each combat scan can pre-empt the search.
@@ -1244,8 +1266,8 @@ namespace Server.Mobiles
                         if (parent.ContainsKey(next) || (blocked.TryGetValue(next, out long until) && now < until) ||
                             !h.Contains(next) || Portal(h.Map, next)) continue;
                         parent.Add(next, from);
-                        bool goal = destination != null && next == destination.Anchor;
-                        if (destination == null && !seen.Contains(next))
+                        bool goal = waypoint.HasValue ? next == waypoint.Value : destination != null && next == destination.Anchor;
+                        if (!waypoint.HasValue && destination == null && !seen.Contains(next))
                         {
                             if (p.InRange(next, 5) && Math.Abs(z - p.Z) <= 12 &&
                                 p.InLOS(new Point3D(x, y, z + 10))) seen.Add(next);
@@ -1253,6 +1275,7 @@ namespace Server.Mobiles
                         }
                         if (goal)
                         {
+                            if (destination == null) waypoint = next;
                             for (Point3D at = next; at != origin; at = parent[at]) route.Push(at);
                             open.Clear();
                             parent.Clear();
@@ -1260,15 +1283,33 @@ namespace Server.Mobiles
                         }
                         open.Enqueue(next);
                     }
-                    if (parent.Count >= 32768) break;
+                    if (parent.Count >= SearchLimit) break;
                 }
-                if (open.Count == 0 || parent.Count >= 32768)
+                if (open.Count == 0 || parent.Count >= SearchLimit)
                 {
+                    bool exhausted = open.Count == 0;
+                    if (!exhausted && destination == null && !waypoint.HasValue)
+                    {
+                        // Large connected floors: move the search origin instead
+                        // of forgetting every room on reaching the BFS budget.
+                        Point3D edge = open.Dequeue();
+                        for (Point3D at = edge; at != origin; at = parent[at]) route.Push(at);
+                        waypoint = edge;
+                        open.Clear();
+                        parent.Clear();
+                        return true;
+                    }
                     ResetPath();
                     if (destination != null) { destination = null; return false; }
+                    if (waypoint.HasValue) { waypoint = null; return false; }
+                    // A temporarily blocked doorway is not the end of a sweep.
+                    foreach (long until in blocked.Values)
+                        if (now < until) { h.NextPatrol = now + 1000; return false; }
+                    blocked.Clear();
+                    if (exhausted) PickArea(p, now);
                     seen.Clear();
                     heading = (heading + 2) & 7;
-                    h.NextPatrol = now + 2000;
+                    h.NextPatrol = now + (destination == null ? 2000 : 300);
                 }
                 return false;
             }
@@ -1278,6 +1319,12 @@ namespace Server.Mobiles
             public void Advance(PlayerMobile p, AutoHuntSession h, long now)
             {
                 if (now - p.LastMoveTime < HuntIntervalMs) return;
+                if (waypoint.HasValue && waypoint.Value == p.Location)
+                {
+                    seen.Add(p.Location);
+                    waypoint = null;
+                    ResetPath();
+                }
                 if (route.Count > 0 && origin != p.Location) { destination = null; ResetPath(); }
                 if (route.Count == 0 && !Plan(p, h, now)) return;
                 Point3D goal = route.Peek();
@@ -1302,11 +1349,12 @@ namespace Server.Mobiles
                 if (reversals >= 3) { reversals = 0; Avoid(before, now); return; }
                 origin = goal;
                 route.Pop();
+                if (route.Count == 0) waypoint = null;
                 if (destination == null) explorationSteps = Math.Min(12, explorationSteps + 1);
                 else if (route.Count == 0) destination = null;
                 seen.Add(goal);
                 heading = (int)dir;
-                if (seen.Count >= 32768) { destination = null; seen.Clear(); ResetPath(); }
+                if (seen.Count >= 196608) { destination = null; waypoint = null; seen.Clear(); ResetPath(); }
             }
         }
 
@@ -1433,6 +1481,8 @@ namespace Server.Mobiles
                     BaseCreature candidate = assist ? mob.Combatant as BaseCreature : mob;
                     if (candidate == null || (h.Ignored.TryGetValue(candidate.Serial, out long until) && now < until) ||
                         !NextEnemy(p, candidate, h)) continue;
+                    if (h.ServerMode && !assist && candidate != current && candidate != h.Focus &&
+                        h.Search.Behind(p, candidate, now)) continue;
                     h.Search.Observe(candidate, now);
                     if (h.Trip.GatherUntil != 0 && candidate != current) continue;
                     // Keep bard focus and current target as secondary preferences.
