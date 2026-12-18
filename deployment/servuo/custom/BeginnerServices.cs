@@ -578,7 +578,8 @@ namespace Server.Custom
                 !xml.Running || xml.ExternalTriggering || xml.SpawnOnTrigger || xml.ProximityRange >= 0 ||
                 xml.SequentialSpawn >= 0 || (!IsOrdinaryDungeon(xml.Map, xml.X, xml.Y, xml.Z, xml.SpawnObjects) &&
                 !IsHavenMine(xml.Map, xml.UniqueId, xml.SpawnObjects))) return;
-            TimeSpan min = TimeSpan.FromMinutes(5), max = TimeSpan.FromMinutes(7);
+            bool haven = HavenMineIds.Contains(row.Id) && row.Map == Map.Trammel;
+            TimeSpan min = TimeSpan.FromMinutes(haven ? 5 : 2), max = TimeSpan.FromMinutes(haven ? 7 : 3);
             if (xml.MinDelay == min && xml.MaxDelay == max) return;
             if (xml.MaxDelay < min) xml.MaxDelay = max;
             xml.MinDelay = min;
@@ -712,8 +713,9 @@ namespace Server.Custom
                                     dungeon = false;
                                 else
                                 {
-                                    row["MinDelay"].InnerText = "5";
-                                    row["MaxDelay"].InnerText = "7";
+                                    bool haven = map == Map.Trammel && HavenMineIds.Contains(id.ToString());
+                                    row["MinDelay"].InnerText = haven ? "5" : "2";
+                                    row["MaxDelay"].InnerText = haven ? "7" : "3";
                                     row["DelayInSec"].InnerText = "False";
                                 }
                             }
