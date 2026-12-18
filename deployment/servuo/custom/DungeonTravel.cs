@@ -1199,6 +1199,8 @@ namespace Server.Custom
         }
         internal static void Register()
         {
+            // Filter native drops before rolling any custom rewards or auto-looting.
+            EventSink.CreatureDeath += HuntingGrowth.BalanceDrops;
             EventSink.CreatureDeath += OnDeath;
             EventSink.CreatureDeath += HuntingGrowth.OnDeath;
         }
@@ -1302,10 +1304,71 @@ namespace Server.Custom
 
         public static double TreasureChance(BaseCreature creature, double original)
         {
-            if (IsWild(creature) && !creature.IsParagon && !creature.IsChampionSpawn &&
-                OrdinaryArtifactDrops.TryTier(creature.GetType(), out int tier))
-                return Math.Min(1.0, original * 2.0);
+            // Preserve the native chance, including shard-specific settings.
             return original;
+        }
+
+        private static readonly HashSet<Type> Materials = new HashSet<Type>
+        {
+            typeof(IronOre), typeof(DullCopperOre), typeof(IronIngot), typeof(FertileDirt),
+            typeof(Log), typeof(Board), typeof(Bone), typeof(Gears), typeof(ArcaneGem),
+            typeof(PowerCrystal), typeof(ClockworkAssembly), typeof(Leather), typeof(Hides),
+            typeof(Feather), typeof(Cloth), typeof(Wool)
+        };
+
+        private static int Reduction(Item item)
+        {
+            if (item.Deleted || item.IsArtifact || item.Insured || item.QuestItem ||
+                item.BlessedFor != null || item.LootType != LootType.Regular ||
+                item is Gold || item is PowerScroll || item is ScrollOfAlacrity ||
+                item is TreasureMap || item is Container) return 0;
+            if (item is BaseWeapon || item is BaseArmor || item is BaseJewel || item is BaseClothing)
+            {
+                if (item is BaseWeapon w && (w.IsSetItem || w.PlayerConstructed || w.Crafter != null)) return 0;
+                if (item is BaseArmor a && (a.PlayerConstructed || a.Crafter != null)) return 0;
+                return AutoHuntPets.AllowAutoLoot(item) ? 50 : 70;
+            }
+            Type t = item.GetType();
+            if (item is SpellScroll || Materials.Contains(t) ||
+                Array.IndexOf(Loot.GemTypes, t) >= 0 || Array.IndexOf(Loot.RareGemTypes, t) >= 0 ||
+                Array.IndexOf(Loot.RegTypes, t) >= 0 || Array.IndexOf(Loot.NecroRegTypes, t) >= 0 ||
+                Array.IndexOf(Loot.MysticRegTypes, t) >= 0 || Array.IndexOf(Loot.MLResources, t) >= 0 ||
+                Array.IndexOf(Loot.ImbuingEssenceIngreds, t) >= 0) return 40;
+            return 0;
+        }
+
+        internal static void BalanceDrops(CreatureDeathEventArgs e)
+        {
+            var mob = e.Creature as BaseCreature;
+            var corpse = e.Corpse as Corpse;
+            if (!IsWild(mob) || corpse == null || corpse.Deleted || corpse.Owner != mob ||
+                e.ClearCorpse || e.PreventDefault || mob is BaseChampion || mob.IsChampionSpawn ||
+                mob.IsParagon || mob.GivesMLMinorArtifact) return;
+            // Match exact species so boss subclasses never inherit ordinary reductions.
+            if (!OrdinaryArtifactDrops.TryTier(mob.GetType(), out int tier) &&
+                !DungeonMonsterDrop.ContainsSpecies(mob.GetType())) return;
+
+            for (int i = corpse.Items.Count - 1; i >= 0; --i)
+            {
+                Item item = corpse.Items[i];
+                if (item.Deleted || item.Parent != corpse) continue;
+                // Juka mages spawn a plain bag of reagents. Never discard a container.
+                if (mob is JukaMage && item.GetType() == typeof(Bag) && !item.QuestItem &&
+                    !item.IsArtifact && item.LootType == LootType.Regular)
+                {
+                    var bag = (Bag)item;
+                    for (int j = bag.Items.Count - 1; j >= 0; --j)
+                    {
+                        Item reagent = bag.Items[j];
+                        if (Reduction(reagent) == 40 &&
+                            Utility.Random(100) < 40) reagent.Delete();
+                    }
+                    continue;
+                }
+                // Roll once per stack, after luck and affixes. Retained stacks keep their size.
+                int percent = Reduction(item);
+                if (percent > 0 && Utility.Random(100) < percent) item.Delete();
+            }
         }
 
         internal static void OnDeath(CreatureDeathEventArgs e)
@@ -2006,6 +2069,13 @@ namespace Server.Custom
             new DungeonMonsterDrop(typeof(AncientWyrm), "1209~2100", "보석 5회·랜덤 마법 장비", "채취: 가죽 40·비늘 12·고기 19", "658~711", "29~35", ""),
         };
 
+        internal static bool ContainsSpecies(Type type)
+        {
+            foreach (var row in Catalog)
+                if (row.Type == type) return true;
+            return false;
+        }
+
         internal static DungeonMonsterDrop[] Find(DungeonDestination d)
         {
             var result = new List<DungeonMonsterDrop>();
@@ -2036,8 +2106,8 @@ namespace Server.Custom
             AddPage(0);
             AddBackground(0, 0, 380, 414, 5054);
             AddLabel(18, 12, 1153, DungeonTravelGump.KoreanDungeonName(_destination.Name) + " - 몬스터 드랍");
-            AddLabel(18, 36, 63, "원본 전체 등록 몬스터 / 실제 스폰 미검증");
-            AddLabel(18, 59, 1153, Core.SE ? "SE 기본 골드 / 아이템은 확률·조건 적용" : "골드: SE 이후 기준 (현재 설정과 다름)");
+            AddLabel(18, 36, 63, "일반 장비 -70% / 마법 장비 -50%");
+            AddLabel(18, 59, 1153, Core.SE ? "보석·주문서·시약·재료 -40% (표는 원본)" : "골드: SE 이후 기준 (현재 설정과 다름)");
             for (int i = 0; i < PageSize && _page * PageSize + i < rows.Length; i++)
             {
                 DungeonMonsterDrop row = rows[_page * PageSize + i];

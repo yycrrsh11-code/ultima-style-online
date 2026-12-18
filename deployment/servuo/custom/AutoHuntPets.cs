@@ -741,7 +741,7 @@ namespace Server.Mobiles
 
         // Skip ordinary equipment only; keep gold, reagents, scrolls, resources and rare items.
         // Inspect native item properties rather than localized item names or hues.
-        private static bool AllowAutoLoot(Item item)
+        internal static bool AllowAutoLoot(Item item)
         {
             if (item is BaseWeapon weapon)
                 return weapon.ArtifactRarity > 0 || weapon.IsSetItem || weapon.IsImbued ||
