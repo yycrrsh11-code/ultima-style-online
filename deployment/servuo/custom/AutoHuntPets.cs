@@ -66,6 +66,7 @@ namespace Server.Mobiles
             PacketHandlers.RegisterExtended(SessionActionRequestSubcommand, true, HandleSessionActionRequest);
             EventSink.Disconnected += OnDisconnected;
             EventSink.CreatureDeath += PetDeath;
+            EventSink.CreatureDeath += HuntKill;
             Server.Commands.CommandSystem.Register("HuntStop", AccessLevel.Player, e =>
             {
                 if (e.Mobile is PlayerMobile p) ServerHunt(p, 0);
@@ -640,6 +641,19 @@ namespace Server.Mobiles
                 pet.Alive && !pet.Deleted && !pet.IsDeadPet && !pet.IsStabled;
         }
 
+        private static void HuntKill(CreatureDeathEventArgs e)
+        {
+            if (!(e.Creature is BaseCreature mob) || mob.Controlled || mob.Summoned ||
+                mob is BaseVendor || mob is BaseFactionGuard || mob.NoKillAwards) return;
+            var owner = e.Killer as PlayerMobile;
+            if (e.Killer is BaseCreature pet && pet.Controlled) owner = pet.ControlMaster as PlayerMobile;
+            if (owner == null || !Hunting(owner) || owner.Map != mob.Map || !owner.InRange(mob, QueryRange)) return;
+            AutoHuntSession h;
+            lock (RateLimitLock) Sessions.TryGetValue(owner.Serial, out h);
+            if (h != null && h.Contains(mob.Location))
+                h.Search.RecordKill(mob.Location, owner.Location, Core.TickCount);
+        }
+
         private static void PetDeath(CreatureDeathEventArgs e)
         {
             if (!(e.Creature is BaseCreature pet) || pet.Summoned ||
@@ -810,8 +824,103 @@ namespace Server.Mobiles
             private readonly Stack<Point3D> route = new Stack<Point3D>();
             private Point3D origin;
             private int heading;
-            private Point3D obstruction;
-            private long retry;
+            // Only first sightings of visible enemies and kills by this hunter
+            // or their pets count. All observations expire with the session.
+            private sealed class Area
+            {
+                public Point3D Anchor;
+                public int Density, Kills;
+                public long LastSeen, LastKill, NextVisit, Interval = 90000;
+                public bool Awaiting;
+            }
+            private readonly Dictionary<Point3D, Area> areas = new Dictionary<Point3D, Area>();
+            private readonly HashSet<Serial> observed = new HashSet<Serial>();
+            private readonly Queue<Serial> recent = new Queue<Serial>();
+            private readonly Dictionary<Point3D, long> blocked = new Dictionary<Point3D, long>();
+            private Area destination;
+            private long nextDetour, planLimit, lastStep;
+            private int explorationSteps;
+            private Point3D previous;
+            private int reversals, stationary;
+
+            private Area FindArea(Point3D location, long now)
+            {
+                var key = new Point3D(location.X / 12, location.Y / 12, location.Z / 16);
+                if (areas.TryGetValue(key, out var area)) return area;
+                if (areas.Count >= 96)
+                {
+                    Point3D oldest = key;
+                    long stamp = long.MaxValue;
+                    foreach (var pair in areas)
+                        if (pair.Value != destination && pair.Value.LastSeen < stamp)
+                        { oldest = pair.Key; stamp = pair.Value.LastSeen; }
+                    areas.Remove(oldest);
+                }
+                area = new Area { LastSeen = now };
+                areas[key] = area;
+                return area;
+            }
+
+            public void Observe(BaseCreature enemy, long now)
+            {
+                if (!observed.Add(enemy.Serial)) return;
+                recent.Enqueue(enemy.Serial);
+                if (recent.Count > 512) observed.Remove(recent.Dequeue());
+                var area = FindArea(enemy.Location, now);
+                if (now - area.LastSeen > 300000) area.Density = 0;
+                area.Density = Math.Min(12, area.Density + 1);
+                area.LastSeen = now;
+                // This is a sighting interval, not the spawner's private timer.
+                long sample = now - area.LastKill;
+                if (area.Awaiting && sample >= 15000 && sample <= 300000)
+                {
+                    area.Interval = (area.Interval * 2 + sample) / 3;
+                    area.Awaiting = false;
+                }
+            }
+
+            public void RecordKill(Point3D location, Point3D hunter, long now)
+            {
+                var area = FindArea(location, now);
+                if (now - area.LastKill > 600000) area.Kills = 0;
+                area.Kills = Math.Min(12, area.Kills + 1);
+                area.LastKill = area.LastSeen = now;
+                area.Anchor = hunter; // Return to a proven firing position, even for flying enemies.
+                area.Awaiting = true;
+                area.NextVisit = now + area.Interval;
+            }
+
+            private void PickArea(PlayerMobile p, long now)
+            {
+                if (destination != null || now < nextDetour || explorationSteps < 12) return;
+                nextDetour = now + 3000;
+                double highest = double.MinValue;
+                foreach (var area in areas.Values)
+                {
+                    if (area.Kills == 0 || now < area.NextVisit || now - area.LastKill > 600000 ||
+                        p.InRange(area.Anchor, 3) || !p.InRange(area.Anchor, 48)) continue;
+                    int distance = Math.Max(Math.Abs(p.X - area.Anchor.X), Math.Abs(p.Y - area.Anchor.Y));
+                    double score = area.Kills * 6 + area.Density * 3 - distance +
+                        Math.Min(30L, (now - area.NextVisit) / 5000);
+                    if (score > highest) { destination = area; highest = score; }
+                }
+                if (destination == null) return;
+                destination.NextVisit = now + Math.Max(60000L, destination.Interval);
+                explorationSteps = 0;
+                nextDetour = now + 30000;
+                planLimit = now + 3000;
+            }
+
+            private void Avoid(Point3D point, long now)
+            {
+                if (blocked.Count >= 32) blocked.Clear();
+                blocked[point] = now + 8000;
+                heading = (heading + 2) & 7;
+                destination = null;
+                ResetPath();
+            }
+
+
 
             private void ResetPath()
             {
@@ -822,13 +931,21 @@ namespace Server.Mobiles
 
             public void Fight()
             {
+                destination = null;
+                reversals = stationary = 0;
                 if (open.Count != 0 || route.Count != 0) ResetPath();
             }
 
             private bool Plan(PlayerMobile p, AutoHuntSession h, long now)
             {
+                if (destination != null && (now >= planLimit || origin != p.Location))
+                {
+                    destination = null;
+                    ResetPath();
+                }
                 if (open.Count == 0 || origin != p.Location)
                 {
+                    if (open.Count == 0) PickArea(p, now);
                     ResetPath();
                     origin = p.Location;
                     parent[origin] = origin;
@@ -851,20 +968,22 @@ namespace Server.Mobiles
                             Math.Abs(x - h.Center.X) > h.Radius || Math.Abs(y - h.Center.Y) > h.Radius ||
                             !Server.Movement.Movement.CheckMovement(p, h.Map, from, dir, out int z)) continue;
                         var next = new Point3D(x, y, z);
-                        if (parent.ContainsKey(next) || (now < retry && next == obstruction) ||
+                        if (parent.ContainsKey(next) || (blocked.TryGetValue(next, out long until) && now < until) ||
                             !h.Contains(next) || Portal(h.Map, next)) continue;
                         parent.Add(next, from);
-                        if (!seen.Contains(next))
+                        bool goal = destination != null && next == destination.Anchor;
+                        if (destination == null && !seen.Contains(next))
                         {
                             if (p.InRange(next, 5) && Math.Abs(z - p.Z) <= 12 &&
                                 p.InLOS(new Point3D(x, y, z + 10))) seen.Add(next);
-                            else
-                            {
-                                for (Point3D at = next; at != origin; at = parent[at]) route.Push(at);
-                                open.Clear();
-                                parent.Clear();
-                                return true;
-                            }
+                            else goal = true;
+                        }
+                        if (goal)
+                        {
+                            for (Point3D at = next; at != origin; at = parent[at]) route.Push(at);
+                            open.Clear();
+                            parent.Clear();
+                            return true;
                         }
                         open.Enqueue(next);
                     }
@@ -873,6 +992,7 @@ namespace Server.Mobiles
                 if (open.Count == 0 || parent.Count >= 32768)
                 {
                     ResetPath();
+                    if (destination != null) { destination = null; return false; }
                     seen.Clear();
                     heading = (heading + 2) & 7;
                     h.NextPatrol = now + 2000;
@@ -885,25 +1005,35 @@ namespace Server.Mobiles
             public void Advance(PlayerMobile p, AutoHuntSession h, long now)
             {
                 if (now - p.LastMoveTime < HuntIntervalMs) return;
-                if (route.Count > 0 && origin != p.Location) ResetPath();
+                if (route.Count > 0 && origin != p.Location) { destination = null; ResetPath(); }
                 if (route.Count == 0 && !Plan(p, h, now)) return;
                 Point3D goal = route.Peek();
                 Direction dir = p.GetDirectionTo(goal);
                 var before = p.Location;
                 if (!Step(p, h.Center, h.Radius, dir))
                 {
-                    obstruction = goal;
-                    retry = now + 8000;
-                    ResetPath();
+                    Avoid(goal, now);
                     return;
                 }
-                if (p.Location == before) return; // Native turn, keep this step.
-                if (p.Location != goal) { ResetPath(); return; }
+                if (p.Location == before)
+                {
+                    // One turn is normal. Repeated turns without a step need a new path.
+                    if (++stationary >= 5) { stationary = 0; Avoid(goal, now); }
+                    return;
+                }
+                stationary = 0;
+                if (p.Location != goal) { destination = null; ResetPath(); return; }
+                reversals = now - lastStep < 3000 && goal == previous ? reversals + 1 : 0;
+                previous = before;
+                lastStep = now;
+                if (reversals >= 3) { reversals = 0; Avoid(before, now); return; }
                 origin = goal;
                 route.Pop();
+                if (destination == null) explorationSteps = Math.Min(12, explorationSteps + 1);
+                else if (route.Count == 0) destination = null;
                 seen.Add(goal);
                 heading = (int)dir;
-                if (seen.Count >= 32768) { seen.Clear(); ResetPath(); }
+                if (seen.Count >= 32768) { destination = null; seen.Clear(); ResetPath(); }
             }
         }
 
@@ -1029,6 +1159,7 @@ namespace Server.Mobiles
                     BaseCreature candidate = assist ? mob.Combatant as BaseCreature : mob;
                     if (candidate == null || (h.Ignored.TryGetValue(candidate.Serial, out long until) && now < until) ||
                         !NextEnemy(p, candidate, h)) continue;
+                    h.Search.Observe(candidate, now);
                     // Protect pets first, finish wounded enemies, then stay on the bard's target.
                     bool discord = Discordance.UnderEffects(candidate) || Discordance.UnderPVPEffects(candidate);
                     double rank = p.GetDistanceToSqrt(candidate) +
