@@ -572,7 +572,7 @@ namespace Server.Mobiles
                 try
                 {
                     if (TryAutoRecoverCorpse(owner)) continue;
-                    if (Core.TickCount - owner.NextActionTime >= 0)
+                    if (AutoDiscordance.Profile(owner).Loot && Core.TickCount - owner.NextActionTime >= 0)
                         TryCollectGold(owner);
                     AutoLootRetryAt.Remove(owner.Serial);
                 }
@@ -880,7 +880,7 @@ namespace Server.Mobiles
                 owner.SendMessage("자동사냥 중지: 가방과 화살통에 맞는 화살 또는 볼트가 없습니다.");
                 return true;
             }
-            owner.SendMessage("체력 30% 이하: 자동사냥 중지, 브리튼 귀환 시도");
+            owner.SendMessage("체력 " + AutoDiscordance.Profile(owner).Return + "% 이하: 자동사냥 중지, 브리튼 귀환 시도");
             var map = owner.Map;
             var location = owner.Location;
             Server.Custom.DungeonTravel.TryTravelTown(owner, 0);
@@ -930,7 +930,7 @@ namespace Server.Mobiles
             BaseCreature worst = null;
             h.Lagging = null;
             h.Recovering.RemoveWhere(pet => pet.Deleted || pet.ControlMaster != p ||
-                pet.IsStabled || pet.IsDeadPet || !Low(pet, 70));
+                pet.IsStabled || pet.IsDeadPet || !Low(pet, AutoDiscordance.Profile(p).Pet));
             // Bonded ghosts stay in AllFollowers and skip the ordinary death event.
             foreach (Mobile m in p.AllFollowers)
             {
@@ -989,8 +989,9 @@ namespace Server.Mobiles
             if (now < h.NextStride || now - p.LastMoveTime < HuntIntervalMs ||
                 p.NextCombatTime - now < (Core.SE ? 650 : Core.AOS ? 900 : 1400)) return;
             int range = Math.Max(Math.Abs(p.X - enemy.X), Math.Abs(p.Y - enemy.Y));
-            int high = Math.Min(8, bow.MaxRange);
-            int low = Math.Min(5, high);
+            int preferred = Math.Min(AutoDiscordance.Profile(p).Distance, bow.MaxRange);
+            int high = Math.Min(preferred + 1, bow.MaxRange);
+            int low = Math.Max(1, preferred - 1);
             if (range >= low && range <= high) return;
             bool away = range < low;
             int heading = (int)p.GetDirectionTo(enemy) + (away ? 4 : 0);
@@ -1046,9 +1047,11 @@ namespace Server.Mobiles
             { p.SendMessage("현재 상태에서는 서버 사냥을 시작할 수 없습니다."); return; }
             if (mode == 2 && Spellbook.Find(p, 17) == null)
             { p.SendMessage("파이어볼이 등록된 마법서가 필요합니다."); return; }
-            if (old != null && old.ServerMode && old.Focus == p.Combatant) p.Combatant = null;
+            if (old != null && old.ServerMode)
+            { p.SendMessage("서버 사냥이 이미 진행 중입니다. 방식 변경은 종료 후 시작하세요."); return; }
             var hunt = new AutoHuntSession(0, p.Map, p.Location, 64, DateTime.MaxValue, true);
             hunt.Mage = mode == 2;
+            AutoDiscordance.OnHuntStarted(p);
             hunt.Trip.InitialGold = p.Backpack.GetAmount(typeof(Gold));
             lock (RateLimitLock) Sessions[p.Serial] = hunt;
             p.Warmode = true;
@@ -1382,7 +1385,7 @@ namespace Server.Mobiles
             // restarting the treatment or walking the healer away from the patient.
             bool treating = BandageContext.GetContext(p) != null;
             if (treating ? h.Mage : AutoDiscordance.HasPendingPetCare(p)) return;
-            if (!treating && h.ServerMode && p.HitsMax > 0 && p.Hits * 100L <= p.HitsMax * 50L)
+            if (!treating && h.ServerMode && p.HitsMax > 0 && p.Hits * 100L <= p.HitsMax * (long)AutoDiscordance.Profile(p).Self)
             {
                 if (h.Mage && !p.Poisoned && Spellbook.Find(p, 3) != null)
                 {
@@ -1407,6 +1410,7 @@ namespace Server.Mobiles
 
             BaseCreature best = null;
             double score = double.MaxValue;
+            int priority = AutoDiscordance.Profile(p).Priority;
             var nearby = p.Map.GetMobilesInRange(p.Location, QueryRange);
             try
             {
@@ -1422,13 +1426,18 @@ namespace Server.Mobiles
                         !NextEnemy(p, candidate, h)) continue;
                     h.Search.Observe(candidate, now);
                     if (h.Trip.GatherUntil != 0 && candidate != current) continue;
-                    // Protect pets first, finish wounded enemies, then stay on the bard's target.
+                    // Keep bard focus and current target as secondary preferences.
                     bool discord = Discordance.UnderEffects(candidate) || Discordance.UnderPVPEffects(candidate);
                     double rank = p.GetDistanceToSqrt(candidate) +
                         (candidate.HitsMax > 0 ? 45.0 * candidate.Hits / candidate.HitsMax : 0) -
                         (AttackingPet(p, candidate) ? 500 : 0) - (Low(candidate, 25) ? 180 : 0) -
                         (discord ? 90 : 0) - (assist ? 30 : 0) -
                         (candidate == h.Focus ? 12 : candidate == current ? 6 : 0);
+                    if (priority == 0 && assist) rank -= 1000;
+                    else if (priority == 2)
+                        rank = (candidate.HitsMax > 0 ? 10000.0 * candidate.Hits / candidate.HitsMax : 10000) + rank / 1000;
+                    else if (priority == 3)
+                        rank = p.GetDistanceToSqrt(candidate) * 100 + rank / 1000;
                     if (rank < score) { best = candidate; score = rank; }
                 }
             }
@@ -1765,6 +1774,7 @@ namespace Server.Mobiles
             if (item == null || item.Deleted || UInt16At(lift, 5) == 0 || UInt16At(lift, 5) > item.Amount ||
                 !IsSessionCorpse(owner, session, item.Parent as Corpse)) return false;
             Corpse source = (Corpse)item.Parent;
+            if (source.Owner != owner && owner is PlayerMobile looter && !AutoDiscordance.Profile(looter).Loot) return false;
             if ((source.Owner != owner && (!HasMonsterLootRights(owner, source) || !AllowAutoLoot(item))) ||
                 !source.CanLoot(owner, item) || !source.IsChildVisibleTo(owner, item) ||
                 !owner.CanSee(item) || !item.Movable) return false;
@@ -2515,7 +2525,81 @@ namespace Server.Mobiles
     {
         private const int ScreenRange = 8;
         private const int AutoBleedCareRange = 8;
-        private const int PetHealPercent = 70;
+        internal sealed class Preferences
+        {
+            public int Mode = 1, Priority, Distance = 6, Pet = 70, Self = 60, Return = 30;
+            public bool Loot = true;
+            public bool BardChosen;
+        }
+
+        private static readonly Dictionary<PlayerMobile, Preferences> Profiles = new Dictionary<PlayerMobile, Preferences>();
+        internal static Preferences Profile(PlayerMobile p)
+        {
+            if (!Profiles.TryGetValue(p, out var profile)) Profiles[p] = profile = new Preferences();
+            return profile;
+        }
+
+        private static string Key(PlayerMobile p) { return "HuntSettings1_" + (int)p.Serial; }
+
+        // Account tags follow normal account saves. Do not persist the hunt,
+        // a pending trip, or permission to make repeated supply purchases.
+        private static void SaveProfile(PlayerMobile p)
+        {
+            if (!(p.Account is Server.Accounting.Account account)) return;
+            var f = Profile(p);
+            int flags = (f.Loot ? 1 : 0) | (f.BardChosen && Enabled.Contains(p) ? 2 : 0) |
+                (SelfCare.Contains(p) ? 4 : 0) | (PetCare.Contains(p) ? 8 : 0) |
+                (Retreat.Contains(p) ? 16 : 0) | (ContinueAfterDeath.Contains(p) ? 32 : 0) |
+                (CareConfigured.Contains(p) ? 64 : 0) | (f.BardChosen ? 128 : 0);
+            account.SetTag(Key(p), String.Join(",", new int[] {
+                f.Mode, f.Priority, f.Distance, f.Pet, f.Self, f.Return, flags }));
+        }
+
+        private static void LoadProfile(PlayerMobile p)
+        {
+            Disable(p);
+            var f = Profile(p);
+            if (p.Skills[SkillName.Veterinary].Value >= 60.0) PetCare.Add(p);
+            if (!(p.Account is Server.Accounting.Account account)) return;
+            string raw = account.GetTag(Key(p));
+            if (String.IsNullOrEmpty(raw)) return;
+            string[] fields = raw.Split(',');
+            if (fields.Length != 7) return;
+            int[] values = new int[7];
+            for (int i = 0; i < fields.Length; i++)
+                if (!Int32.TryParse(fields[i], out values[i])) return;
+            if (values[0] < 1 || values[0] > 2 || values[1] < 0 || values[1] > 3 ||
+                values[2] < 2 || values[2] > 10 || values[3] < 50 || values[3] > 95 ||
+                values[4] < 30 || values[4] > 95 || values[5] < 10 || values[5] > 50 ||
+                values[5] >= values[4] || values[6] < 0 || values[6] > 255) return;
+            f.Mode = values[0]; f.Priority = values[1]; f.Distance = values[2];
+            f.Pet = values[3]; f.Self = values[4]; f.Return = values[5];
+            int flags = values[6];
+            f.Loot = (flags & 1) != 0;
+            f.BardChosen = (flags & 128) != 0;
+            if ((flags & 2) != 0) Enabled.Add(p);
+            if ((flags & 4) != 0) SelfCare.Add(p);
+            if ((flags & 64) != 0)
+            {
+                CareConfigured.Add(p);
+                if ((flags & 8) != 0) PetCare.Add(p);
+                else PetCare.Remove(p);
+            }
+            if ((flags & 16) != 0) Retreat.Add(p);
+            if ((flags & 32) != 0) ContinueAfterDeath.Add(p);
+        }
+
+        internal static void OnHuntStarted(PlayerMobile p)
+        {
+            if (Profile(p).BardChosen) return;
+            Enabled.Remove(p);
+            if (p.Skills[SkillName.Discordance].Value > 0 &&
+                p.Backpack != null)
+                foreach (BaseInstrument instrument in p.Backpack.FindItemsByType<BaseInstrument>())
+                    if (!instrument.Deleted && instrument.UsesRemaining > 0) { Enabled.Add(p); break; }
+        }
+
+
         // Reserve time for client healing at any configurable threshold (up to 95%).
         private const int HealPriorityPercent = 95;
         private static readonly HashSet<PlayerMobile> Enabled = new HashSet<PlayerMobile>();
@@ -2540,8 +2624,7 @@ namespace Server.Mobiles
             // Veterinary users default to pet care on login, independently of the bard toggle.
             EventSink.Login += e =>
             {
-                if (e.Mobile is PlayerMobile player && player.Skills[SkillName.Veterinary].Value >= 60.0)
-                    PetCare.Add(player);
+                if (e.Mobile is PlayerMobile player) LoadProfile(player);
             };
             EventSink.Disconnected += e =>
             {
@@ -2596,7 +2679,7 @@ namespace Server.Mobiles
 
         internal static bool ShouldReturn(PlayerMobile owner)
         {
-            return Retreat.Contains(owner) && owner.HitsMax > 0 && owner.Hits * 100L <= owner.HitsMax * 30L;
+            return Retreat.Contains(owner) && owner.HitsMax > 0 && owner.Hits * 100L <= owner.HitsMax * (long)Profile(owner).Return;
         }
 
         private static void Disable(PlayerMobile player)
@@ -2604,6 +2687,7 @@ namespace Server.Mobiles
             Enabled.Remove(player);
             SelfCare.Remove(player);
             PetCare.Remove(player);
+            Profiles.Remove(player);
             Supply.Remove(player);
             Retreat.Remove(player);
             ContinueAfterDeath.Remove(player);
@@ -2614,13 +2698,9 @@ namespace Server.Mobiles
 
         private static void SetDiscord(PlayerMobile player, bool enabled)
         {
+            Profile(player).BardChosen = true;
             if (enabled)
             {
-                if (CareConfigured.Add(player))
-                {
-                    SelfCare.Add(player);
-                    PetCare.Add(player);
-                }
                 Enabled.Add(player);
             }
             else
@@ -2628,16 +2708,18 @@ namespace Server.Mobiles
                 Enabled.Remove(player);
                 Retry.Remove(player);
             }
+            SaveProfile(player);
             player.SendMessage(enabled ? "자동 불협화음 ON" : "자동 불협화음 OFF");
         }
 
         private static void ToggleCare(PlayerMobile player, bool pet)
         {
-            if (pet && TreatPets(player)) PetCare.Add(player);
+            if (!CareConfigured.Contains(player)) PetCare.Add(player);
             CareConfigured.Add(player);
             var set = pet ? PetCare : SelfCare;
             bool enabled = !set.Remove(player);
             if (enabled) set.Add(player);
+            SaveProfile(player);
             player.SendMessage((pet ? "펫 자동 치료 " : "본인 자동 지혈 ") + (enabled ? "ON" : "OFF"));
         }
 
@@ -2714,67 +2796,94 @@ namespace Server.Mobiles
 
         private sealed class SettingsGump : Server.Gumps.Gump
         {
-            private readonly PlayerMobile _owner;
-            public SettingsGump(PlayerMobile owner) : base(30, 40)
+            private readonly PlayerMobile owner;
+            private readonly int page;
+            private static readonly string[] Priorities = { "펫 공격 대상", "펫을 공격하는 적", "체력 비율 낮은 적", "가까운 적" };
+            private void Button(int x, int y, int id, string label)
             {
-                _owner = owner;
-                AddPage(0);
-                AddBackground(0, 0, 360, 422, 5054);
-                AddLabel(20, 18, 1153, "서버 사냥 / 자동 불협화음 설정");
-                AddLabel(20, 50, 1153, Enabled.Contains(owner) ? "현재: 사용 중" : "현재: 꺼짐");
-                AddButton(20, 76, 4005, 4007, 10, Server.Gumps.GumpButtonType.Reply, 0);
-                AddLabel(54, 76, 1153, "자동 보급 설정 " + (SupplyOn(owner) ? "ON" : "OFF"));
-                AddLabel(20, 100, 1153, "펫 체력 70% 이하 치료 / 8칸");
-                AddButton(20, 140, 4005, 4007, 1, Server.Gumps.GumpButtonType.Reply, 0);
-                AddLabel(54, 140, 1153, "켜기");
-                AddButton(155, 140, 4005, 4007, 2, Server.Gumps.GumpButtonType.Reply, 0);
-                AddLabel(189, 140, 1153, "끄기");
-                AddButton(20, 180, 4005, 4007, 3, Server.Gumps.GumpButtonType.Reply, 0);
-                AddLabel(54, 180, 1153, SelfCare.Contains(owner) ? "본인 자동 지혈 ON" : "본인 자동 지혈 OFF");
-                AddButton(20, 255, 4005, 4007, 5, Server.Gumps.GumpButtonType.Reply, 0);
-                AddLabel(54, 255, 1153, "체력 30% 브리튼 귀환 " + (Retreat.Contains(owner) ? "ON" : "OFF"));
-                AddLabel(20, 282, 1153, "2,000골드 / 동행 조건 밖 펫은 남음");
-                AddLabel(20, 308, 63, "던전 층 탐색 / 야외 반경 64칸");
-                AddButton(20, 337, 4005, 4007, 6, Server.Gumps.GumpButtonType.Reply, 0);
-                AddLabel(54, 337, 1153, "무기 시작");
-                AddButton(160, 337, 4005, 4007, 7, Server.Gumps.GumpButtonType.Reply, 0);
-                AddLabel(194, 337, 1153, "파이어볼 시작");
-                AddButton(20, 375, 4017, 4019, 8, Server.Gumps.GumpButtonType.Reply, 0);
-                AddLabel(54, 375, 1153, "사냥 종료");
-                AddButton(155, 375, 4005, 4007, 9, Server.Gumps.GumpButtonType.Reply, 0);
-                AddLabel(188, 375, 1153, "펫 사망 중지 " + (StopOnDeath(owner) ? "ON" : "OFF"));
-                AddButton(20, 215, 4005, 4007, 4, Server.Gumps.GumpButtonType.Reply, 0);
-                AddLabel(54, 215, 1153, TreatPets(owner) ? "펫 자동 치료 ON" : "펫 자동 치료 OFF");
+                AddButton(x, y, 4005, 4007, id, Server.Gumps.GumpButtonType.Reply, 0);
+                AddLabel(x + 35, y, 1153, label);
             }
+            private void Adjust(int y, int id, string label)
+            {
+                AddLabel(18, y, 1153, label);
+                Button(199, y, id, "−");
+                Button(263, y, id + 1, "+");
+            }
+            private static string Status(bool on) { return on ? " ON" : " OFF"; }
+            public SettingsGump(PlayerMobile p, int tab = 0) : base(12, 12)
+            {
+                owner = p; page = tab;
+                var f = AutoDiscordance.Profile(p);
+                AddPage(0);
+                AddBackground(0, 0, 340, 344, 5054);
+                AddLabel(18, 12, 63, "서버 자동사냥  /  " + (tab == 0 ? "전투" : "회복") + (AutoHuntPets.SupplyingOrHunting(p) ? "  · 진행 중" : ""));
+                Button(18, 43, 1, "전투");
+                Button(122, 43, 2, "회복");
+                Button(225, 43, 3, "보급");
+                if (tab == 0)
+                {
+                    string weapon = p.Weapon is BaseRanged bow ?
+                        (bow.AmmoType == typeof(Bolt) ? "석궁" : "활") : "근접";
+                    Button(18, 83, 4, "전투 방식  " + (f.Mode == 2 ? "파이어볼" : "무기 자동 / " + weapon));
+                    Button(18, 118, 5, "공격 우선  " + Priorities[f.Priority]);
+                    Adjust(153, 6, "활·석궁 거리  " + f.Distance + "칸");
+                    Button(18, 188, 8, "불협화음" + Status(BardOn(p)) + (!f.BardChosen ? " (자동)" : ""));
+                    Button(18, 223, 9, "전리품" + Status(f.Loot));
+                    Button(170, 223, 3, "보급" + Status(SupplyOn(p)));
+                    AddLabel(18, 260, 63, "전투 방식은 다음 시작부터 적용");
+                }
+                else
+                {
+                    Adjust(80, 10, "본인 치료  " + f.Self + "%");
+                    Adjust(113, 12, "펫 치료  " + f.Pet + "%");
+                    Adjust(146, 14, "긴급 귀환  " + f.Return + "%");
+                    Button(18, 180, 16, "펫 치료" + Status(TreatPets(p) || !CareConfigured.Contains(p)));
+                    Button(170, 180, 17, "지혈" + Status(SelfCare.Contains(p)));
+                    Button(18, 216, 18, "귀환" + Status(Retreat.Contains(p)));
+                    Button(155, 216, 19, "펫 사망 중지" + Status(StopOnDeath(p)));
+                    AddLabel(18, 253, 63, "귀환 2천 골드 / 먼 펫은 남을 수 있음");
+                }
+                Button(18, 299, 20, "사냥 시작");
+                AddButton(184, 299, 4017, 4019, 21, Server.Gumps.GumpButtonType.Reply, 0);
+                AddLabel(219, 299, 1153, "사냥 종료");
+            }
+
             public override void OnResponse(NetState sender, Server.Gumps.RelayInfo info)
             {
-                if (sender == null || sender.Mobile != _owner || _owner.NetState != sender ||
-                    !sender.Running || _owner.Deleted) return;
-                if (info.ButtonID == 1) SetDiscord(_owner, true);
-                else if (info.ButtonID == 2) SetDiscord(_owner, false);
-                else if (info.ButtonID == 3) ToggleCare(_owner, false);
-                else if (info.ButtonID == 4) ToggleCare(_owner, true);
-                else if (info.ButtonID == 5)
+                if (sender == null || sender.Mobile != owner || owner.NetState != sender ||
+                    !sender.Running || owner.Deleted) return;
+                var f = AutoDiscordance.Profile(owner);
+                int tab = page;
+                switch (info.ButtonID)
                 {
-                    if (!Retreat.Remove(_owner)) Retreat.Add(_owner);
+                    case 1: tab = 0; break;
+                    case 2: tab = 1; break;
+                    case 3:
+                        owner.CloseGump(typeof(SupplyGump));
+                        owner.SendGump(new SupplyGump(owner)); return;
+                    case 4: f.Mode = 3 - f.Mode; break;
+                    case 5: f.Priority = (f.Priority + 1) % Priorities.Length; break;
+                    case 6: f.Distance = Math.Max(2, f.Distance - 1); break;
+                    case 7: f.Distance = Math.Min(10, f.Distance + 1); break;
+                    case 8: SetDiscord(owner, !BardOn(owner)); break;
+                    case 9: f.Loot = !f.Loot; break;
+                    case 10: f.Self = Math.Max(Math.Max(30, f.Return + 5), f.Self - 5); break;
+                    case 11: f.Self = Math.Min(95, f.Self + 5); break;
+                    case 12: f.Pet = Math.Max(50, f.Pet - 5); break;
+                    case 13: f.Pet = Math.Min(95, f.Pet + 5); break;
+                    case 14: f.Return = Math.Max(10, f.Return - 5); break;
+                    case 15: f.Return = Math.Min(Math.Min(50, f.Self - 5), f.Return + 5); break;
+                    case 16: ToggleCare(owner, true); break;
+                    case 17: ToggleCare(owner, false); break;
+                    case 18: if (!Retreat.Remove(owner)) Retreat.Add(owner); break;
+                    case 19: if (!ContinueAfterDeath.Remove(owner)) ContinueAfterDeath.Add(owner); break;
+                    case 20: AutoHuntPets.ServerHunt(owner, f.Mode); return;
+                    case 21: AutoHuntPets.ServerHunt(owner, 0); return;
+                    default: return;
                 }
-                else if (info.ButtonID == 10)
-                {
-                    _owner.CloseGump(typeof(SupplyGump));
-                    _owner.SendGump(new SupplyGump(_owner));
-                    return;
-                }
-                else if (info.ButtonID == 9)
-                {
-                    if (!ContinueAfterDeath.Remove(_owner)) ContinueAfterDeath.Add(_owner);
-                }
-                else if (info.ButtonID >= 6 && info.ButtonID <= 8)
-                {
-                    AutoHuntPets.ServerHunt(_owner, info.ButtonID == 8 ? 0 : info.ButtonID - 5);
-                    return;
-                }
-                else return;
-                Open(_owner);
+                SaveProfile(owner);
+                owner.SendGump(new SettingsGump(owner, tab));
             }
         }
 
@@ -2835,7 +2944,7 @@ namespace Server.Mobiles
                         if (context.Patient != pet || context.TreatmentRange != AutoBleedCareRange) continue;
                     }
                     else if (!BleedAttack.IsBleeding(pet) && (pet.HitsMax <= 0 ||
-                        pet.Hits * 100L > pet.HitsMax * (long)PetHealPercent)) continue;
+                        pet.Hits * 100L > pet.HitsMax * (long)Profile(owner).Pet)) continue;
                     if (pet.HitsMax <= 0) continue;
                     if (patient == null || pet.Hits * (long)patient.HitsMax < patient.Hits * (long)pet.HitsMax)
                         patient = pet;
@@ -2856,7 +2965,7 @@ namespace Server.Mobiles
             if (BleedAttack.IsBleeding(patient)) return true;
             return patient is BaseCreature pet && pet.Controlled && !pet.Summoned &&
                 !pet.IsStabled && !pet.IsDeadPet && pet.ControlMaster == healer &&
-                pet.HitsMax > 0 && pet.Hits * 100L <= pet.HitsMax * (long)PetHealPercent;
+                pet.HitsMax > 0 && pet.Hits * 100L <= pet.HitsMax * (long)Profile(healer).Pet;
         }
 
         // A pending veterinary treatment gets first chance to start before a new attack.
@@ -2972,7 +3081,7 @@ namespace Server.Mobiles
             // Run independently of client spell/target selection; never restart active bandages.
             if (BandageContext.GetContext(player) == null && TryEmergencyCare(player)) return;
             if (BandageContext.GetContext(player) != null || player.Spell != null || player.Target != null) return;
-            if (!Enabled.Contains(player)) return;
+            if (!Enabled.Contains(player) || (!Profile(player).BardChosen && !AutoHuntPets.Hunting(player))) return;
             if (RecoveryHasPriority(player))
             {
                 // Do not cast or spend bandages for ordinary HP loss. Give existing healing
@@ -3021,6 +3130,7 @@ namespace Server.Mobiles
                 { Retry[player] = DateTime.UtcNow.AddSeconds(3); return; }
                 Enabled.Remove(player);
                 Retry.Remove(player);
+                SaveProfile(player);
                 player.SendMessage("가방에 사용 가능한 악기가 없어 자동 불협화음을 종료합니다.");
                 return;
             }
