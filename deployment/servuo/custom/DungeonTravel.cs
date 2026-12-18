@@ -63,6 +63,7 @@ namespace Server.Custom
             OrdinaryArtifactDrops.Register();
             PetCare.Register();
             Convenience.Register();
+            CommandSystem.Register("HuntGuide", AccessLevel.Player, e => HuntGuideGump.Open(e.Mobile as PlayerMobile));
             CommandSystem.Register("DungeonTravel", AccessLevel.Player, OpenPlayerMenu);
             CommandSystem.Register("DungeonTravelAdmin", AccessLevel.Administrator, OpenAdminMenu);
         }
@@ -1034,6 +1035,8 @@ namespace Server.Custom
                 }
                 y += 38;
             }
+            AddButton(105,331,4005,4007,1008,GumpButtonType.Reply,0);
+            AddLabel(140,331,63,"사냥터 추천");
             if (_offset > 0)
             {
                 AddButton(20, 331, 4014, 4016, 1002, GumpButtonType.Reply, 0);
@@ -1062,7 +1065,8 @@ namespace Server.Custom
             PlayerMobile player = sender.Mobile as PlayerMobile;
             if (player == null || player.Deleted)
                 return;
-            if (info.ButtonID == 1007)
+            if (info.ButtonID == 1008) HuntGuideGump.Open(player);
+            else if (info.ButtonID == 1007)
                 player.SendGump(new ConvenienceGump(player));
             else if (info.ButtonID == 1006)
                 player.SendGump(new PetCareGump(player, 0));
@@ -2326,6 +2330,182 @@ namespace Server.Custom
                 case "ancientwyrm": return "고대 웜";
                 default: return name;
             }
+        }
+    }
+
+    internal sealed class HuntGuideGump : Gump
+    {
+        // Estimated readiness thresholds per floor, indexed by dungeon name, not menu order.
+        private static readonly Dictionary<string,int[]> Requirements = new Dictionary<string,int[]>
+        {
+            { "Despise", new[] { 32, 45, 69 } },
+            { "Deceit", new[] { 40, 54, 72, 82 } },
+            { "Wrong", new[] { 60, 65 } },
+            { "Covetous", new[] { 50, 68, 89 } },
+            { "Shame", new[] { 47, 64, 78, 86 } },
+            { "Destard", new[] { 85, 91, 95 } }
+        };
+
+        private sealed class Choice
+        {
+            public int Index, Need;
+            public DungeonDestination Destination;
+            public DungeonFloor Floor;
+        }
+
+        private readonly List<Choice> _choices = new List<Choice>();
+        private readonly PlayerMobile _owner;
+        private bool _handled;
+
+        internal static void Open(PlayerMobile p)
+        {
+            if (p == null || p.Deleted) return;
+            if (!p.Alive) { p.SendMessage("부활 후 사냥터를 추천받을 수 있습니다."); return; }
+            p.CloseGump(typeof(HuntGuideGump));
+            p.SendGump(new HuntGuideGump(p));
+        }
+
+        private static double Skill(PlayerMobile p, SkillName name)
+        {
+            return Math.Min(120.0, p.Skills[name].Value);
+        }
+
+        private static int Estimate(PlayerMobile p, string style, out string summary, out string advice)
+        {
+            bool mage = style == "마법";
+            BaseWeapon weapon = p.Weapon as BaseWeapon;
+            bool armed = weapon != null && weapon.Parent == p && !(weapon is Fists);
+            double main = Skill(p, mage ? SkillName.Magery : armed ? weapon.Skill : SkillName.Wrestling);
+            if (!mage && armed && weapon.WeaponAttributes.UseBestSkill > 0)
+                main = Math.Max(main,Math.Max(Skill(p,SkillName.Swords),
+                    Math.Max(Skill(p,SkillName.Fencing),Skill(p,SkillName.Macing))));
+            double support = Skill(p,mage ? SkillName.EvalInt : SkillName.Tactics);
+            double recovery = mage ? Skill(p,SkillName.Meditation) :
+                Math.Max(Skill(p,SkillName.Healing),Skill(p,SkillName.Chivalry));
+            int bonus = AosAttributes.GetValue(p,mage ? AosAttribute.SpellDamage : AosAttribute.WeaponDamage);
+            double attack = main * .68 + support * .22 + recovery * .10 + Math.Min(10,Math.Max(0,bonus) / 4.0);
+            if (!mage && !armed) attack *= .65;
+
+            double companion = 0;
+            foreach (var pet in PetCare.Roster(p))
+            {
+                if (!pet.Alive || pet.IsDeadPet || pet.Map != p.Map || !p.InRange(pet,14) ||
+                    pet.Hits * 2L < pet.HitsMax || (pet is IMount mount && mount.Rider != null)) continue;
+                double handling = Math.Min(Skill(p,SkillName.AnimalTaming),Skill(p,SkillName.AnimalLore));
+                companion = Math.Max(companion,Math.Min(handling,
+                    Math.Min(45,pet.HitsMax / 10.0) + Math.Min(55,Math.Max(0,pet.DamageMax) * 2.0)));
+            }
+            double bard = Math.Min(Skill(p,SkillName.Musicianship),Skill(p,SkillName.Discordance));
+            attack = Math.Max(attack,companion * .85 + Skill(p,SkillName.Veterinary) * .15);
+            int resist = (p.PhysicalResistance + p.FireResistance + p.ColdResistance +
+                p.PoisonResistance + p.EnergyResistance) / 5;
+            int score = (int)(Math.Min(110,attack) * .55 + Math.Min(70,Math.Max(0,resist)) * .40 +
+                Math.Min(15,p.HitsMax / 10.0) + Math.Min(5,bard / 20.0));
+            summary = style + " " + main.ToString("0.#") + " · 평균 저항 " + resist + "% · 최대 체력 " + p.HitsMax;
+            advice = companion > 0 ? "동행 펫과 조련·수의학 반영" :
+                resist < 30 ? "더 깊은 층은 방어구 저항 보강 권장" : "장비 교체 후 새로고침하세요.";
+            if (Math.Max(main,companion) < 30) score = Math.Min(score,31);
+            if (resist < 25 || p.HitsMax < 65) score = Math.Min(score,54);
+            if (p.Hits * 2L < p.HitsMax) advice = "체력 50% 미만 · 출발 전 회복 권장";
+            if (!mage && weapon is BaseRanged bow && bow.AmmoType != null)
+            {
+                var quiver = p.FindItemOnLayer(Layer.Cloak) as BaseQuiver;
+                if ((quiver == null || quiver.GetAmount(bow.AmmoType) == 0) &&
+                    (p.Backpack == null || p.Backpack.GetAmount(bow.AmmoType) == 0))
+                { advice = "탄약 부족 · 출발 전 보충 필요"; score = 0; }
+            }
+            return Math.Max(0,Math.Min(100,score));
+        }
+
+        private static int Need(PlayerMobile p, DungeonFloor floor, int baseScore)
+        {
+            int penalty = 0;
+            foreach (string mob in floor.Monsters)
+            {
+                if ((mob.Contains("dragon") || mob.Contains("wyrm") || mob == "fireelemental") && p.FireResistance < 45)
+                    penalty = Math.Max(penalty,10);
+                if ((mob.Contains("poison") || mob.Contains("toxic") || mob == "dreadspider") && p.PoisonResistance < 40)
+                    penalty = Math.Max(penalty,8);
+                if ((mob.Contains("lich") || mob.Contains("mage")) && Skill(p,SkillName.MagicResist) < 50)
+                    penalty = Math.Max(penalty,6);
+            }
+            return baseScore + penalty;
+        }
+
+        private HuntGuideGump(PlayerMobile p) : base(12,12)
+        {
+            _owner = p;
+            string style = AutoHuntPets.Style(p,AutoDiscordance.Profile(p).Mode);
+            int score = Estimate(p,style,out string summary,out string advice);
+            var options = new List<Choice>();
+            var destinations = DungeonTravel.Destinations;
+            if (!p.Young)
+                for (int i = 0; i < destinations.Count; ++i)
+                {
+                    Choice best = null;
+                    foreach (var floor in DungeonFloor.Find(destinations[i]))
+                    {
+                        if (!floor.Enabled || floor.Monsters.Length == 0 || !Requirements.TryGetValue(floor.Dungeon,out var levels) ||
+                            floor.Level < 1 || floor.Level > levels.Length) continue;
+                        int need = Need(p,floor,levels[floor.Level-1]);
+                        if (need > score || (best != null && best.Need >= need)) continue;
+                        best = new Choice { Index=i, Destination=destinations[i], Floor=floor, Need=need };
+                    }
+                    if (best != null) options.Add(best);
+                }
+            options.Sort((a,b) => a.Need != b.Need ? b.Need.CompareTo(a.Need) : a.Index.CompareTo(b.Index));
+            if (options.Count < 3) options.Add(new Choice { Index = -1 });
+            AddPage(0);
+            AddBackground(0,0,380,378,5054);
+            AddLabel(18,12,63,"사냥터 추천   /   예상 전투력 " + score + "점");
+            AddLabel(18,42,1153,summary);
+            AddLabel(18,67,1153,advice);
+            AddLabel(18,94,63,p.Young ? "초보자 보호 중 · 트라멜만 추천" :
+                "층별 몬스터 기준 · 펠루카는 PvP 가능");
+            for (int i = 0; i < Math.Min(3,options.Count); ++i)
+            {
+                Choice c = options[i];
+                _choices.Add(c);
+                int y = 130 + 63*i;
+                AddButton(18,y,4005,4007,i+1,GumpButtonType.Reply,0);
+                if (c.Index < 0)
+                {
+                    AddLabel(54,y,63,"헤이븐 광산 · 초보자");
+                    AddLabel(54,y+23,1153,"트라멜 / 1,000 골드");
+                    continue;
+                }
+                string name = DungeonTravelGump.KoreanDungeonName(c.Floor.Dungeon);
+                AddLabel(54,y,63,name + " " + c.Floor.Level + "층 · " +
+                    (score-c.Need >= 12 ? "여유" : "적정") + " / 기준 " + c.Need + "점");
+                AddLabel(54,y+23,1153,"펠루카 / " + c.Destination.Cost.ToString("N0") + " 골드 · " +
+                    DungeonFloor.Korean(c.Floor.Monsters[0]));
+            }
+            AddButton(18,332,4017,4019,10,GumpButtonType.Reply,0);
+            AddLabel(54,332,1153,"이동 메뉴");
+            AddButton(205,332,4005,4007,11,GumpButtonType.Reply,0);
+            AddLabel(241,332,1153,"새로고침");
+        }
+
+        public override void OnResponse(NetState sender, RelayInfo info)
+        {
+            if (_handled || sender.Mobile != _owner || _owner.Deleted || !_owner.Alive) return;
+            _handled = true;
+            int id = info.ButtonID;
+            if (id == 10) { _owner.SendGump(new DungeonTravelGump(_owner)); return; }
+            if (id == 11) { Open(_owner); return; }
+            if (id < 1 || id > _choices.Count) return;
+            Choice c = _choices[id-1];
+            if (c.Index < 0)
+            {
+                _owner.CloseGump(typeof(DungeonTravelConfirmGump));
+                _owner.SendGump(new DungeonTravelConfirmGump(_owner,2,0,0));
+                return;
+            }
+            if (_owner.Young || c.Index >= DungeonTravel.Destinations.Count ||
+                !ReferenceEquals(c.Destination,DungeonTravel.Destinations[c.Index]) ||
+                !DungeonFloor.Find(c.Destination).Contains(c.Floor)) { Open(_owner); return; }
+            _owner.CloseGump(typeof(DungeonFloorDetailGump));
+            _owner.SendGump(new DungeonFloorDetailGump(_owner,c.Index/6*6,c.Index,c.Floor,0));
         }
     }
 
