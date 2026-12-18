@@ -71,7 +71,8 @@ namespace Server.Mobiles
             });
             Server.Commands.CommandSystem.Register("RecoverCorpse", AccessLevel.Player, RecoverOwnCorpse);
             Timer.DelayCall(TimeSpan.FromMilliseconds(750), TimeSpan.FromMilliseconds(750), TickGoldLoot);
-            Timer.DelayCall(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1), TickPetAssist);
+            var huntInterval = TimeSpan.FromMilliseconds(HuntIntervalMs);
+            Timer.DelayCall(huntInterval, huntInterval, TickPetAssist);
         }
 
         private static void OnDisconnected(DisconnectedEventArgs args)
@@ -680,6 +681,10 @@ namespace Server.Mobiles
             p.SendMessage("자동사냥 중지: " + reason);
         }
 
+        private const int HuntIntervalMs = 300;
+        private const int StallMs = 5000;
+        private static long NextManualAssist;
+
         // Plan only through native walkable tiles. A wall keeps an adjacent
         // room unobserved until a sight line through its entrance is found.
         private sealed class Sweep
@@ -764,7 +769,7 @@ namespace Server.Mobiles
 
             public void Advance(PlayerMobile p, AutoHuntSession h, long now)
             {
-                if (now - p.LastMoveTime < 800) return;
+                if (now - p.LastMoveTime < HuntIntervalMs) return;
                 if (route.Count > 0 && origin != p.Location) ResetPath();
                 if (route.Count == 0 && !Plan(p, h, now)) return;
                 Point3D goal = route.Peek();
@@ -802,7 +807,7 @@ namespace Server.Mobiles
 
         internal static bool Step(PlayerMobile p, Point3D center, int radius, Direction direction)
         {
-            if (Core.TickCount - p.LastMoveTime < 800 || p.NetState == null) return false;
+            if (Core.TickCount - p.LastMoveTime < HuntIntervalMs || p.NetState == null) return false;
             int x = p.X, y = p.Y, d = (int)direction & 7;
             if (d >= 1 && d <= 3) x++;
             if (d >= 5) x--;
@@ -815,7 +820,9 @@ namespace Server.Mobiles
             var next = new Point3D(x, y, z);
             if (active == null || active.Map != p.Map || !active.Contains(next) || Portal(p.Map, next)) return false;
             var state = p.NetState;
-            if (!p.Move(direction)) return false;
+            Direction stride = p.Stam > 0 ? direction | Direction.Running : direction;
+            if (Core.TickCount - p.LastMoveTime < p.ComputeMovementSpeed(stride)) return true;
+            if (!p.Move(stride)) return false;
             // A server step has no client-predicted position.
             if (p.NetState == state)
             {
@@ -827,7 +834,7 @@ namespace Server.Mobiles
 
         private static bool Walk(PlayerMobile p, AutoHuntSession h, Point3D point)
         {
-            if (Core.TickCount - p.LastMoveTime < 800) return true;
+            if (Core.TickCount - p.LastMoveTime < HuntIntervalMs) return true;
             int d = (int)p.GetDirectionTo(point);
             return Step(p, h.Center, h.Radius, (Direction)(d & 7)) ||
                 Step(p, h.Center, h.Radius, (Direction)((d + 1) & 7)) ||
@@ -838,7 +845,7 @@ namespace Server.Mobiles
         {
             if (Core.TickCount < p.NextSpellTime || Core.TickCount < h.NextCast ||
                 p.Spell != null || p.Target != null || !Server.Multis.DesignContext.Check(p)) return false;
-            h.NextCast = Core.TickCount + 2500;
+            h.NextCast = Core.TickCount + (id == 17 ? 1500 : 2500);
             var book = Spellbook.Find(p, id);
             if (book == null || book.Deleted || !book.HasSpell(id) ||
                 !(book.Parent == p || book.Parent == p.Backpack))
@@ -924,18 +931,21 @@ namespace Server.Mobiles
                 return;
             }
             h.Search.Fight();
-            h.NextPatrol = now + 3000;
+            h.NextPatrol = now + 500;
             if (h.Focus != best || h.LastHits != best.Hits ||
                 (!h.Mage && p.Combatant == best && p.NextCombatTime > h.Swing && p.InRange(best, weapon.MaxRange)))
             {
                 h.Focus = best;
                 h.LastHits = best.Hits;
                 h.Swing = p.NextCombatTime;
-                h.Deadline = now + 12000;
+                h.Deadline = now + StallMs;
                 h.BestDistance = p.GetDistanceToSqrt(best);
             }
             double distance = p.GetDistanceToSqrt(best);
-            if (distance < h.BestDistance) { h.BestDistance = distance; h.Deadline = now + 12000; }
+            if (distance < h.BestDistance) { h.BestDistance = distance; h.Deadline = now + StallMs; }
+            // A slow weapon waiting for its native swing is not stuck.
+            if (!h.Mage && p.Combatant == best && p.InRange(best, weapon.MaxRange))
+                h.Deadline = Math.Max(h.Deadline, p.NextCombatTime + HuntIntervalMs);
             if (now >= h.Deadline)
             {
                 if (p.Combatant == best) p.Combatant = null;
@@ -945,7 +955,8 @@ namespace Server.Mobiles
             }
             if (!treating && h.ServerMode && now >= h.NextOrder)
             {
-                h.NextOrder = now + 4000;
+                h.NextOrder = now + 1000;
+                int delay = 0;
                 var pets = p.GetMobilesInRange(14);
                 try
                 {
@@ -955,7 +966,13 @@ namespace Server.Mobiles
                             (pet.ControlOrder == OrderType.Guard || pet.ControlOrder == OrderType.Attack ||
                              (pet.ControlOrder == OrderType.Follow && pet.ControlTarget == p)) &&
                             pet.Combatant != best && pet.ControlTarget != best)
-                            TryApplyPetOrder(p, 1, unchecked((uint)(int)pet.Serial), unchecked((uint)(int)best.Serial));
+                        {
+                            // Owner-wide order throttle is 50 ms, including different pets.
+                            BaseCreature follower = pet;
+                            if (delay == 0) SendHuntOrder(p, h, follower, best);
+                            else Timer.DelayCall(TimeSpan.FromMilliseconds(delay), () => SendHuntOrder(p, h, follower, best));
+                            delay += 75;
+                        }
                 }
                 finally { pets.Free(); }
             }
@@ -965,15 +982,33 @@ namespace Server.Mobiles
             else if (p.Combatant != best) p.Attack(best);
         }
 
+        private static void SendHuntOrder(PlayerMobile owner, AutoHuntSession hunt, BaseCreature pet, BaseCreature enemy)
+        {
+            lock (RateLimitLock)
+                if (!Sessions.TryGetValue(owner.Serial, out var active) || active != hunt) return;
+            if (!ActiveOwner(owner.NetState, owner) || !owner.Alive || !owner.Warmode ||
+                owner.Hidden || owner.Frozen || owner.Paralyzed || owner.Map != hunt.Map ||
+                !hunt.Contains(owner.Location) || hunt.Focus != enemy || enemy.Deleted || !enemy.Alive ||
+                pet.Deleted || pet.Map != hunt.Map || pet.IsStabled || pet.IsDeadPet ||
+                pet.Combatant == enemy || pet.ControlTarget == enemy || !hunt.Contains(pet.Location) ||
+                !(pet.ControlOrder == OrderType.Guard || pet.ControlOrder == OrderType.Attack ||
+                  (pet.ControlOrder == OrderType.Follow && pet.ControlTarget == owner)) ||
+                !NextEnemy(owner, enemy, hunt)) return;
+            TryApplyPetOrder(owner, 1, unchecked((uint)(int)pet.Serial), unchecked((uint)(int)enemy.Serial));
+        }
+
         private static void TickPetAssist()
         {
             if (World.Saving || World.Loading || Core.Closing) return;
+            bool manualDue = Core.TickCount >= NextManualAssist;
+            if (manualDue) NextManualAssist = Core.TickCount + 1000;
             foreach (NetState state in NetState.Instances)
             {
                 PlayerMobile owner = state.Mobile as PlayerMobile;
                 if (!ActiveOwner(state, owner)) continue;
                 AutoHuntSession hunt;
                 lock (RateLimitLock) Sessions.TryGetValue(owner.Serial, out hunt);
+                if (hunt == null && !manualDue) continue;
                 try
                 {
                     if (hunt != null)
