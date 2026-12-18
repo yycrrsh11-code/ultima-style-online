@@ -65,6 +65,7 @@ namespace Server.Mobiles
             PacketHandlers.RegisterExtended(SessionPetOrderRequestSubcommand, true, HandleSessionPetOrderRequest);
             PacketHandlers.RegisterExtended(SessionActionRequestSubcommand, true, HandleSessionActionRequest);
             EventSink.Disconnected += OnDisconnected;
+            EventSink.CreatureDeath += PetDeath;
             Server.Commands.CommandSystem.Register("HuntStop", AccessLevel.Player, e =>
             {
                 if (e.Mobile is PlayerMobile p) ServerHunt(p, 0);
@@ -628,10 +629,124 @@ namespace Server.Mobiles
             return true;
         }
 
+        private static bool Low(BaseCreature pet, int percent)
+        {
+            return pet.HitsMax > 0 && pet.Hits * 100L <= pet.HitsMax * (long)percent;
+        }
+
+        private static bool AttackingPet(PlayerMobile p, BaseCreature enemy)
+        {
+            return enemy.Combatant is BaseCreature pet && pet.Controlled && pet.ControlMaster == p &&
+                pet.Alive && !pet.Deleted && !pet.IsDeadPet && !pet.IsStabled;
+        }
+
+        private static void PetDeath(CreatureDeathEventArgs e)
+        {
+            if (!(e.Creature is BaseCreature pet) || pet.Summoned ||
+                !(pet.ControlMaster is PlayerMobile owner)) return;
+            AutoHuntSession h;
+            lock (RateLimitLock) Sessions.TryGetValue(owner.Serial, out h);
+            if (h != null && h.ServerMode && AutoDiscordance.StopOnDeath(owner) &&
+                (h.Companions.Contains(pet) || (pet.Map == owner.Map && owner.InRange(pet, QueryRange))))
+                EndHunt(owner, h, "펫 사망: " + pet.Name);
+        }
+
+        private static bool ProtectPets(PlayerMobile p, AutoHuntSession h)
+        {
+            long now = Core.TickCount;
+            BaseCreature worst = null;
+            h.Lagging = null;
+            h.Recovering.RemoveWhere(pet => pet.Deleted || pet.ControlMaster != p ||
+                pet.IsStabled || pet.IsDeadPet || !Low(pet, 70));
+            // Bonded ghosts stay in AllFollowers and skip the ordinary death event.
+            foreach (Mobile m in p.AllFollowers)
+            {
+                if (!(m is BaseCreature pet) || pet.Deleted || !pet.Controlled || pet.ControlMaster != p ||
+                    pet.Summoned || pet.IsStabled || (pet is IMount mount && mount.Rider != null)) continue;
+                if (!pet.Alive || pet.IsDeadPet)
+                {
+                    if (h.Companions.Remove(pet) && AutoDiscordance.StopOnDeath(p))
+                    { EndHunt(p, h, "펫 사망: " + pet.Name); return true; }
+                    continue;
+                }
+                if (pet.Map != p.Map || !h.Contains(pet.Location) || (!p.InRange(pet, QueryRange) && !h.Companions.Contains(pet))) continue;
+                h.Companions.Add(pet);
+                if (Low(pet, 40)) h.Recovering.Add(pet);
+                if (Low(pet, 40) && (worst == null || pet.Hits * (long)worst.HitsMax < worst.Hits * (long)pet.HitsMax))
+                    worst = pet;
+                bool following = pet.ControlOrder == OrderType.Follow && pet.ControlTarget == p;
+                bool managed = following || pet.ControlOrder == OrderType.Attack || pet.ControlOrder == OrderType.Guard;
+                if (managed && !p.InRange(pet, 10) && (following || h.Recovering.Contains(pet) ||
+                    pet.Combatant == null || !pet.Combatant.Alive)) h.Lagging = pet;
+                if (!managed || !h.Recovering.Contains(pet) || !p.InRange(pet, 14) ||
+                    now < h.NextRecall || (following && pet.Combatant == null)) continue;
+                if (TryApplyPetOrder(p, 6, unchecked((uint)(int)pet.Serial), 0))
+                    pet.Combatant = null;
+                h.NextRecall = now + 300;
+            }
+            h.Companions.RemoveWhere(pet => pet.Deleted || pet.ControlMaster != p || pet.IsStabled);
+            if (worst == null || (!h.Emergency && !Low(worst, 20)))
+            {
+                if (h.Emergency) p.SendMessage("펫 위기 해제: 사냥을 재개합니다.");
+                h.Emergency = false;
+                return false;
+            }
+            if (!h.Emergency)
+            {
+                h.RescueDeadline = now + 20000;
+                p.SendMessage("펫 체력 20% 이하: 공격을 멈추고 치료합니다.");
+            }
+            h.Emergency = true;
+            if (p.Combatant is BaseCreature foe && !foe.Controlled) p.Combatant = null;
+            h.Focus = null;
+            if (BandageContext.GetContext(p) == null && (!AutoDiscordance.TreatPets(p) ||
+                p.Backpack == null || p.Backpack.GetAmount(typeof(Bandage)) == 0))
+            { EndHunt(p, h, "펫 위급: 자동 치료 설정과 붕대를 확인하세요."); return true; }
+            if (BandageContext.GetContext(p) != null) h.RescueDeadline = now + 20000;
+            if (now >= h.RescueDeadline)
+            { EndHunt(p, h, "위급한 펫에게 접근하거나 치료할 수 없습니다."); return true; }
+            if (p.Spell == null && p.Target == null && !p.Hidden && !p.Paralyzed && !p.Frozen &&
+                !p.HasTrade && p.Holding == null && BandageContext.GetContext(p) == null &&
+                (!p.InRange(worst, 8) || !p.InLOS(worst))) Walk(p, h, worst.Location);
+            return true;
+        }
+
+        private static void ArcherStep(PlayerMobile p, AutoHuntSession h, BaseCreature enemy, BaseRanged bow, long now)
+        {
+            if (now < h.NextStride || now - p.LastMoveTime < HuntIntervalMs ||
+                p.NextCombatTime - now < (Core.SE ? 650 : Core.AOS ? 900 : 1400)) return;
+            int range = Math.Max(Math.Abs(p.X - enemy.X), Math.Abs(p.Y - enemy.Y));
+            int high = Math.Min(8, bow.MaxRange);
+            int low = Math.Min(5, high);
+            if (range >= low && range <= high) return;
+            bool away = range < low;
+            int heading = (int)p.GetDirectionTo(enemy) + (away ? 4 : 0);
+            for (int i = 0; i < 3; i++)
+            {
+                Direction dir = (Direction)((heading + (i == 0 ? 0 : i == 1 ? 1 : 7)) & 7);
+                int x = p.X, y = p.Y;
+                Server.Movement.Movement.Offset(dir, ref x, ref y);
+                int after = Math.Max(Math.Abs(x - enemy.X), Math.Abs(y - enemy.Y));
+                if (after > bow.MaxRange || (away ? after <= range : after >= range) ||
+                    !p.CheckMovement(dir, out int z) ||
+                    !p.Map.LineOfSight(new Point3D(x, y, z + 14), new Point3D(enemy.X, enemy.Y, enemy.Z + 10))) continue;
+                if (Step(p, h.Center, h.Radius, dir))
+                { h.NextStride = now + 450; return; }
+            }
+        }
+
+        internal static BaseCreature FocusForBard(PlayerMobile p, out bool managed)
+        {
+            AutoHuntSession h;
+            lock (RateLimitLock) Sessions.TryGetValue(p.Serial, out h);
+            managed = h != null && h.ServerMode;
+            return managed && !h.Emergency ? h.Focus : null;
+        }
+
         private static bool NextEnemy(PlayerMobile owner, BaseCreature enemy, AutoHuntSession session)
         {
             return !enemy.IsDeadPet && !enemy.Blessed && !enemy.Summoned && !enemy.IsStabled &&
-                enemy.GetMaster() == null && (enemy.Combatant == owner ||
+                enemy.GetMaster() == null && (enemy.Combatant == owner || AttackingPet(owner, enemy) ||
                     (enemy.Karma < 0 && enemy.IsEnemy(owner) && enemy.FightMode != FightMode.None)) &&
                 IsSessionMobile(owner, session, enemy, true);
         }
@@ -912,10 +1027,15 @@ namespace Server.Mobiles
                         mob.ControlOrder != OrderType.Stop && mob.ControlOrder != OrderType.Stay &&
                         mob.ControlOrder != OrderType.Follow;
                     BaseCreature candidate = assist ? mob.Combatant as BaseCreature : mob;
-                    if (candidate == null || (candidate == h.Blocked && now < h.RetryAt) ||
+                    if (candidate == null || (h.Ignored.TryGetValue(candidate.Serial, out long until) && now < until) ||
                         !NextEnemy(p, candidate, h)) continue;
-                    double rank = p.GetDistanceToSqrt(candidate) - (assist ? 80 : 0) -
-                        (candidate == h.Focus ? 40 : candidate == current ? 20 : 0);
+                    // Protect pets first, finish wounded enemies, then stay on the bard's target.
+                    bool discord = Discordance.UnderEffects(candidate) || Discordance.UnderPVPEffects(candidate);
+                    double rank = p.GetDistanceToSqrt(candidate) +
+                        (candidate.HitsMax > 0 ? 45.0 * candidate.Hits / candidate.HitsMax : 0) -
+                        (AttackingPet(p, candidate) ? 500 : 0) - (Low(candidate, 25) ? 180 : 0) -
+                        (discord ? 90 : 0) - (assist ? 30 : 0) -
+                        (candidate == h.Focus ? 12 : candidate == current ? 6 : 0);
                     if (rank < score) { best = candidate; score = rank; }
                 }
             }
@@ -927,6 +1047,16 @@ namespace Server.Mobiles
             {
                 h.Focus = null;
                 if (treating || p.Combatant != null || now < h.NextPatrol) return;
+                if (h.Lagging != null && !p.InRange(h.Lagging, 10))
+                {
+                    if (now >= h.NextWait) { h.WaitUntil = now + 5000; h.NextWait = now + 12000; }
+                    if (now < h.WaitUntil)
+                    {
+                        if (now + 3500 < h.WaitUntil) return;
+                        Walk(p, h, h.Lagging.Location);
+                        return;
+                    }
+                }
                 h.Search.Advance(p, h, now);
                 return;
             }
@@ -949,7 +1079,8 @@ namespace Server.Mobiles
             if (now >= h.Deadline)
             {
                 if (p.Combatant == best) p.Combatant = null;
-                h.Blocked = best; h.RetryAt = now + 8000; h.Focus = null;
+                if (h.Ignored.Count >= 64) h.Ignored.Clear();
+                h.Ignored[best.Serial] = now + 8000; h.Focus = null;
                 p.SendMessage("공격 진행이 없어 다른 대상을 찾습니다.");
                 return;
             }
@@ -979,7 +1110,12 @@ namespace Server.Mobiles
             if (!p.InRange(best, h.Mage ? 10 : weapon.MaxRange))
             { if (!treating) Walk(p, h, best.Location); return; }
             if (h.Mage) CastHuntSpell(p, h, best, 17);
-            else if (p.Combatant != best) p.Attack(best);
+            else
+            {
+                if (p.Combatant != best) p.Attack(best);
+                if (!treating && h.ServerMode && weapon is BaseRanged bow && p.Combatant == best &&
+                    h.Lagging == null && h.Recovering.Count == 0) ArcherStep(p, h, best, bow, now);
+            }
         }
 
         private static void SendHuntOrder(PlayerMobile owner, AutoHuntSession hunt, BaseCreature pet, BaseCreature enemy)
@@ -989,6 +1125,7 @@ namespace Server.Mobiles
             if (!ActiveOwner(owner.NetState, owner) || !owner.Alive || !owner.Warmode ||
                 owner.Hidden || owner.Frozen || owner.Paralyzed || owner.Map != hunt.Map ||
                 !hunt.Contains(owner.Location) || hunt.Focus != enemy || enemy.Deleted || !enemy.Alive ||
+                hunt.Emergency || hunt.Recovering.Contains(pet) || Low(pet, 40) ||
                 pet.Deleted || pet.Map != hunt.Map || pet.IsStabled || pet.IsDeadPet ||
                 pet.Combatant == enemy || pet.ControlTarget == enemy || !hunt.Contains(pet.Location) ||
                 !(pet.ControlOrder == OrderType.Guard || pet.ControlOrder == OrderType.Attack ||
@@ -1019,6 +1156,7 @@ namespace Server.Mobiles
                             hunt.ServerMode && !owner.Warmode ? "전투 모드 해제" : null;
                         if (reason != null) { EndHunt(owner, hunt, reason); continue; }
                         if (StopIfNeeded(state, owner, hunt)) continue;
+                        if (hunt.ServerMode && ProtectPets(owner, hunt)) continue;
                     }
                     if (!owner.Alive || owner.Map == null || owner.Map == Map.Internal ||
                         !owner.Warmode || owner.Hidden || owner.Frozen || owner.Paralyzed ||
@@ -1713,10 +1851,15 @@ namespace Server.Mobiles
             }
             public bool ServerMode { get { return Token == 0; } }
             public bool Mage;
-            public BaseCreature Focus, Blocked;
+            public BaseCreature Focus, Lagging;
+            public bool Emergency;
+            public long NextRecall, NextStride, WaitUntil, NextWait, RescueDeadline;
+            public readonly HashSet<BaseCreature> Recovering = new HashSet<BaseCreature>();
+            public readonly HashSet<BaseCreature> Companions = new HashSet<BaseCreature>();
+            public readonly Dictionary<Serial, long> Ignored = new Dictionary<Serial, long>();
             public int PetSteps, LastHits;
             public double BestDistance;
-            public long NextCast, NextHeal, NextBandage, NextPatrol, NextOrder, NextPetStep, Deadline, RetryAt, Swing;
+            public long NextCast, NextHeal, NextBandage, NextPatrol, NextOrder, NextPetStep, Deadline, Swing;
             public bool ServerOwnsLoot { get; }
             public uint Token { get; }
             public Map Map { get; }
@@ -2032,7 +2175,9 @@ namespace Server.Mobiles
         }
 
         private static readonly HashSet<PlayerMobile> Retreat = new HashSet<PlayerMobile>();
-        private static bool TreatPets(PlayerMobile owner)
+        private static readonly HashSet<PlayerMobile> ContinueAfterDeath = new HashSet<PlayerMobile>();
+        internal static bool StopOnDeath(PlayerMobile owner) { return !ContinueAfterDeath.Contains(owner); }
+        internal static bool TreatPets(PlayerMobile owner)
         {
             return PetCare.Contains(owner) || (!CareConfigured.Contains(owner) && AutoHuntPets.Hunting(owner));
         }
@@ -2048,6 +2193,7 @@ namespace Server.Mobiles
             SelfCare.Remove(player);
             PetCare.Remove(player);
             Retreat.Remove(player);
+            ContinueAfterDeath.Remove(player);
             CareConfigured.Remove(player);
             CareRetry.Remove(player);
             Retry.Remove(player);
@@ -2146,6 +2292,8 @@ namespace Server.Mobiles
                 AddLabel(194, 337, 1153, "파이어볼 시작");
                 AddButton(20, 375, 4017, 4019, 8, Server.Gumps.GumpButtonType.Reply, 0);
                 AddLabel(54, 375, 1153, "사냥 종료");
+                AddButton(155, 375, 4005, 4007, 9, Server.Gumps.GumpButtonType.Reply, 0);
+                AddLabel(188, 375, 1153, "펫 사망 중지 " + (StopOnDeath(owner) ? "ON" : "OFF"));
                 AddButton(20, 215, 4005, 4007, 4, Server.Gumps.GumpButtonType.Reply, 0);
                 AddLabel(54, 215, 1153, TreatPets(owner) ? "펫 자동 치료 ON" : "펫 자동 치료 OFF");
             }
@@ -2160,6 +2308,10 @@ namespace Server.Mobiles
                 else if (info.ButtonID == 5)
                 {
                     if (!Retreat.Remove(_owner)) Retreat.Add(_owner);
+                }
+                else if (info.ButtonID == 9)
+                {
+                    if (!ContinueAfterDeath.Remove(_owner)) ContinueAfterDeath.Add(_owner);
                 }
                 else if (info.ButtonID >= 6 && info.ButtonID <= 8)
                 {
@@ -2229,13 +2381,13 @@ namespace Server.Mobiles
                     }
                     else if (!BleedAttack.IsBleeding(pet) && (pet.HitsMax <= 0 ||
                         pet.Hits * 100L > pet.HitsMax * (long)PetHealPercent)) continue;
-                    if (owner.InRange(pet, AutoBleedCareRange)) return false;
+                    if (pet.HitsMax <= 0) continue;
                     if (patient == null || pet.Hits * (long)patient.HitsMax < patient.Hits * (long)pet.HitsMax)
                         patient = pet;
                 }
             }
             finally { nearby.Free(); }
-            if (patient == null) return false;
+            if (patient == null || owner.InRange(patient, AutoBleedCareRange)) return false;
             // One normal step per tick, never teleport or walk outside the hunt area.
             return AutoHuntPets.Step(owner, center, radius, owner.GetDirectionTo(patient));
         }
@@ -2378,7 +2530,13 @@ namespace Server.Mobiles
 
             int range = Math.Min(ScreenRange, BaseInstrument.GetBardRange(player, SkillName.Discordance));
             BaseCreature target = null;
-            if (player.Combatant is BaseCreature current && IsCandidate(player, current, range))
+            var focus = AutoHuntPets.FocusForBard(player, out bool managed);
+            if (managed)
+            {
+                if (!IsCandidate(player, focus, range)) return;
+                target = focus;
+            }
+            else if (player.Combatant is BaseCreature current && IsCandidate(player, current, range))
                 target = current;
             else
             {
