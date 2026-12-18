@@ -1850,33 +1850,48 @@ namespace Server.Custom
             }
             return false;
         }
+        internal sealed class RepairLine
+        {
+            internal Item Gear;
+            internal int Hp, Max, Price;
+            internal Action<int> Restore;
+
+            internal static RepairLine Quote(PlayerMobile owner, Item item, bool automatic)
+            {
+                if (item == null || item.Deleted || item.Parent != owner || item.QuestItem ||
+                    item.Nontransferable || (automatic && item.IsArtifact) ||
+                    !Server.Engines.Craft.Repair.AllowsRepair(item, null)) return null;
+                int hp, max;
+                Action<int> restore;
+                if (item is BaseWeapon w)
+                { hp = w.HitPoints; max = w.MaxHitPoints; restore = v => w.HitPoints = v; }
+                else if (item is BaseArmor a)
+                { hp = a.HitPoints; max = a.MaxHitPoints; restore = v => a.HitPoints = v; }
+                else if (!automatic && item is BaseClothing c)
+                { hp = c.HitPoints; max = c.MaxHitPoints; restore = v => c.HitPoints = v; }
+                else if (!automatic && item is BaseJewel j)
+                { hp = j.HitPoints; max = j.MaxHitPoints; restore = v => j.HitPoints = v; }
+                else if (!automatic && item is BaseTalisman t)
+                { hp = t.HitPoints; max = t.MaxHitPoints; restore = v => t.HitPoints = v; }
+                else return null;
+                if (hp < 0 || max <= hp || (automatic && (max <= 10 || hp * 100L > max * 30L))) return null;
+                long fee = Math.Max(50L, (max - hp) * 5L);
+                if (fee > Int32.MaxValue) return null;
+                return new RepairLine { Gear = item, Hp = hp, Max = max, Price = (int)fee, Restore = restore };
+            }
+        }
+
         private static void RepairOne(PlayerMobile owner, Session session)
         {
             foreach (Item item in new List<Item>(owner.Items))
             {
-                if (item == null || item.Deleted || item.Parent != owner || item.IsArtifact ||
-                    item.QuestItem || item.Nontransferable) continue;
-                int hp, max;
-                Action<int> setHp, setMax;
-                if (item is BaseWeapon weapon)
-                {
-                    hp = weapon.HitPoints; max = weapon.MaxHitPoints;
-                    setHp = v => weapon.HitPoints = v; setMax = v => weapon.MaxHitPoints = v;
-                }
-                else if (item is BaseArmor armor)
-                {
-                    hp = armor.HitPoints; max = armor.MaxHitPoints;
-                    setHp = v => armor.HitPoints = v; setMax = v => armor.MaxHitPoints = v;
-                }
-                else continue;
-                if (max <= 10 || hp <= 0 || hp * 100L > max * 30L) continue;
-                // Paid NPC-style service, not a free bypass of durability loss.
-                int price = Math.Max(50, (max - hp) * 5);
-                if (!Banker.Withdraw(owner, price, false)) { session.Repair = false; owner.SendMessage("자동 수리: 은행 골드 부족으로 중지."); return; }
-                setMax(max - 1);
-                setHp(max - 1);
+                var line = RepairLine.Quote(owner, item, true);
+                if (line == null) continue;
+                if (!Banker.Withdraw(owner, line.Price, false))
+                { session.Repair = false; owner.SendMessage("자동 수리: 은행 골드 부족으로 중지."); return; }
+                line.Restore(line.Max);
                 session.Repairs++;
-                owner.SendMessage("장비 자동 수리: {0} 골드, 최대 내구도 1 감소.", price);
+                owner.SendMessage("장비 자동 수리: {0} 골드, 최대 내구도 유지.", line.Price);
                 return;
             }
         }
@@ -1942,7 +1957,7 @@ namespace Server.Custom
             AddButton(18, 234, 4005, 4007, 8, GumpButtonType.Reply, 0);
             AddLabel(53, 234, c.Repair ? 63 : 1153, "자동 수리 " + (c.Repair ? "켜짐" : "꺼짐"));
             AddLabel(18, 258, 1153, "내구 30% 이하 / 손상당 5G (최소 50G)");
-            AddLabel(18, 280, 1153, "착용 무기·방어구 / 최대 내구도 1 감소");
+            AddLabel(18, 280, 1153, "착용 무기·방어구 / 최대 내구도 유지");
             AddLabel(18, 315, 63, "접속 중 전리품 / 자동 처리 통계");
             AddLabel(18, 338, 1153, String.Format("자동 획득 골드 {0:N0} / 장비 {1:N0}", c.Gold, c.Gear));
             AddLabel(18, 360, 1153, String.Format("일반 아티팩트 {0:N0} / 판매 {1:N0}", c.Artifacts, c.Sold));

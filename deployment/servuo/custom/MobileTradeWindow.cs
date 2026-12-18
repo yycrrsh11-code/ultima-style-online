@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Server.Gumps;
 using Server.Items;
 using Server.Network;
+using RepairLine = Server.Custom.Convenience.RepairLine;
 
 namespace Server.Mobiles
 {
@@ -239,6 +240,99 @@ namespace Server.Mobiles
             }
         }
 
+        private sealed class SmithGump : Gump
+        {
+            private readonly Order order;
+            private readonly List<RepairLine> lines = new List<RepairLine>();
+            private readonly long cost;
+            private readonly int page;
+            private const int PerPage = 5;
+            private bool used;
+
+            private static bool Ready(Order o)
+            {
+                return o.Vendor is Blacksmith && !o.Review && o.Valid() && o.Owner.InRange(o.Vendor, 4) &&
+                    !o.Owner.Warmode && o.Owner.Combatant == null && DateTime.UtcNow < o.Expires;
+            }
+
+            public static void Show(Order o)
+            {
+                if (!Ready(o))
+                { o.Owner.SendMessage("전투 모드를 끄고 대장장이 4칸 안에서 다시 시도하세요."); return; }
+                o.Owner.CloseGump(typeof(SmithGump));
+                o.Owner.SendGump(new SmithGump(o, 0));
+            }
+
+            private SmithGump(Order o, int number) : base(8, 8)
+            {
+                order = o;
+                page = number;
+                foreach (Item item in o.Owner.Items)
+                {
+                    var line = RepairLine.Quote(o.Owner, item, false);
+                    if (line == null) continue;
+                    lines.Add(line);
+                    cost += line.Price;
+                }
+                int pages = Math.Max(1, (lines.Count + PerPage - 1) / PerPage);
+                AddPage(0);
+                AddBackground(0, 0, 360, 370, 5054);
+                AddLabel(16, 12, 63, "착용 장비 일괄수리   " + (page + 1) + "/" + pages);
+                AddLabel(16, 41, 1153, "손상 1당 5G · 장비당 최소 50G");
+                AddLabel(16, 64, 63, "최대 내구도 유지 · 가방 속 장비 제외");
+                if (lines.Count == 0) AddLabel(20, 124, 1153, "수리할 착용 장비가 없습니다.");
+                for (int i = 0; i < PerPage && page * PerPage + i < lines.Count; ++i)
+                {
+                    var line = lines[page * PerPage + i];
+                    int y = 96 + i * 30;
+                    AddLabelCropped(16, y, 132, 25, 1153, line.Gear.Name ?? line.Gear.GetType().Name);
+                    AddLabel(149, y, 63, line.Hp + "/" + line.Max);
+                    AddLabel(252, y, 1153, line.Price.ToString("N0") + " G");
+                }
+                AddLabel(16, 246, 63, "전체 " + lines.Count + "개 · 은행 결제 " + cost.ToString("N0") + " G");
+                if (page > 0) Button(16, 277, 2, "이전");
+                if (page + 1 < pages) Button(118, 277, 3, "다음");
+                Button(16, 319, 1, "상점으로");
+                if (cost > 0 && cost <= Int32.MaxValue) Button(183, 319, 4, "전체 수리 확정");
+            }
+
+            private void Button(int x, int y, int id, string caption)
+            {
+                AddButton(x, y, 4005, 4007, id, GumpButtonType.Reply, 0);
+                AddLabel(x + 34, y, 1153, caption);
+            }
+
+            public override void OnResponse(NetState sender, RelayInfo info)
+            {
+                var p = order.Owner;
+                if (used || sender == null || sender != p.NetState || !sender.Running || sender.Mobile != p) return;
+                used = true;
+                int id = info.ButtonID;
+                if (id == 0) return;
+                if (!Ready(order)) { p.SendMessage("수리 요청이 만료됐습니다. 대장장이에게 다시 요청하세요."); return; }
+                if (id == 1) { order.Show(); return; }
+                int n = 0;
+                foreach (Item item in p.Items)
+                {
+                    var fresh = RepairLine.Quote(p,item,false);
+                    if (fresh == null) continue;
+                    if (n >= lines.Count || lines[n].Gear != item || lines[n].Hp != fresh.Hp ||
+                        lines[n].Max != fresh.Max || lines[n].Price != fresh.Price)
+                    { p.SendMessage("장비 상태가 바뀌었습니다. 다시 확인하세요."); Show(order); return; }
+                    ++n;
+                }
+                if (n != lines.Count) { p.SendMessage("수리 대상이 변경됐습니다."); Show(order); return; }
+                if ((id == 2 && page > 0) || (id == 3 && (page + 1) * PerPage < n))
+                { p.SendGump(new SmithGump(order, page + (id == 2 ? -1 : 1))); return; }
+                if (id != 4 || cost <= 0 || cost > Int32.MaxValue) return;
+                if (!Banker.Withdraw(p, (int)cost, false))
+                { p.SendMessage("은행 골드가 부족해 수리하지 않았습니다."); return; }
+                foreach (var line in lines) line.Restore(line.Max);
+                Server.Custom.Convenience.Get(p).Repairs += n;
+                p.SendMessage("착용 장비 {0}개 수리 완료. 은행에서 {1:N0} 골드 결제, 최대 내구도 유지.", n, cost);
+            }
+        }
+
         private readonly Order order;
         private readonly List<int> visible = new List<int>();
         private readonly int pages;
@@ -255,7 +349,8 @@ namespace Server.Mobiles
             order = o;
             int w = Widths[o.Size], h = Heights[o.Size];
             bool bulkButton = !o.Buying && o.GeneralStore && !o.Review;
-            if (bulkButton || o.Bulk) h += 38;
+            bool smithButton = o.Vendor is Blacksmith && !o.Review;
+            if (bulkButton || o.Bulk || smithButton) h += 38;
             int step = o.Size == 0 ? 45 : o.Size == 1 ? 49 : 51;
             int per = o.Size == 2 ? 5 : 4;
             var indices = new List<int>();
@@ -296,7 +391,12 @@ namespace Server.Mobiles
                 else AddButton(w - 46, y + 8, 4005, 4007, 100 + i, GumpButtonType.Reply, 0);
             }
             int foot = h - 121;
-            if (bulkButton)
+            if (smithButton)
+            {
+                ActionButton(13, foot - 38, 9, "일괄수리");
+                AddLabel(133, foot - 37, 63, "착용 장비 · 최대 내구도 유지");
+            }
+            else if (bulkButton)
             {
                 ActionButton(13, foot - 38, 8, "일괄판매");
                 AddLabel(133, foot - 37, 63, "소모품 보호 · 최대 99묶음");
@@ -327,6 +427,7 @@ namespace Server.Mobiles
             if (id == 0) return;
             if (!o.Valid() || DateTime.UtcNow >= o.Expires)
             { o.Owner.SendMessage("상점이 만료되었거나 거래 범위를 벗어났습니다. 다시 열어주세요."); return; }
+            if (id == 9 && o.Vendor is Blacksmith && !o.Review) { SmithGump.Show(o); return; }
             if (id == 2)
             {
                 o.Size = (o.Size + 1) % 3;

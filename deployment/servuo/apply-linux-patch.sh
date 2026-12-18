@@ -44,6 +44,45 @@ def replace_all(path, old, new):
         raise SystemExit(f'expected source text not found: {path}: {old!r}')
     write_text(p, text.replace(old_text, new_text))
 
+# Preserve maximum durability during repairs and normal wear.
+def protect_durability():
+    import re
+    marker = '// ServUO mobile: preserve maximum durability'
+    def remove_branch(source, pattern, expected, count):
+        matches = list(re.finditer(pattern, source, flags=re.M))
+        if len(matches) != count:
+            raise SystemExit('Unexpected durability source: ' + expected)
+        for m in reversed(matches):
+            pos = m.end()
+            depth = 1
+            while pos < len(source) and depth:
+                depth += (source[pos] == '{') - (source[pos] == '}')
+                pos += 1
+            if depth or expected not in source[m.end():pos]:
+                raise SystemExit('Unexpected durability branch: ' + expected)
+            source = source[:m.start()] + m.group(1) + marker + source[pos:]
+        return source
+    repair = root / 'Scripts/Services/Craft/Core/Repair.cs'
+    src = read_text(repair)
+    if marker not in src:
+        src = remove_branch(src, r'^([ \t]*)if \(CheckWeaken\(from, skill, [^\n]+\)\)\s*\{', 'MaxHitPoints -= toWeaken;', 5)
+        src, n = re.subn(r'int toWeaken = 0;\s*if \(Core.AOS\)\s*\{[^{}]+\}\s*else if \(skill != SkillName.Tailoring\)\s*\{[^{}]+\}', 'int toWeaken = 0;', src)
+        if n != 5:
+            raise SystemExit('Unexpected repair penalties')
+        write_text(repair, src)
+    for part in ('Weapons/BaseWeapon', 'Armor/BaseArmor', 'Clothing/BaseClothing', 'Jewelry/BaseJewel'):
+        file = root / ('Scripts/Items/Equipment/' + part + '.cs')
+        src = read_text(file)
+        if marker in src:
+            continue
+        if part == 'Weapons/BaseWeapon':
+            src = remove_branch(src, r'^([ \t]*)else if \(m_MaxHits > 0\)\s*\{(?=\s*MaxHitPoints--;)', 'MaxHitPoints--;', 1)
+        else:
+            src = remove_branch(src, r'^([ \t]*)if \(wear > 0\)\s*\{(?=\s*if \(m_MaxHitPoints > wear\))', 'MaxHitPoints -= wear;', 1)
+        write_text(file, src)
+
+protect_durability()
+
 def set_player_caps():
     p = root / 'Config/PlayerCaps.cfg'
     text = read_text(p)
