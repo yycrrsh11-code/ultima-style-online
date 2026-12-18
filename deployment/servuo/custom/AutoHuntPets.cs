@@ -1536,7 +1536,7 @@ namespace Server.Mobiles
             if (!ActiveOwner(owner.NetState, owner) || !owner.Alive || !owner.Warmode ||
                 owner.Hidden || owner.Frozen || owner.Paralyzed || owner.Map != hunt.Map ||
                 !hunt.Contains(owner.Location) || hunt.Focus != enemy || enemy.Deleted || !enemy.Alive ||
-                hunt.Emergency || hunt.Defending ||
+                hunt.Emergency || hunt.Defending || pet.Spell is Server.Spells.Fourth.GreaterHealSpell ||
                 hunt.Recovering.Contains(pet) || Low(pet, 40) ||
                 pet.Deleted || pet.Map != hunt.Map || pet.IsStabled || pet.IsDeadPet ||
                 pet.Combatant == enemy || pet.ControlTarget == enemy || !hunt.Contains(pet.Location) ||
@@ -1544,6 +1544,58 @@ namespace Server.Mobiles
                   (pet.ControlOrder == OrderType.Follow && pet.ControlTarget == owner)) ||
                 !NextEnemy(owner, enemy, hunt)) return;
             TryApplyPetOrder(owner, 1, unchecked((uint)(int)pet.Serial), unchecked((uint)(int)enemy.Serial));
+        }
+
+        // One shared rescue per owner, independent of pet swaps and hunt toggles.
+        private sealed class RescueCast
+        {
+            public bool Used;
+            public long Next;
+        }
+
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PlayerMobile, RescueCast> RescueCasts =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<PlayerMobile, RescueCast>();
+
+        private static void TryPetGreaterHeal(PlayerMobile owner, AutoHuntSession hunt)
+        {
+            if (!owner.Alive || owner.HitsMax <= 0) return;
+            if (owner.Hits * 100L >= owner.HitsMax * 60L)
+            {
+                if (RescueCasts.TryGetValue(owner, out var previous)) previous.Used = false;
+                return;
+            }
+            if (owner.Hits * 100L > owner.HitsMax * 30L || owner.Followers <= 0 ||
+                owner.Hidden || owner.Poisoned || Server.Items.MortalStrike.IsWounded(owner) ||
+                owner.Map == null || owner.Map == Map.Internal || (hunt != null && hunt.Trip.InTown)) return;
+
+            var rescue = RescueCasts.GetValue(owner, key => new RescueCast());
+            long now = Core.TickCount;
+            if (rescue.Used || now < rescue.Next) return;
+            rescue.Next = now + 1000;
+            BaseCreature healer = null;
+            double best = 0;
+            foreach (Mobile m in owner.AllFollowers)
+            {
+                if (!(m is BaseCreature pet) || pet.Deleted || !pet.Alive || pet.IsDeadPet ||
+                    pet.IsStabled || pet.Summoned || !pet.Controlled || pet.ControlMaster != owner ||
+                    !pet.Commandable || pet.Map != owner.Map || (pet is IMount mount && mount.Rider != null) ||
+                    pet.ControlOrder == OrderType.Stay || pet.ControlOrder == OrderType.Stop ||
+                    Low(pet, 40) || (hunt != null && hunt.Recovering.Contains(pet)) ||
+                    pet.Frozen || pet.Paralyzed || pet.Spell != null || pet.Target != null ||
+                    now < pet.NextSpellTime || pet.Mana < 11 || !pet.InRange(owner, 10) ||
+                    !pet.CanSee(owner) || !pet.InLOS(owner) || !pet.CanBeBeneficial(owner, false, false)) continue;
+                double skill = pet.Skills[SkillName.Magery].Value;
+                if (skill > best) { healer = pet; best = skill; }
+            }
+            if (healer == null) return;
+            var spell = new Server.Spells.Fourth.GreaterHealSpell(healer, null);
+            spell.GetCastSkills(out double minimum, out _);
+            if (best <= minimum) return;
+            spell.InstantTarget = owner;
+            if (!spell.Cast()) return;
+            rescue.Used = true;
+            rescue.Next = now + 60000;
+            owner.SendMessage(0x44, "{0}이(가) 주인에게 상급 치유를 시전합니다.", healer.Name);
         }
 
         // React independently of the owner's weapon, spell, cursor and bandage timers.
@@ -1580,6 +1632,7 @@ namespace Server.Mobiles
                 if (!(m is BaseCreature pet) || pet.Deleted || !pet.Alive || !pet.Controlled ||
                     pet.ControlMaster != owner || !pet.Commandable || pet.AIObject == null ||
                     pet.IsDeadPet || pet.IsStabled || pet.Summoned || pet.Map != owner.Map ||
+                    pet.Spell is Server.Spells.Fourth.GreaterHealSpell ||
                     (pet is IMount mount && mount.Rider != null) || !owner.InRange(pet, 14) ||
                     Low(pet, 40) || (hunt != null && (hunt.Recovering.Contains(pet) || !hunt.Contains(pet.Location))) ||
                     !(pet.ControlOrder == OrderType.None || pet.ControlOrder == OrderType.Attack ||
@@ -1614,6 +1667,7 @@ namespace Server.Mobiles
                 if (hunt == null && !manualDue && owner.Followers <= 0) continue;
                 try
                 {
+                    TryPetGreaterHeal(owner, hunt);
                     if (hunt != null)
                     {
                         if (hunt.Trip.InTown) { SupplyReturn(owner, hunt); continue; }
