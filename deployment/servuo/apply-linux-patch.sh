@@ -475,4 +475,11 @@ test -s "$PATCH_TMP/MobilePetTraining.cs"
 python3 "$PATCH_TMP/pet_training_mobile_patch.py" "$SERVUO_DIR" --apply
 install -m 0644 "$PATCH_TMP/MobilePetTraining.cs" "$SERVUO_DIR/Scripts/Custom/MobilePetTraining.cs"
 
+# Mobile mastery: native spells, automatic skill-based volumes, and server-only menu.
+curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/custom/MobileMastery.cs" -o "$PATCH_TMP/MobileMastery.cs"
+curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/mastery_mobile_patch.py" -o "$PATCH_TMP/mastery_mobile_patch.py"
+test -s "$PATCH_TMP/MobileMastery.cs"
+python3 "$PATCH_TMP/mastery_mobile_patch.py" "$SERVUO_DIR" --apply
+install -m 0644 "$PATCH_TMP/MobileMastery.cs" "$SERVUO_DIR/Scripts/Custom/MobileMastery.cs"
+
 echo "ServUO Linux compatibility patch applied to $SERVUO_DIR"
