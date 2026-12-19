@@ -117,6 +117,37 @@ public class ClientRunner : MonoBehaviour
 
 	private int lastScreenWidth;
 	private int lastScreenHeight;
+	private bool applicationPaused;
+	private bool keepingGameScreenAwake;
+	private int previousSleepTimeout;
+
+	private void UpdateGameScreenSleep()
+	{
+		// Keep the display awake only while the mobile client is actually in the world.
+		// Restore the previous timeout instead of changing system-wide settings.
+		bool shouldKeepAwake = Application.isMobilePlatform && isActiveAndEnabled &&
+			!applicationPaused && Client.Game?.Scene is GameScene && NetClient.Socket.IsConnected;
+		if (shouldKeepAwake)
+		{
+			if (keepingGameScreenAwake)
+				return;
+			previousSleepTimeout = Screen.sleepTimeout;
+			Screen.sleepTimeout = SleepTimeout.NeverSleep;
+			keepingGameScreenAwake = true;
+		}
+		else
+		{
+			RestoreGameScreenSleep();
+		}
+	}
+
+	private void RestoreGameScreenSleep()
+	{
+		if (!keepingGameScreenAwake)
+			return;
+		Screen.sleepTimeout = previousSleepTimeout;
+		keepingGameScreenAwake = false;
+	}
 	
 	public Action<string> OnError;
 	public Action OnExiting;
@@ -154,6 +185,7 @@ public class ClientRunner : MonoBehaviour
 
 	private void OnDisable()
 	{
+		RestoreGameScreenSleep();
 		if (modifierKeyButtonsParent != null)
 		{
 			modifierKeyButtonsParent.SetActive(false);
@@ -325,6 +357,7 @@ public class ClientRunner : MonoBehaviour
 
 	private void Update()
 	{
+		UpdateGameScreenSleep();
 		if (Client.Game == null)
 			return;
 
@@ -405,6 +438,8 @@ public class ClientRunner : MonoBehaviour
 
 	private void OnApplicationPause(bool paused)
 	{
+		applicationPaused = paused;
+		UpdateGameScreenSleep();
 		if (paused)
 		{
 			Client.Game?.UO?.World?.AutoHuntManager?.CancelManualAttackSpell();
@@ -572,6 +607,7 @@ public class ClientRunner : MonoBehaviour
 
     private void OnSceneChanged()
     {
+	    UpdateGameScreenSleep();
 	    landscapeShortcuts.Clear();
 	    portraitShortcuts.Clear();
 	    ApplyScalingFactor();
@@ -627,8 +663,14 @@ public class ClientRunner : MonoBehaviour
 	    Client.Game.Batcher.scale = scale;
     }
 
+    private void OnApplicationQuit()
+    {
+	    RestoreGameScreenSleep();
+    }
+
     private void OnGameExiting(object sender, EventArgs e)
     {
+	    RestoreGameScreenSleep();
 	    Client.Game.UnloadContent();
 	    Client.Game.Dispose();
 	    OnExiting?.Invoke();
