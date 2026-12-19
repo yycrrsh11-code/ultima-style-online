@@ -172,6 +172,7 @@ namespace Server.Mobiles
                 owner=p; page=Math.Max(0,Math.Min(2,n)); details=detail;
                 AddPage(0); AddBackground(0,0,340,424,5054);
                 AddLabel(18,12,63,"마스터리 / "+School(p.Skills.CurrentMastery));
+                AddLabel(18,394,63,"순수 마법: " + MobilePureMage.Status(p));
                 Button(18,42,1,Enabled(p) ? "자동 사용 ON" : "자동 사용 OFF");
                 Button(205,42,2,detail ? "계열 목록" : "기술 목록");
                 AddLabel(18,72,0x481,"순수 숙련도 90 / 100 / 120 → 1 / 2 / 3단계");

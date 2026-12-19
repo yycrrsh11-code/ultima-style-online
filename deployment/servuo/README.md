@@ -167,3 +167,8 @@ Open the Korean companion-training launcher from the automatic hunting settings,
 ### Mobile mastery
 
 Open server auto-hunt settings → 마스터리 (or `[Mastery`). Native mastery schools unlock from base 90/100/120 skill; earned higher primer volumes are preserved. Select one school outside combat; each school exposes native manual abilities, plus per-character auto switches for the explicitly allow-listed abilities. Automatic use is off until enabled, limited to the server hunter with a current validated enemy, respects spell costs, cooldowns, instruments and weapon conditions, and protects a one-third mana reserve (minimum 15). Targeted bard songs revalidate the exact enemy and hunt immediately before effect execution. Area spells, transformations, targeted support/training menus and queued special moves remain manual. Deploy via apply-linux-patch.sh, then restart using the normal save-safe maintenance procedure; no APK changes.
+
+
+### Pure mage
+
+Magery, Evaluate Intelligence and Meditation base skill minima of 100/110/120 give +20/+30/+40 lower mana cost, +0/+1/+1 faster casting and +1/+2/+3 faster cast recovery for Magery-school spells. Animal taming/lore/veterinary, music/bard skills, offensive weapon skills (including throwing) or tactics at 50+ disable the passive. Resist, focus, wrestling and defensive skills remain allowed. Native equipment caps, inherent armor LMC, Protection penalties, minimum cast/recovery intervals, mana/reagent handling and damage calculations are unchanged. No additional spell damage bonus is granted. View status in the mastery menu or via `[PureMage`.

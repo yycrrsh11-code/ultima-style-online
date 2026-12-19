@@ -482,4 +482,11 @@ test -s "$PATCH_TMP/MobileMastery.cs"
 python3 "$PATCH_TMP/mastery_mobile_patch.py" "$SERVUO_DIR" --apply
 install -m 0644 "$PATCH_TMP/MobileMastery.cs" "$SERVUO_DIR/Scripts/Custom/MobileMastery.cs"
 
+# Skill-based pure mage; preserve native casting and equipment limits.
+curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/custom/MobilePureMage.cs" -o "$PATCH_TMP/MobilePureMage.cs"
+curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/pure_mage_patch.py" -o "$PATCH_TMP/pure_mage_patch.py"
+test -s "$PATCH_TMP/MobilePureMage.cs"
+python3 "$PATCH_TMP/pure_mage_patch.py" "$SERVUO_DIR" --apply
+install -m 0644 "$PATCH_TMP/MobilePureMage.cs" "$SERVUO_DIR/Scripts/Custom/MobilePureMage.cs"
+
 echo "ServUO Linux compatibility patch applied to $SERVUO_DIR"
