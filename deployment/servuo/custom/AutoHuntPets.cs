@@ -565,6 +565,7 @@ namespace Server.Mobiles
                     LastAutoRecoveredCorpse.Remove(owner.Serial);
                     continue;
                 }
+                PackBackpackReagents(owner);
                 if (owner.Hidden || owner.Map == null || owner.Map == Map.Internal ||
                     owner.Backpack == null || owner.Holding != null || owner.HasTrade ||
                     owner.Spell != null || owner.Target != null) continue;
@@ -586,6 +587,45 @@ namespace Server.Mobiles
             {
                 _nextLootSlowLog = Core.TickCount + 60000;
                 Console.WriteLine("AutoLootPerf: sweep took {0} ms.", watch.ElapsedMilliseconds);
+            }
+        }
+
+        private static bool IsAutoPackedReagent(Item item)
+        {
+            if (item == null || item.Deleted) return false;
+            Type type = item.GetType();
+            return Array.IndexOf(Loot.RegTypes, type) >= 0 || Array.IndexOf(NecroRegTypes, type) >= 0;
+        }
+
+        private static Bag FindReagentPouch(PlayerMobile owner)
+        {
+            if (owner?.Backpack == null) return null;
+            foreach (Item item in owner.Backpack.Items)
+                if (item is Bag bag && !bag.Deleted && bag.Name == "시약 주머니") return bag;
+            return null;
+        }
+
+        // Keep ordinary and necromancy reagents together without changing their
+        // native stack types. This runs after loot and also catches purchases
+        // from the classic vendor window.
+        internal static void PackBackpackReagents(PlayerMobile owner)
+        {
+            if (owner?.Backpack == null || owner.Backpack.Deleted) return;
+            Bag pouch = FindReagentPouch(owner);
+            List<Item> reagents = new List<Item>();
+            foreach (Item item in new List<Item>(owner.Backpack.Items))
+                if (item != null && item.Parent == owner.Backpack && IsAutoPackedReagent(item)) reagents.Add(item);
+            if (reagents.Count == 0) return;
+            if (pouch == null)
+            {
+                pouch = new Bag { Name = "시약 주머니", Hue = 0x48E };
+                owner.Backpack.DropItem(pouch);
+                if (pouch.Parent != owner.Backpack) { pouch.Delete(); return; }
+            }
+            foreach (Item reagent in reagents)
+            {
+                if (reagent.Deleted || reagent.Parent != owner.Backpack) continue;
+                pouch.DropItem(reagent);
             }
         }
 

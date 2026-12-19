@@ -198,6 +198,7 @@ namespace Server.Mobiles
                 }
                 bool accepted = Buying ? Vendor.OnBuyItems(Owner, buy) : Vendor.OnSellItems(Owner, sell);
                 if (!accepted) Owner.SendMessage("거래하지 못했습니다. 골드와 가방을 확인하세요.");
+                else if (Buying) AutoHuntPets.PackBackpackReagents(Owner);
                 // Fetch fresh stock after the native transaction has completed.
                 if (fresh.Valid()) Open(Vendor, Owner, Buying);
             }
