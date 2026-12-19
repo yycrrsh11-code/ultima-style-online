@@ -579,7 +579,9 @@ namespace Server.Custom
                 xml.SequentialSpawn >= 0 || (!IsOrdinaryDungeon(xml.Map, xml.X, xml.Y, xml.Z, xml.SpawnObjects) &&
                 !IsHavenMine(xml.Map, xml.UniqueId, xml.SpawnObjects))) return;
             bool haven = HavenMineIds.Contains(row.Id) && row.Map == Map.Trammel;
-            TimeSpan min = TimeSpan.FromMinutes(haven ? 5 : 2), max = TimeSpan.FromMinutes(haven ? 7 : 3);
+            // Operator rule: every ordinary dungeon spawn, including Haven,
+            // uses a fixed one-minute respawn.
+            TimeSpan min = TimeSpan.FromMinutes(1), max = TimeSpan.FromMinutes(1);
             if (xml.MinDelay == min && xml.MaxDelay == max) return;
             if (xml.MaxDelay < min) xml.MaxDelay = max;
             xml.MinDelay = min;
@@ -713,9 +715,8 @@ namespace Server.Custom
                                     dungeon = false;
                                 else
                                 {
-                                    bool haven = map == Map.Trammel && HavenMineIds.Contains(id.ToString());
-                                    row["MinDelay"].InnerText = haven ? "5" : "2";
-                                    row["MaxDelay"].InnerText = haven ? "7" : "3";
+                                    row["MinDelay"].InnerText = "1";
+                                    row["MaxDelay"].InnerText = "1";
                                     row["DelayInSec"].InnerText = "False";
                                 }
                             }

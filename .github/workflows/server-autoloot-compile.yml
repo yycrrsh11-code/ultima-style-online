@@ -63,6 +63,7 @@ jobs:
           python -m unittest discover -s deployment/servuo/tests -p test_necro_mage_rescue.py
           python -m unittest discover -s deployment/servuo/tests -p test_zero_ranged_bard_stats_rescue.py
           python -m unittest discover -s deployment/servuo/tests -p test_keep_healing_unlimited_rescue.py
+          python -m unittest discover -s deployment/servuo/tests -p test_spawn_and_necro_hunt.py
           python -m unittest discover -s deployment/servuo/tests -p test_update_safety.py
           python deployment/servuo/taming_guard_patch.py upstream --apply
           python deployment/servuo/taming_guard_patch.py upstream --apply
