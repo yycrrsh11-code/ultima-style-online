@@ -330,6 +330,17 @@ def apply(root):
             s = s.replace(LEGACY_CAPACITY_BANK, new, 1)
         elif s.count(old) == 1:
             s = s.replace(old, new, 1)
+        elif name.endswith("/BankerGump.cs") and "장비 옵션 조회" in s:
+            # Existing VPS builds may already contain a different bank-menu
+            # variant. Reuse its existing button and GearView action instead
+            # of requiring one exact upstream layout.
+            s = s.replace("장비 옵션 조회", "장비 최적화", 1)
+            if "User.SendGump(new GearView(this,bank));" in s:
+                s = s.replace("User.SendGump(new GearView(this,bank));", "BankGearOptimizer.Open(User);", 1)
+            elif "User.SendGump(new GearView(this, bank));" in s:
+                s = s.replace("User.SendGump(new GearView(this, bank));", "BankGearOptimizer.Open(User);", 1)
+            else:
+                raise RuntimeError("Existing bank gear button action was not recognized")
         else:
             raise RuntimeError("Unexpected bank menu layout: " + name)
         pending[p] = (raw, s)
