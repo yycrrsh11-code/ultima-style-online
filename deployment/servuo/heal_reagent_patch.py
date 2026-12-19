@@ -1,4 +1,4 @@
-"""Consume one of the eight ordinary Magery reagents per reagent-requiring cast.
+"""Consume one pooled reagent for Magery and Necromancy casts.
 Migrate both the Heal-only and native-total pooled patches; preserve NPC, scroll, SpellStone, LRC,
 arcane charge fallback and other magic schools. Apply idempotently.
 """
@@ -8,6 +8,7 @@ from pathlib import Path
 OLD_MARKER = "// UltimaStyle: one reagent for Heal and Greater Heal."
 POOLED_MARKER = "// UltimaStyle: pooled eight Magery reagents; native total cost."
 MARKER = "// UltimaStyle: one of eight Magery reagents per cast."
+COMBINED_MARKER = "// UltimaStyle: one pooled reagent for Magery and Necromancy."
 ANCHOR = "if (pack.ConsumeTotal(m_Info.Reagents, m_Info.Amounts) == -1)"
 OLD_BLOCK = """// UltimaStyle: one reagent for Heal and Greater Heal.
 			if (this is Server.Spells.First.HealSpell || this is Server.Spells.Fourth.GreaterHealSpell)
@@ -70,6 +71,28 @@ BLOCK = """// UltimaStyle: one of eight Magery reagents per cast.
 
 			"""
 
+COMBINED_BLOCK = """// UltimaStyle: one pooled reagent for Magery and Necromancy.
+			if (this is MagerySpell || this is NecromancerSpell)
+			{
+				if (m_Info.Amounts.Sum() <= 0)
+					return m_Info.Amounts.Sum() == 0;
+
+				Type[] pool = this is NecromancerSpell
+					? new Type[] { Reagent.BatWing, Reagent.GraveDust, Reagent.DaemonBlood,
+						Reagent.NoxCrystal, Reagent.PigIron }
+					: new Type[] { Reagent.BlackPearl, Reagent.Bloodmoss, Reagent.Garlic,
+						Reagent.Ginseng, Reagent.MandrakeRoot, Reagent.Nightshade,
+						Reagent.SpidersSilk, Reagent.SulfurousAsh };
+				foreach (Type reagent in pool)
+				{
+					if (pack.ConsumeTotal(reagent, 1))
+						return true;
+				}
+				return false;
+			}
+
+			"""
+
 def apply(root):
     path = root / "Scripts/Spells/Base/Spell.cs"
     raw = path.read_bytes()
@@ -87,10 +110,17 @@ def apply(root):
             if previous + ANCHOR not in normalized:
                 raise SystemExit("Unexpected existing reagent patch: " + marker)
             normalized = normalized.replace(previous + ANCHOR, ANCHOR, 1)
+    if COMBINED_MARKER in normalized:
+        if COMBINED_BLOCK + ANCHOR not in normalized:
+            raise SystemExit("Unexpected existing combined reagent patch")
+        print("Magery and Necromancy: one pooled reagent per cast already applied")
+        return
     if MARKER in normalized:
         if BLOCK + ANCHOR not in normalized:
             raise SystemExit("Unexpected existing one-reagent patch")
-        print("One-reagent Magery patch already applied")
+        normalized = normalized.replace(BLOCK + ANCHOR, COMBINED_BLOCK + ANCHOR, 1)
+        path.write_bytes(normalized.replace("\n", newline).encode("utf-8-sig" if bom else "utf-8"))
+        print("Upgraded one-reagent patch: Magery and Necromancy")
         return
     start = normalized.index("public virtual bool ConsumeReagents()")
     end = normalized.index("public virtual double GetInscribeSkill", start)
@@ -98,9 +128,9 @@ def apply(root):
     for guard in ("!m_Caster.Player", "m_Scroll != null", "AosAttribute.LowerRegCost", "pack == null", ANCHOR):
         if guard not in method:
             raise SystemExit("Missing native guard: " + guard)
-    normalized = normalized.replace(ANCHOR, BLOCK + ANCHOR, 1)
+    normalized = normalized.replace(ANCHOR, COMBINED_BLOCK + ANCHOR, 1)
     path.write_bytes(normalized.replace("\n", newline).encode("utf-8-sig" if bom else "utf-8"))
-    print("Magery: one of eight reagents per cast; other schools unchanged")
+    print("Magery and Necromancy: one pooled reagent per cast; other schools unchanged")
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
