@@ -293,7 +293,7 @@ def gear_menu(src):
             raise RuntimeError("Bank menu insertion point changed")
         src = src.replace(before, addition + before, 1)
     insert('            AddButton(20, 400,', """            AddButton(215, 400, 4005, 4007, 12, GumpButtonType.Reply, 0);
-            AddLabel(250, 400, 63, "장비 옵션 조회");
+            AddLabel(250, 400, 63, "장비 최적화");
 """)
     insert('            if (button >= 8', """            if (button == 12)
             {
@@ -301,7 +301,7 @@ def gear_menu(src):
                 if (bank == null || bank.Deleted || bank.Owner != User ||
                     !ReferenceEquals(User.FindBankNoCreate(), bank)) return;
                 User.CloseGump(typeof(GearView));
-                User.SendGump(new GearView(this,bank));
+                BankGearOptimizer.Open(User);
                 return;
             }
 """)
