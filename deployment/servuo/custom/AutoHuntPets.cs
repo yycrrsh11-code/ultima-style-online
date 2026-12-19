@@ -1307,7 +1307,7 @@ namespace Server.Mobiles
         {
             if (!AutoDiscordance.Profile(p).Allows(22) || h.Emergency || h.Defending || h.Retreating ||
                 h.Trip.GatherUntil!=0 || h.Recovering.Count!=0 || p.Combatant!=null || p.Poisoned ||
-                Low(p,60) || p.ManaMax<=0 || p.Mana*100L>=p.ManaMax*85L ||
+                p.Hits*100L<=Math.Max(1,p.HitsMax)*60L || p.ManaMax<=0 || p.Mana*100L>=p.ManaMax*85L ||
                 p.Skills[SkillName.Meditation].Value<=0 || p.Spell!=null || p.Target!=null ||
                 BandageContext.GetContext(p)!=null || AutoDiscordance.HasPendingPetCare(p) ||
                 HasPlayerCombat(p) || !Meditation.CheckOkayHolding(p.FindItemOnLayer(Layer.OneHanded)) ||
@@ -1340,7 +1340,9 @@ namespace Server.Mobiles
                 !pet.Summoned && !pet.IsDeadPet && !pet.IsStabled && pet.Commandable &&
                 pet.AIObject!=null && pet.Map==p.Map && p.InRange(pet,14) && h.Contains(pet.Location) &&
                 !(pet is IMount mount && mount.Rider!=null) && !h.Recovering.Contains(pet) &&
-                pet.Combatant is not PlayerMobile &&
+                !(pet.Combatant is PlayerMobile) &&
+                !(pet.Combatant is BaseCreature rival && rival.GetMaster() is PlayerMobile && rival.GetMaster()!=p) &&
+                !(pet.ControlTarget is PlayerMobile other && other!=p) &&
                 (pet.ControlOrder==OrderType.Guard || pet.ControlOrder==OrderType.Attack ||
                  pet.ControlOrder==OrderType.Follow && pet.ControlTarget==p);
         }
@@ -1392,7 +1394,7 @@ namespace Server.Mobiles
             if (now<h.NextSupport || h.Emergency || h.Retreating || h.Trip.GatherUntil!=0 ||
                 !p.Alive || !p.Warmode || p.Hidden || p.Frozen || p.Paralyzed || HasPlayerCombat(p) ||
                 !AutoDiscordance.Profile(p).Allows(9) || !RearSupport(p,h,pet) ||
-                !Low(tank,60) || Low(p,30) || tank.Poisoned || MortalStrike.IsWounded(tank) ||
+                !Low(tank,60) || p.Hits*100L<=Math.Max(1,p.HitsMax)*30L || tank.Poisoned || MortalStrike.IsWounded(tank) ||
                 pet.Frozen || pet.Paralyzed || pet.Spell!=null || pet.Target!=null ||
                 now<pet.NextSpellTime || pet.Mana<25 || !pet.InRange(tank,10) ||
                 !pet.CanSee(tank) || !pet.InLOS(tank) || !pet.CanBeBeneficial(tank,false,false)) return;
