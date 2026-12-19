@@ -118,10 +118,11 @@ def apply(root, write):
                     Caster.Target = new InternalTarget(this);""")
 
     hunt = "Scripts/Custom/AutoHuntPets.cs"
-    edit(hunt, '                AddLabel(18,412,63,"현재 상태  " + AutoHuntPets.HuntStatus(p));', '''                AddLabel(18,412,63,"현재 상태  " + AutoHuntPets.HuntStatus(p));
-                Button(180, 375, 27, "마스터리");''')
-    edit(hunt, "                    case 26: MobilePetTraining.Open(owner); return;\n                    default: return;", """                    case 26: MobilePetTraining.Open(owner); return;
+    edit(hunt, '                AddLabel(18,448,63,"현재 상태  " + AutoHuntPets.HuntStatus(p));', '''                AddLabel(18,448,63,"현재 상태  " + AutoHuntPets.HuntStatus(p));
+                Button(180, 410, 27, "마스터리");''')
+    edit(hunt, "                    case 26: MobilePetTraining.Open(owner); return;\n                    case 28: f.LootMode = (f.LootMode + 1) % 4; break;\n                    default: return;", """                    case 26: MobilePetTraining.Open(owner); return;
                     case 27: MobileMastery.Open(owner); return;
+                    case 28: f.LootMode = (f.LootMode + 1) % 4; break;
                     default: return;""")
     edit(hunt, "                        int requiredVolume = MasteryInfo.GetVolume(info.SpellID, info.MasterySkill);\n", "                        // Mastery volume is effectiveness, not an individual spell unlock.\n")
     edit(hunt, "MasteryInfo.HasLearned(owner, info.MasterySkill, requiredVolume)", "MasteryInfo.HasLearned(owner, info.MasterySkill)")

@@ -987,6 +987,64 @@ namespace Server.Mobiles
                 (owner.Backpack == null || owner.Backpack.GetAmount(bow.AmmoType) == 0);
         }
 
+        private static void BeginRetreat(PlayerMobile owner, AutoHuntSession session, string reason)
+        {
+            if (session.Retreating) return;
+            session.Retreating = true;
+            session.Emergency = true;
+            session.RetreatUntil = Core.TickCount + 20000;
+            session.NextRetreatAttempt = 0;
+            session.Focus = null;
+            owner.Combatant = null;
+            owner.Warmode = false;
+            owner.SendMessage(reason);
+        }
+
+        // A state effect never competes with an offensive action. Poison and
+        // bleeding are handed to native cure/bandage paths; immobilization and
+        // healing-block effects hold combat until the player is safe again.
+        private static bool RecoverFromStatus(PlayerMobile owner, AutoHuntSession session, long now)
+        {
+            bool poison=owner.Poisoned;
+            bool bleeding=BleedAttack.IsBleeding(owner);
+            bool immobilized=owner.Frozen || owner.Paralyzed;
+            bool healingBlocked=MortalStrike.IsWounded(owner) && owner.HitsMax > 0 &&
+                owner.Hits * 100L <= owner.HitsMax * Math.Max(50,AutoDiscordance.Profile(owner).Self + 10L);
+            if (!poison && !bleeding && !immobilized && !healingBlocked)
+            {
+                session.StatusSince=0;
+                return false;
+            }
+            if (session.StatusSince==0) session.StatusSince=now;
+            session.Focus=null;
+            if (owner.Combatant is BaseCreature) owner.Combatant=null;
+            if (immobilized)
+            {
+                Diagnose(session,"마비·동결: 공격 중단",now);
+                if (owner.HitsMax > 0 && owner.Hits * 100L <= owner.HitsMax *
+                    (long)AutoDiscordance.Profile(owner).Return)
+                    BeginRetreat(owner,session,"마비·동결 위험: 공격을 중단하고 후퇴합니다.");
+                return true;
+            }
+            if (poison && session.Mage && MageCare(owner,session,now))
+            {
+                Diagnose(session,"중독: 해독 우선",now);
+                return true;
+            }
+            if ((bleeding || !session.Mage) && AutoDiscordance.Stabilize(owner))
+            {
+                Diagnose(session,bleeding ? "출혈: 지혈 우선" : "상태 회복 우선",now);
+                return true;
+            }
+            if (healingBlocked) Diagnose(session,"치유 차단: 공격 중단",now);
+            else if (poison) Diagnose(session,"중독: 해독 대기",now);
+            else Diagnose(session,"출혈: 지혈 대기",now);
+            if (owner.HitsMax > 0 && owner.Hits * 100L <= owner.HitsMax *
+                (long)AutoDiscordance.Profile(owner).Return && now-session.StatusSince >= 1500)
+                BeginRetreat(owner,session,"상태이상 위기: 공격을 중단하고 후퇴합니다.");
+            return true;
+        }
+
         private static bool StopIfNeeded(NetState state, PlayerMobile owner, AutoHuntSession session, bool petDanger = false)
         {
             bool retreat = petDanger || AutoDiscordance.ShouldReturn(owner);
@@ -994,17 +1052,8 @@ namespace Server.Mobiles
             if (session.ServerMode && (retreat || session.Retreating))
             {
                 if (!session.Retreating)
-                {
-                    session.Retreating = true;
-                    session.Emergency = true;
-                    session.RetreatUntil = Core.TickCount + 20000;
-                    session.NextRetreatAttempt = 0;
-                    session.Focus = null;
-                    owner.Combatant = null;
-                    owner.Warmode = false;
-                    owner.SendMessage(petDanger ? "펫 위급: 안전한 곳으로 후퇴하고 귀환합니다." :
+                    BeginRetreat(owner,session,petDanger ? "펫 위급: 안전한 곳으로 후퇴하고 귀환합니다." :
                         "체력 위급: 공격을 중단하고 안전한 곳으로 후퇴합니다.");
-                }
                 RetreatTick(owner,session);
                 return true;
             }
@@ -1283,10 +1332,31 @@ namespace Server.Mobiles
         private static string SpellKey(BaseCreature foe,int id)
         { return foe.GetType().FullName + ":" + id; }
 
+        // Direct spell results learn the exact spell; this second, smaller table
+        // lets Fireball teach Flame Strike (and Lightning teach Energy Bolt) on
+        // the same monster type without pretending that their base damage matches.
+        private static int SpellElement(int id)
+        {
+            if (id == ArrowSpell || id == Fireball || id == FlameStrike || id == Explosion) return 1; // fire
+            if (id == Lightning || id == EnergyBolt) return 2; // energy
+            if (id == MindBlast) return 3; // cold
+            return 0;
+        }
+
+        private static string ElementKey(BaseCreature foe,int id)
+        { return foe.GetType().FullName + ":e" + SpellElement(id); }
+
         private static double LearnedScale(AutoHuntSession h,BaseCreature foe,int id,long now)
         {
             return h.LearnedSpells.TryGetValue(SpellKey(foe,id),out var row) && row.Count >= 2 && now < row.Until
                 ? Math.Max(.35,Math.Min(2.5,row.Value)) : 1;
+        }
+
+        private static double LearnedElementScale(AutoHuntSession h,BaseCreature foe,int id,long now)
+        {
+            int element=SpellElement(id);
+            return element != 0 && h.ElementSpells.TryGetValue(ElementKey(foe,id),out var row) &&
+                row.Count >= 3 && now < row.Until ? Math.Max(.45,Math.Min(2.0,row.Value)) : 1;
         }
 
         private static void ObserveSpell(PlayerMobile p,AutoHuntSession h,BaseCreature foe,int id,double estimate,Mobile victim,int damage)
@@ -1297,7 +1367,10 @@ namespace Server.Mobiles
             if (victim != foe || foe.Deleted || !foe.Alive || foe.Controlled || foe.Summoned ||
                 foe.GetMaster() != null || !p.Alive || p.Map != foe.Map || h.Retreating ||
                 !AutoDiscordance.Profile(p).Allows(27)) return;
-            Remember(h.LearnedSpells,SpellKey(foe,id),Math.Max(.2,Math.Min(3,damage/Math.Max(1,estimate))),Core.TickCount);
+            double scale=Math.Max(.2,Math.Min(3,damage/Math.Max(1,estimate)));
+            long now=Core.TickCount;
+            Remember(h.LearnedSpells,SpellKey(foe,id),scale,now);
+            if (SpellElement(id) != 0) Remember(h.ElementSpells,ElementKey(foe,id),scale,now);
         }
 
         private static void LearnOutgoing(PlayerMobile p,AutoHuntSession h,long now)
@@ -1328,7 +1401,8 @@ namespace Server.Mobiles
             lock (RateLimitLock) Sessions.TryGetValue(p.Serial,out h);
             if (h==null) { p.SendMessage("자동사냥 중지 상태입니다."); return; }
             p.SendMessage("자동사냥: "+HuntStatus(p)+" / 마지막 진단: "+(h.Diagnostic ?? "없음"));
-            p.SendMessage("학습 기록: 주문 "+h.LearnedSpells.Count+"종, 받은 피해 "+h.Incoming.Count+"종, 가한 피해 "+h.Outgoing.Count+"종");
+            p.SendMessage("학습 기록: 주문 "+h.LearnedSpells.Count+"종, 속성 "+h.ElementSpells.Count+
+                "종, 받은 피해 "+h.Incoming.Count+"종, 가한 피해 "+h.Outgoing.Count+"종");
             p.SendMessage("전방 펫: "+(h.Tank?.Name ?? "없음")+" / 후방 지원: "+(h.Support?.Name ?? "없음"));
         }
 
@@ -1645,7 +1719,8 @@ namespace Server.Mobiles
 
         private static bool WaitForPet(PlayerMobile owner, AutoHuntSession h, BaseCreature mob, long now)
         {
-            if (!h.ServerMode || !AutoDiscordance.Profile(owner).Allows(8) || now >= h.LeadUntil || h.Defending || h.Threats.Count != 0 ||
+            if (!h.ServerMode || (!AutoDiscordance.Profile(owner).Allows(8) && !Boss(mob)) ||
+                now >= h.LeadUntil || h.Defending || h.Threats.Count != 0 ||
                 mob.Combatant != null || owner.Combatant != null || h.Lagging != null) return false;
             bool available = false;
             foreach (var pet in h.Companions)
@@ -1659,6 +1734,92 @@ namespace Server.Mobiles
                 available = true;
             }
             return available;
+        }
+
+        private static void RecallPursuitPets(PlayerMobile owner, AutoHuntSession h)
+        {
+            foreach (BaseCreature pet in h.Companions)
+            {
+                if (pet == null || pet.Deleted || !pet.Alive || pet.ControlMaster != owner ||
+                    pet.IsStabled || pet.IsDeadPet || pet.Summoned || pet is IMount mount && mount.Rider != null)
+                    continue;
+                if (pet.ControlOrder == OrderType.Attack || pet.Combatant != null || pet.ControlTarget is BaseCreature)
+                {
+                    pet.Combatant=null;
+                    TryApplyPetOrder(owner,6,unchecked((uint)(int)pet.Serial),0);
+                }
+            }
+        }
+
+        private static bool FinishPursuitReturn(PlayerMobile owner, AutoHuntSession h, long now)
+        {
+            if (h.PursuitReturnUntil == 0) return false;
+            if (now >= h.PursuitReturnUntil || owner.InRange(h.PursuitOrigin,2))
+            {
+                h.PursuitReturnUntil=0;
+                h.PursuitTarget=Serial.Zero;
+                return false;
+            }
+            if (owner.Combatant is BaseCreature current &&
+                (current.Combatant == owner || AttackingPet(owner,current)))
+            {
+                h.PursuitReturnUntil=0;
+                return false;
+            }
+            RecallPursuitPets(owner,h);
+            Diagnose(h,"추격 제한: 전투 지점 복귀",now);
+            Walk(owner,h,h.PursuitOrigin,2);
+            return true;
+        }
+
+        private static bool EnforcePursuitLeash(PlayerMobile owner, AutoHuntSession h, BaseCreature target, long now)
+        {
+            if (!h.ServerMode || target == null || h.Trip.GatherUntil != 0 || target.Combatant == owner ||
+                AttackingPet(owner,target) || h.Defending) return false;
+            if (h.PursuitTarget != target.Serial)
+            {
+                h.PursuitTarget=target.Serial;
+                h.PursuitOrigin=owner.Location;
+                h.PursuitDeadline=now+8000;
+            }
+            // Do not let an idle monster lead the party indefinitely out of a cleared area.
+            if (Gap(target.Location,h.PursuitOrigin) <= 18 && now < h.PursuitDeadline) return false;
+            if (h.Ignored.Count >= 64) h.Ignored.Clear();
+            h.Ignored[target.Serial]=now+15000;
+            if (owner.Combatant == target) owner.Combatant=null;
+            h.Focus=null;
+            h.PursuitReturnUntil=now+8000;
+            RecallPursuitPets(owner,h);
+            Diagnose(h,"추격 제한: 몬스터 유인 방지",now);
+            FinishPursuitReturn(owner,h,now);
+            // Even if the hunter is already at the anchor, defer retargeting to
+            // the next tick so the just-ignored monster cannot be reselected.
+            return true;
+        }
+
+        private static bool BossFightStep(PlayerMobile owner, AutoHuntSession h, BaseCreature boss, long now)
+        {
+            if (!h.ServerMode || boss == null || !Boss(boss) || !AutoDiscordance.Profile(owner).EngageBoss)
+                return false;
+            if (h.BossTarget != boss.Serial)
+            {
+                h.BossTarget=boss.Serial;
+                h.LeadUntil=Math.Max(h.LeadUntil,now+2500);
+                h.NextOrder=now;
+                Diagnose(h,"보스전: 전방 펫·약화 진입 대기",now);
+            }
+            int ownerPercent=owner.HitsMax <= 0 ? 0 : (int)(owner.Hits*100L/owner.HitsMax);
+            bool tankRisk=RolePet(owner,h,h.Tank) && Low(h.Tank,25);
+            bool supportRisk=RearSupport(owner,h,h.Support) && Low(h.Support,25);
+            // Bosses never receive area magic, and the tank gets the lead window
+            // below. Leaving early is safer than allowing a support pet to die.
+            if (ownerPercent <= Math.Max(AutoDiscordance.Profile(owner).Return + 10,40) ||
+                tankRisk || supportRisk || h.Threats.Count >= 4)
+            {
+                BeginRetreat(owner,h,"보스전 위험: 공격을 중단하고 후퇴합니다.");
+                return true;
+            }
+            return false;
         }
 
         private static void ArcherStep(PlayerMobile p, AutoHuntSession h, BaseCreature enemy, BaseRanged bow, long now)
@@ -2875,7 +3036,12 @@ namespace Server.Mobiles
                 double success = Math.Max(0.05,Math.Min(1,(skill-minSkill)/Math.Max(1,maxSkill-minSkill)));
                 double expected = EstimateHuntDamage(p,enemy,id,spell);
                 if (h.ServerMode && AutoDiscordance.Profile(p).Allows(27))
-                    expected *= LearnedScale(h,enemy,id,now);
+                {
+                    double direct=LearnedScale(h,enemy,id,now);
+                    // Prefer the exact spell's evidence. Element evidence becomes
+                    // the fallback until that spell has enough casts of its own.
+                    expected *= direct != 1 ? direct : LearnedElementScale(h,enemy,id,now);
+                }
                 double secs = Math.Max(.25,spell.GetCastDelay().TotalSeconds + spell.GetCastRecovery().TotalSeconds);
                 if (id == Explosion) secs += 2.5;
                 double effective = Math.Min(enemy.Hits,expected);
@@ -2900,7 +3066,7 @@ namespace Server.Mobiles
                 }
                 return;
             }
-            if (AutoDiscordance.Profile(p).AreaMagic && skill >= 85 && now >= h.NextArea &&
+            if (!Boss(enemy) && AutoDiscordance.Profile(p).AreaMagic && skill >= 85 && now >= h.NextArea &&
                 enemy.Hits > 12 && Cluster(p,h,enemy))
             {
                 var area = ReadySpell(p,ChainLightning);
@@ -2998,6 +3164,7 @@ namespace Server.Mobiles
                 (!(current is BaseCreature wild) || wild.Controlled || wild.Summoned ||
                 wild is BaseVendor || wild is BaseFactionGuard)) return;
             long now = Core.TickCount;
+            if (h.ServerMode && FinishPursuitReturn(p,h,now)) return;
             if (h.ServerMode && h.Mage && h.Trip.GatherUntil == 0 && !HasCastingSupply(p,h,now)) return;
             bool avoided = false;
             if (now >= h.NextPetStep && AutoDiscordance.ApproachPet(p, h.Center, h.Radius))
@@ -3106,6 +3273,8 @@ namespace Server.Mobiles
             }
             if (h.Dangerous != null && h.Trip.GatherUntil == 0 && p.Hits * 2L <= p.HitsMax) best = h.Dangerous;
             else if (best != null && finish != null && !h.Emergency && !h.Critical && (!h.Defending || finish.Combatant == p)) best = finish;
+            if (h.ServerMode && BossFightStep(p,h,best,now)) return;
+            if (h.ServerMode && EnforcePursuitLeash(p,h,best,now)) return;
             if (current is BaseCreature occupied && Claimed(p,h,occupied)) p.Combatant = null;
             if (h.Focus != null && Claimed(p,h,h.Focus)) h.Focus = null;
             if (current != null && current != best && (current == h.Focus || current.Deleted ||
@@ -3447,6 +3616,7 @@ namespace Server.Mobiles
                         {
                             RefreshRoles(owner,hunt,Core.TickCount);
                             ScanRisk(owner,hunt);
+                            if (RecoverFromStatus(owner,hunt,Core.TickCount)) continue;
                             SupportTank(owner,hunt,Core.TickCount);
                         }
                         if (AutoDiscordance.ShouldReturn(owner) && StopIfNeeded(state, owner, hunt)) continue;
@@ -3558,6 +3728,8 @@ namespace Server.Mobiles
         // Inspect native item properties rather than localized item names or hues.
         internal static bool AllowAutoLoot(Item item)
         {
+            if (item is Spellbook spellbook)
+                return !spellbook.Attributes.IsEmpty || (int)spellbook.Slayer != 0 || (int)spellbook.Slayer2 != 0;
             if (item is BaseWeapon weapon)
                 return weapon.ArtifactRarity > 0 || weapon.IsSetItem || weapon.IsImbued ||
                     !weapon.Attributes.IsEmpty || !weapon.WeaponAttributes.IsEmpty ||
@@ -3585,6 +3757,7 @@ namespace Server.Mobiles
 
         private static AosAttributes GearAttributes(Item item)
         {
+            if (item is Spellbook spellbook) return spellbook.Attributes;
             if (item is BaseWeapon weapon) return weapon.Attributes;
             if (item is BaseArmor armor) return armor.Attributes;
             if (item is BaseJewel jewel) return jewel.Attributes;
@@ -3594,6 +3767,8 @@ namespace Server.Mobiles
 
         private static bool RareHuntGear(Item item)
         {
+            if (item is Spellbook spellbook)
+                return (int)spellbook.Slayer != 0 || (int)spellbook.Slayer2 != 0;
             if (item is BaseWeapon weapon)
                 return weapon.ArtifactRarity > 0 || weapon.IsSetItem || weapon.IsImbued ||
                     (int)weapon.Slayer != 0 || (int)weapon.Slayer2 != 0 || (int)weapon.Slayer3 != 0;
@@ -3628,12 +3803,29 @@ namespace Server.Mobiles
                 Array.IndexOf(Loot.RegTypes,type) >= 0 || Array.IndexOf(NecroRegTypes,type) >= 0;
         }
 
+        private static bool ResourceHuntLoot(Item item)
+        {
+            return item is BaseHides || item is BaseLeather || item is BaseOre || item is BaseIngot ||
+                item is BaseGranite || item is BaseLog || item is BaseScales || item is BaseClothMaterial ||
+                item is Feather || item is Wool;
+        }
+
+        private static bool SlayerHuntGear(Item item)
+        {
+            return item is BaseWeapon weapon && ((int)weapon.Slayer != 0 ||
+                (int)weapon.Slayer2 != 0 || (int)weapon.Slayer3 != 0) ||
+                item is Spellbook book && ((int)book.Slayer != 0 || (int)book.Slayer2 != 0);
+        }
+
         private static bool WorthHuntLoot(PlayerMobile p, Item item, bool mage)
         {
             if (!AllowAutoLoot(item)) return false;
-            bool gear = item is BaseWeapon || item is BaseArmor || item is BaseJewel || item is BaseClothing;
+            bool gear = item is Spellbook || item is BaseWeapon || item is BaseArmor || item is BaseJewel || item is BaseClothing;
+            int mode=AutoDiscordance.Profile(p).LootMode;
             if (gear)
             {
+                if (mode == 0) return SlayerHuntGear(item);
+                if (mode == 2) return true;
                 if (RareHuntGear(item)) return true;
                 int candidate = HuntGearScore(item,mage);
                 if (candidate < 8) return false;
@@ -3644,7 +3836,7 @@ namespace Server.Mobiles
             }
             // Never delete carried items. Near the weight limit simply stop taking
             // low-priority loot; the existing supply trip banks the kept drops.
-            return !Heavy(p,item.PileWeight) || EssentialHuntLoot(item);
+            return EssentialHuntLoot(item) || mode == 3 && ResourceHuntLoot(item) && !Heavy(p,item.PileWeight);
         }
 
         private static void TryCollectGold(Mobile owner)
@@ -4236,6 +4428,7 @@ namespace Server.Mobiles
             public long LastDamageTime;
             public Item OriginalSlayer, AutoSlayer;
             public readonly Dictionary<string, CombatLearning> LearnedSpells = new Dictionary<string, CombatLearning>();
+            public readonly Dictionary<string, CombatLearning> ElementSpells = new Dictionary<string, CombatLearning>();
             public readonly Dictionary<Type, CombatLearning> Incoming = new Dictionary<Type, CombatLearning>();
             public readonly Dictionary<Type, CombatLearning> Outgoing = new Dictionary<Type, CombatLearning>();
             public List<Hazard> Dangers;
@@ -4264,8 +4457,10 @@ namespace Server.Mobiles
                 return false;
             }
             public BaseCreature Focus, Lagging;
+            public Serial PursuitTarget, BossTarget;
+            public Point3D PursuitOrigin;
             public bool Emergency, Retreating;
-            public long RetreatUntil, NextRetreatAttempt;
+            public long RetreatUntil, NextRetreatAttempt, PursuitDeadline, PursuitReturnUntil, StatusSince;
             public long NextRecall, NextStride, WaitUntil, NextWait, RescueDeadline;
             public readonly HashSet<BaseCreature> Recovering = new HashSet<BaseCreature>();
             public readonly HashSet<BaseCreature> Companions = new HashSet<BaseCreature>();
@@ -4543,6 +4738,8 @@ namespace Server.Mobiles
         {
             public int Mode = 3, Priority, Distance = 6, Pet = 70, Self = 60, Return = 30;
             public bool Loot = true;
+            // 0: slayer only, 1: equipment upgrades, 2: all magical gear, 3: upgrades + resources
+            public int LootMode = 1;
             public int Disabled = 1 << 23; // Equipment swaps require explicit opt-in.
             public bool Allows(int bit) { return (Disabled & (1 << bit)) == 0; }
             public bool BardChosen, EngageBoss;
@@ -4557,6 +4754,17 @@ namespace Server.Mobiles
         }
 
         private static string Key(PlayerMobile p) { return "HuntSettings1_" + (int)p.Serial; }
+
+        internal static string LootLabel(int mode)
+        {
+            switch (mode)
+            {
+                case 0: return "슬레이어만";
+                case 2: return "마법 장비 전부";
+                case 3: return "상위 장비+재료";
+                default: return "현재보다 좋은 장비";
+            }
+        }
 
         // Account tags follow normal account saves. Do not persist the hunt,
         // a pending trip, or permission to make repeated supply purchases.
@@ -4573,6 +4781,7 @@ namespace Server.Mobiles
             account.SetTag(Key(p) + "_Area", f.AreaMagic ? "1" : "0");
             account.SetTag(Key(p) + "_Melee", f.Melee ? "1" : "0");
             account.SetTag(Key(p) + "_Boss", f.EngageBoss ? "1" : "0");
+            account.SetTag(Key(p) + "_LootMode", f.LootMode.ToString());
             account.SetTag(Key(p), String.Join(",", new int[] {
                 f.Mode, f.Priority, f.Distance, f.Pet, f.Self, f.Return, flags }));
         }
@@ -4588,6 +4797,8 @@ namespace Server.Mobiles
             f.AreaMagic = account.GetTag(Key(p) + "_Area") != "0";
             f.Melee = account.GetTag(Key(p) + "_Melee") != "0";
             f.EngageBoss = account.GetTag(Key(p) + "_Boss") == "1";
+            if (Int32.TryParse(account.GetTag(Key(p) + "_LootMode"),out int lootMode) && lootMode >= 0 && lootMode <= 3)
+                f.LootMode=lootMode;
             string raw = account.GetTag(Key(p));
             if (String.IsNullOrEmpty(raw)) return;
             string[] fields = raw.Split(',');
@@ -4916,8 +5127,8 @@ namespace Server.Mobiles
                 owner = p; page = tab;
                 var f = AutoDiscordance.Profile(p);
                 AddPage(0);
-                AddBackground(0, 0, 340, 412, 5054);
-                AddLabel(18,376,63,"현재 상태  " + AutoHuntPets.HuntStatus(p));
+                AddBackground(0, 0, 340, 450, 5054);
+                AddLabel(18,414,63,"현재 상태  " + AutoHuntPets.HuntStatus(p));
                 AddLabel(18, 12, 63, "서버 자동사냥  /  " + (tab == 0 ? "전투" : "회복") + (AutoHuntPets.SupplyingOrHunting(p) ? "  · 진행 중" : ""));
                 Button(18, 43, 1, "전투");
                 Button(122, 43, 2, "회복");
@@ -4932,9 +5143,10 @@ namespace Server.Mobiles
                     else Adjust(153, 6, "활·석궁 거리  " + (f.Distance == 6 ? "6~9" : f.Distance.ToString()) + "칸");
                     Button(18, 188, 8, "바드 자동" + Status(BardOn(p)) + (!f.BardChosen ? " (자동)" : ""));
                     Button(18, 223, 9, "전리품" + Status(f.Loot));
-                    Button(170, 223, 3, "보급" + Status(SupplyOn(p)));
-                    Button(18, 260, 22, "보스 접근" + Status(f.EngageBoss));
-                    Button(170, 260, 23, "무기 특수기" + Status(f.Melee));
+                    Button(170, 223, 28, "기준 " + LootLabel(f.LootMode));
+                    Button(18, 260, 3, "보급" + Status(SupplyOn(p)));
+                    Button(170, 260, 22, "보스 접근" + Status(f.EngageBoss));
+                    Button(18, 295, 23, "무기 특수기" + Status(f.Melee));
                 }
                 else
                 {
@@ -4947,10 +5159,10 @@ namespace Server.Mobiles
                     Button(174, 216, 19, "펫 사망 중지" + Status(StopOnDeath(p)));
                     AddLabel(18, 253, 63, "귀환 2천 골드 / 먼 펫은 남을 수 있음");
                 }
-                Button(18, 341, 25, "공통 설정 · 자동 기술 / 장비 보호");
-                Button(18, 299, 20, "사냥 시작");
-                AddButton(184, 299, 4017, 4019, 21, Server.Gumps.GumpButtonType.Reply, 0);
-                AddLabel(219, 299, 1153, "사냥 종료");
+                Button(18, 371, 25, "공통 설정 · 자동 기술 / 장비 보호");
+                Button(18, 330, 20, "사냥 시작");
+                AddButton(184, 330, 4017, 4019, 21, Server.Gumps.GumpButtonType.Reply, 0);
+                AddLabel(219, 330, 1153, "사냥 종료");
             }
 
             public override void OnResponse(NetState sender, Server.Gumps.RelayInfo info)
@@ -4995,6 +5207,7 @@ namespace Server.Mobiles
                     case 23: f.Melee = !f.Melee; break;
                     case 24: f.AreaMagic = !f.AreaMagic; break;
                     case 25: owner.SendGump(new CommonGump(owner)); return;
+                    case 28: f.LootMode = (f.LootMode + 1) % 4; break;
                     default: return;
                 }
                 SaveProfile(owner);
@@ -5129,7 +5342,8 @@ namespace Server.Mobiles
                 }
                 finally { nearby.Free(); }
             }
-            if ((SelfCare.Contains(player) || AutoHuntPets.Hunting(player) && !BleedAttack.IsBleeding(player)) &&
+            if ((BleedAttack.IsBleeding(player) || SelfCare.Contains(player) ||
+                AutoHuntPets.Hunting(player) && !BleedAttack.IsBleeding(player)) &&
                 NeedsCare(player,player) && (patient == null || CareScore(player) >= CareScore(patient)))
                 patient=player;
             // Do not delay urgently needed owner magic for ordinary veterinary treatment.
@@ -5178,6 +5392,15 @@ namespace Server.Mobiles
                 "자동 지혈 완료: " + patient.Name + " (붕대 1개)");
             patient.PlaySound(0x57);
             return true;
+        }
+
+        // Used by the server hunt loop before it schedules another attack.
+        // This preserves the same native bandage rules as the normal one-second
+        // care tick while making bleeding response immediate.
+        internal static bool Stabilize(PlayerMobile player)
+        {
+            return player != null && player.Alive && player.Backpack != null &&
+                BandageContext.GetContext(player) == null && TryEmergencyCare(player);
         }
 
         private static bool RecoveryHasPriority(PlayerMobile player)

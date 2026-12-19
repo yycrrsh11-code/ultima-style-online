@@ -115,15 +115,28 @@ def apply(root):
 
     hunt = "Scripts/Custom/AutoHuntPets.cs"
     edit(hunt,
-        """                AddBackground(0, 0, 340, 412, 5054);
-                AddLabel(18,376,63,"현재 상태  " + AutoHuntPets.HuntStatus(p));""",
-        """                AddBackground(0, 0, 340, 448, 5054);
-                Button(18, 375, 26, "동행 펫 훈련");
-                AddLabel(18,412,63,"현재 상태  " + AutoHuntPets.HuntStatus(p));""")
-    edit(hunt,
-        "                    case 25: owner.SendGump(new CommonGump(owner)); return;",
-        """                    case 25: owner.SendGump(new CommonGump(owner)); return;
-                    case 26: MobilePetTraining.Open(owner); return;""")
+        """                AddBackground(0, 0, 340, 450, 5054);
+                AddLabel(18,414,63,"현재 상태  " + AutoHuntPets.HuntStatus(p));""",
+        """                AddBackground(0, 0, 340, 486, 5054);
+                Button(18, 410, 26, "동행 펫 훈련");
+                AddLabel(18,448,63,"현재 상태  " + AutoHuntPets.HuntStatus(p));""")
+    pet_case = """                    case 25: owner.SendGump(new CommonGump(owner)); return;
+                    case 26: MobilePetTraining.Open(owner); return;
+                    case 28: f.LootMode = (f.LootMode + 1) % 4; break;
+                    default: return;"""
+    # A maintenance run may encounter the later mastery patch already applied.
+    # Treat that complete final switch as installed rather than rejecting it.
+    final_case = """                    case 25: owner.SendGump(new CommonGump(owner)); return;
+                    case 26: MobilePetTraining.Open(owner); return;
+                    case 27: MobileMastery.Open(owner); return;
+                    case 28: f.LootMode = (f.LootMode + 1) % 4; break;
+                    default: return;"""
+    if final_case not in pending[root / hunt][1].replace("\r\n", "\n"):
+        edit(hunt,
+            """                    case 25: owner.SendGump(new CommonGump(owner)); return;
+                    case 28: f.LootMode = (f.LootMode + 1) % 4; break;
+                    default: return;""",
+            pet_case)
 
     # Verify all anchors before changing any file.
     for p, (raw, src) in pending.items():

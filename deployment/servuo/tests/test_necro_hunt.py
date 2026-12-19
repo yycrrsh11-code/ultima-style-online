@@ -54,6 +54,37 @@ class NecroHuntTests(unittest.TestCase):
         self.assertNotIn(".Delete()", method)
         self.assertIn("EssentialHuntLoot(item)", method)
 
+    def test_hunt_improvements_seven_through_eleven_are_wired(self):
+        for required in (
+            "private static bool RecoverFromStatus(",
+            "BleedAttack.IsBleeding(owner)",
+            "MortalStrike.IsWounded(owner)",
+            "AutoDiscordance.Stabilize(owner)",
+            "private static bool EnforcePursuitLeash(",
+            "private static bool FinishPursuitReturn(",
+            "추격 제한: 몬스터 유인 방지",
+            "private static bool BossFightStep(",
+            "보스전 위험: 공격을 중단하고 후퇴합니다.",
+            "!Boss(enemy) && AutoDiscordance.Profile(p).AreaMagic",
+            "public readonly Dictionary<string, CombatLearning> ElementSpells",
+            "private static double LearnedElementScale(",
+            "Remember(h.ElementSpells,ElementKey(foe,id),scale,now)",
+            "public int LootMode = 1;",
+            "internal static string LootLabel(int mode)",
+            "private static bool ResourceHuntLoot(",
+            "private static bool SlayerHuntGear(",
+        ):
+            self.assertIn(required, self.source)
+
+    def test_loot_mode_is_saved_and_has_safe_resource_gate(self):
+        self.assertIn('Key(p) + "_LootMode"', self.source)
+        method = self.source.split("private static bool WorthHuntLoot(", 1)[1].split(
+            "private static void TryCollectGold(", 1
+        )[0]
+        self.assertIn("mode == 0", method)
+        self.assertIn("mode == 2", method)
+        self.assertIn("mode == 3 && ResourceHuntLoot(item) && !Heavy", method)
+
 
 if __name__ == "__main__":
     unittest.main()
