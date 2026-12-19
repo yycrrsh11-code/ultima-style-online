@@ -57,7 +57,7 @@ jobs:
           python deployment/servuo/mobile_session_patch.py upstream --apply
           python deployment/servuo/mobile_session_patch.py upstream --apply
           bash -n deployment/servuo/update.sh deployment/servuo/diagnose-stability.sh deployment/servuo/rescue/blackman-dec19-necro-mage.sh
-          python -m unittest discover -s deployment/servuo/tests -p test_auto_hunt_pets_patch.py
+          python -m unittest discover -s deployment/servuo/tests -p test_necro_hunt.py
           python -m unittest discover -s deployment/servuo/tests -p test_necro_mage_rescue.py
           python -m unittest discover -s deployment/servuo/tests -p test_update_safety.py
           python deployment/servuo/taming_guard_patch.py upstream --apply
