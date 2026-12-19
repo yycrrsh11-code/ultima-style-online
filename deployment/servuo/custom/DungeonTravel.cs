@@ -1963,7 +1963,7 @@ namespace Server.Custom
         {
             _owner = owner;
             var c = Convenience.Get(owner);
-            AddPage(0); AddBackground(0, 0, 380, 474, 5054);
+            AddPage(0); AddBackground(0, 0, 380, 510, 5054);
             AddLabel(18, 12, 1153, "편의 기능 / 접속 중 설정");
             AddLabel(18, 36, 63, "자동 기능과 원격 서비스: 트라멜 안전 지역");
             AddButton(18, 64, 4005, 4007, 1, GumpButtonType.Reply, 0);
@@ -1990,10 +1990,12 @@ namespace Server.Custom
             AddLabel(18, 338, 1153, String.Format("자동 획득 골드 {0:N0} / 장비 {1:N0}", c.Gold, c.Gear));
             AddLabel(18, 360, 1153, String.Format("일반 아티팩트 {0:N0} / 판매 {1:N0}", c.Artifacts, c.Sold));
             AddLabel(18, 382, 1153, String.Format("분해 {0:N0} / 수리 {1:N0}", c.Unraveled, c.Repairs));
-            AddButton(18, 426, 4017, 4019, 9, GumpButtonType.Reply, 0);
-            AddLabel(53, 426, 1153, "이동 메뉴");
-            AddButton(210, 426, 4005, 4007, 10, GumpButtonType.Reply, 0);
-            AddLabel(245, 426, 1153, "새로고침");
+            AddButton(18, 416, 4005, 4007, 11, GumpButtonType.Reply, 0);
+            AddLabel(53, 416, 1153, "은행 장비 최적화");
+            AddButton(18, 456, 4017, 4019, 9, GumpButtonType.Reply, 0);
+            AddLabel(53, 456, 1153, "이동 메뉴");
+            AddButton(210, 456, 4005, 4007, 10, GumpButtonType.Reply, 0);
+            AddLabel(245, 456, 1153, "새로고침");
         }
         public override void OnResponse(NetState sender, RelayInfo info)
         {
@@ -2001,6 +2003,7 @@ namespace Server.Custom
             int id = info.ButtonID;
             var c = Convenience.Get(_owner);
             if (id == 9) { _owner.SendGump(new DungeonTravelGump(_owner)); return; }
+            if (id == 11) { BankGearOptimizer.Open(_owner); return; }
             if (id == 1 || id == 2 || id == 3)
             {
                 if (!Convenience.Safe(_owner)) _owner.SendMessage("트라멜 안전 지역에서 전투를 종료한 후 이용하세요.");
