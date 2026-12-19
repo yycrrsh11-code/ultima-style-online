@@ -403,6 +403,10 @@ AUTO_HUNT_CUSTOM_URL="${SERVUO_AUTO_HUNT_SOURCE_URL:-https://raw.githubuserconte
 curl --connect-timeout 15 --max-time 120 -fsSL "$AUTO_HUNT_CUSTOM_URL" -o "$SERVUO_DIR/Scripts/Custom/AutoHuntPets.cs"
 test -s "$SERVUO_DIR/Scripts/Custom/AutoHuntPets.cs"
 
+BANK_GEAR_CUSTOM_URL="${SERVUO_BANK_GEAR_SOURCE_URL:-https://raw.githubusercontent.com/yycrrsh11-code/ultima-style-online/servuo-production/deployment/servuo/custom/BankGearOptimizer.cs}"
+curl --connect-timeout 15 --max-time 120 -fsSL "$BANK_GEAR_CUSTOM_URL" -o "$SERVUO_DIR/Scripts/Custom/BankGearOptimizer.cs"
+test -s "$SERVUO_DIR/Scripts/Custom/BankGearOptimizer.cs"
+
 BEGINNER_URL="${SERVUO_BEGINNER_SOURCE_URL:-https://raw.githubusercontent.com/yycrrsh11-code/ultima-style-online/servuo-production/deployment/servuo/custom/BeginnerGuide.cs}"
 curl --connect-timeout 15 --max-time 120 -fsSL "$BEGINNER_URL" -o "$SERVUO_DIR/Scripts/Custom/BeginnerGuide.cs"
 test -s "$SERVUO_DIR/Scripts/Custom/BeginnerGuide.cs"
