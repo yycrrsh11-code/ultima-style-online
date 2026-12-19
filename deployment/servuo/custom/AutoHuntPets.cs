@@ -2426,6 +2426,7 @@ namespace Server.Mobiles
         private const int Heal = 3, Cure = 10, GreaterHeal = 28, ChainLightning = 48;
         private const int FlameStrike = 50, MindBlast = 36, Explosion = 42;
         private const int Bless = 16, Protection = 14, Reflect = 35, ReactiveArmor = 6;
+        private const int PainSpike = 108, Strangle = 110;
         private static readonly int[] Offense = { ArrowSpell, Fireball, Lightning, EnergyBolt, FlameStrike, MindBlast, Explosion };
 
         private static bool Learned(PlayerMobile p, int id)
@@ -2446,13 +2447,18 @@ namespace Server.Mobiles
             var spell = Server.Spells.SpellRegistry.NewSpell(id,p,null);
             if (spell == null) return null;
             spell.GetCastSkills(out double min, out double max);
-            if (p.Skills[SkillName.Magery].Value <= min) return null;
+            if (p.Skills[spell.CastSkill].Value <= min) return null;
             return spell;
         }
 
         internal static bool HasAttackSpell(PlayerMobile p)
         {
             foreach (int id in Offense)
+            {
+                var spell = ReadySpell(p,id);
+                if (spell != null && spell.PreviewHuntMana(spell.GetMana()) <= p.ManaMax) return true;
+            }
+            foreach (int id in new int[] { PainSpike, Strangle })
             {
                 var spell = ReadySpell(p,id);
                 if (spell != null && spell.PreviewHuntMana(spell.GetMana()) <= p.ManaMax) return true;
@@ -2680,6 +2686,40 @@ namespace Server.Mobiles
             return Math.Max(1,damage * 2 * (100 - Math.Max(-25,Math.Min(100,resist))) / 100.0);
         }
 
+        private static bool TryNecroAttack(PlayerMobile p, AutoHuntSession h, BaseCreature enemy, long now, int reserve)
+        {
+            if (now < h.NextNecro || p.Skills[SkillName.Necromancy].Value < 20 ||
+                p.Skills[SkillName.SpiritSpeak].Value <= 0 || !NextEnemy(p,enemy,h) ||
+                !p.InRange(enemy,10) || CanSelfHealNow(p)) return false;
+
+            Server.Spells.Spell spell = null;
+            // Apply one native damage-over-time curse to a durable target, then
+            // continue normal Magery attacks. Never use untargeted necro area spells.
+            if (enemy.Hits > 80 && p.Skills[SkillName.Necromancy].Value >= 65 &&
+                !Server.Spells.Necromancy.StrangleSpell.UnderEffects(enemy))
+                spell = ReadySpell(p,Strangle);
+            // Pain Spike returns part of its damage after ten seconds, so reserve it
+            // for a likely finishing hit instead of repeatedly casting it.
+            if (spell == null && enemy.Hits <= 40)
+                spell = ReadySpell(p,PainSpike);
+            if (spell == null) return false;
+
+            int cost = spell.PreviewHuntMana(spell.GetMana());
+            if (cost > p.Mana || p.Mana - cost < reserve)
+            {
+                h.NextNecro = now + 1200;
+                Diagnose(h,"강령술 마나 대기",now);
+                return false;
+            }
+            if (!StartSpell(p,h,enemy,spell,now))
+            {
+                h.NextNecro = now + 1500;
+                return false;
+            }
+            h.NextNecro = now + (spell is Server.Spells.Necromancy.StrangleSpell ? 8000 : 12000);
+            return true;
+        }
+
         private static void MageAttack(PlayerMobile p, AutoHuntSession h, BaseCreature enemy, long now)
         {
             if (now < h.NextCast || now < p.NextSpellTime || h.Retreating) return;
@@ -2688,6 +2728,7 @@ namespace Server.Mobiles
             double skill = p.Skills[SkillName.Magery].Value;
             int reserve = HuntManaReserve(p);
             if (h.ServerMode && TryDefenseBuff(p,h,enemy,now,reserve)) return;
+            if (h.ServerMode && TryNecroAttack(p,h,enemy,now,reserve)) return;
             Server.Spells.Spell chosen = null;
             int choice = -1;
             double score = double.MinValue;
@@ -3951,7 +3992,7 @@ namespace Server.Mobiles
             public bool Mage;
             public int Mode;
             public BaseWeapon LastWeapon;
-            public long NextStyle, RestStart, RestRetry;
+            public long NextStyle, RestStart, RestRetry, NextNecro;
             public long MeditationUntil, MeditationRetry, NextRole, NextSupport, NextSlayer, DiagnosticUntil;
             public string Diagnostic;
             public BaseCreature Tank, Support, LearnedTarget;

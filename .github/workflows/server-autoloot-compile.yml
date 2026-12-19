@@ -1,7 +1,7 @@
 name: Server automatic loot compile check
 on:
   push:
-    branches: [servuo-production, server-autoloot-improvements, fix/server-always-on-autoloot, feat/mobile-pet-training, feat/mobile-mastery, feat/pure-mage, feat/hunter-ai-v2, feat/hunter-intelligence]
+    branches: [servuo-production, server-autoloot-improvements, fix/server-always-on-autoloot, feat/mobile-pet-training, feat/mobile-mastery, feat/pure-mage, feat/hunter-ai-v2, feat/hunter-intelligence, feat/necro-mage-hunt]
     paths:
       - deployment/servuo/**
       - .github/workflows/server-autoloot-compile.yml
@@ -56,7 +56,9 @@ jobs:
           python -m py_compile deployment/servuo/mobile_session_patch.py
           python deployment/servuo/mobile_session_patch.py upstream --apply
           python deployment/servuo/mobile_session_patch.py upstream --apply
-          bash -n deployment/servuo/update.sh deployment/servuo/diagnose-stability.sh
+          bash -n deployment/servuo/update.sh deployment/servuo/diagnose-stability.sh deployment/servuo/rescue/blackman-dec19-necro-mage.sh
+          python -m unittest discover -s deployment/servuo/tests -p test_auto_hunt_pets_patch.py
+          python -m unittest discover -s deployment/servuo/tests -p test_necro_mage_rescue.py
           python -m unittest discover -s deployment/servuo/tests -p test_update_safety.py
           python deployment/servuo/taming_guard_patch.py upstream --apply
           python deployment/servuo/taming_guard_patch.py upstream --apply

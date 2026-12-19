@@ -182,5 +182,18 @@ class AutoHuntPetPatchTests(unittest.TestCase):
         self.assertIn("(suppliedToken == 0 || sessionForStop.Token == suppliedToken)", self.source)
         self.assertIn("new AutoHuntSessionResultPacket(operation, accepted, responseToken)", self.source)
 
+    def test_necro_mage_hunt_uses_only_guarded_single_target_necromancy(self):
+        self.assertIn("private const int PainSpike = 108, Strangle = 110;", self.source)
+        self.assertIn("private static bool TryNecroAttack(", self.source)
+        self.assertIn("StrangleSpell.UnderEffects(enemy)", self.source)
+        self.assertIn("enemy.Hits <= 40", self.source)
+        self.assertIn("p.Skills[spell.CastSkill].Value", self.source)
+        method = self.source.split("private static bool TryNecroAttack(", 1)[1].split(
+            "private static void MageAttack(", 1
+        )[0]
+        self.assertNotIn("WitherSpell", method)
+        self.assertNotIn("PoisonStrikeSpell", method)
+        self.assertIn("StartSpell(p,h,enemy,spell,now)", method)
+
 if __name__ == "__main__":
     unittest.main()
