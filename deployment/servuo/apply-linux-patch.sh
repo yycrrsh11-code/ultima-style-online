@@ -493,4 +493,8 @@ install -m 0644 "$PATCH_TMP/MobilePureMage.cs" "$SERVUO_DIR/Scripts/Custom/Mobil
 curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/hunter_ai_patch.py" -o "$PATCH_TMP/hunter_ai_patch.py"
 python3 "$PATCH_TMP/hunter_ai_patch.py" "$SERVUO_DIR" --apply
 
+# Hunter intelligence: actual spell outcome and native failure observations.
+curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/hunter_intelligence_patch.py" -o "$PATCH_TMP/hunter_intelligence_patch.py"
+python3 "$PATCH_TMP/hunter_intelligence_patch.py" "$SERVUO_DIR" --apply
+
 echo "ServUO Linux compatibility patch applied to $SERVUO_DIR"

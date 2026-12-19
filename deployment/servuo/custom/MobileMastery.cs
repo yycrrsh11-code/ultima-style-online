@@ -112,13 +112,13 @@ namespace Server.Mobiles
                 if (spell is BardSpell)
                 {
                     if (p.Skills[SkillName.Musicianship].Base < 90 || p.Backpack == null) continue;
-                    BaseInstrument instrument = BaseInstrument.GetInstrument(p);
+                    BaseInstrument instrument = AutoHuntPets.BestHuntInstrument(p,enemy,BaseInstrument.GetInstrument(p));
                     if (instrument == null || instrument.Deleted || instrument.UsesRemaining <= 0)
                     {
                         instrument = p.Backpack.FindItemsByType<BaseInstrument>(true).FirstOrDefault(i => !i.Deleted && i.UsesRemaining > 0);
                         if (instrument == null) continue;
-                        BaseInstrument.SetInstrument(p, instrument);
                     }
+                    BaseInstrument.SetInstrument(p, instrument);
                 }
                 if ((id == 724 || id == 727 || id == 729 || id == 730 || id == 731 || id == 739) && !spell.CheckWeapon()) continue;
                 if (id == 735 && !(p.FindItemOnLayer(Layer.TwoHanded) is BaseShield) && p.Weapon is Fists) continue;

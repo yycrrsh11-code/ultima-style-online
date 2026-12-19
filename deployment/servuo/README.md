@@ -179,3 +179,17 @@ Magery, Evaluate Intelligence and Meditation base skill minima of 100/110/120 gi
 Server hunt selects among seven ordinary Magery attacks by expected damage, elemental resistance, skill chance, cast/recovery time, remaining health and mana cost. Flame Strike, Mind Blast and Explosion have individual switches; Explosion has a short repeat lockout. The estimator does not roll random damage or consume a mana-phasing orb. Curative mana is a hard reserve, capped by maximum mana; area Chain Lightning remains gated to engaged wild creatures. Native cast completion revalidates session, target, map, line of sight, health, mana and non-PvP context. Existing PvE damage scaling remains unchanged. Auto defensive spells cast Bless and an appropriate native armor; Protection is considered against multiple threats, never automatically toggling an existing buff off. Disable individual buffs and bard abilities in common settings. Native armor/Protection resistance and cast-speed tradeoffs still apply.
 
 When outnumbered, trained bards can pacify a spare aggressor or provoke two already-engaged wild monsters using the native handlers. Never area-peace, provoke owned pets or start a new fight. Healing candidates are ranked by urgency; Magery can cure/heal an owned pet when available and veterinary care remains native. Native ranged swing hook chooses only supported single-target weapon abilities on a real shot, respects ammo and skill/mana/cooldown checks, and clears an unused queued ability after the shot. Moving Shot and unvalidated-area moves remain manual. Emergency retreat (when enabled) briefly gathers pets and tries normal paid travel; on failure it takes validated safe steps away from aggressors and retries up to 20 seconds, then stops with a message. No travel bypass or forced teleport. Distant/dead/stay pets may still prevent gathering. No APK changes; live combat and timing require in-game testing.
+
+### Server hunter intelligence
+
+The common settings menu adds safe meditation (below 65% mana, native skill, up to 12 seconds),
+optional automatic same-type slayer equipment (disabled by default, restores at safe halt where possible),
+native difficulty-based bard instrument choice, front-line tank and rear support assignments when multiple
+eligible controlled pets are present, relative threat avoidance and session-local combat learning.
+Slayer swaps require a compatible equipped item and a suitable top-level backpack item; no item is
+dropped on the ground. Learning observes applied spell damage and attributed damage entries; no damage
+multiplier changes, no persistent learning, no PvP automation. Support healing uses native casting,
+a 15-second attempt cooldown, and owner emergency healing retains priority. Existing retreat and
+manual control restrictions remain in effect. The player command `[HuntDiag` reports the latest reason
+and learning/role counts. Builds validate native hook application twice against upstream; live
+combat behavior still requires a server playtest.
