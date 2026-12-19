@@ -468,4 +468,11 @@ test -s "$PATCH_TMP/MobileTradeWindow.cs"
 python3 "$PATCH_TMP/mobile_shop_patch.py" "$SERVUO_DIR"
 install -m 0644 "$PATCH_TMP/MobileTradeWindow.cs" "$SERVUO_DIR/Scripts/Custom/MobileTradeWindow.cs"
 
+# Mobile companion training uses the native saved profile and ability tables.
+curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/custom/MobilePetTraining.cs" -o "$PATCH_TMP/MobilePetTraining.cs"
+curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/pet_training_mobile_patch.py" -o "$PATCH_TMP/pet_training_mobile_patch.py"
+test -s "$PATCH_TMP/MobilePetTraining.cs"
+python3 "$PATCH_TMP/pet_training_mobile_patch.py" "$SERVUO_DIR" --apply
+install -m 0644 "$PATCH_TMP/MobilePetTraining.cs" "$SERVUO_DIR/Scripts/Custom/MobilePetTraining.cs"
+
 echo "ServUO Linux compatibility patch applied to $SERVUO_DIR"

@@ -1,7 +1,7 @@
 name: Server automatic loot compile check
 on:
   push:
-    branches: [servuo-production, server-autoloot-improvements, fix/server-always-on-autoloot]
+    branches: [servuo-production, server-autoloot-improvements, fix/server-always-on-autoloot, feat/mobile-pet-training]
     paths:
       - deployment/servuo/**
       - .github/workflows/server-autoloot-compile.yml
@@ -66,11 +66,43 @@ jobs:
           python deployment/servuo/merchant_sell_patch.py upstream
           mkdir -p upstream/Scripts/Custom
           cp deployment/servuo/custom/*.cs upstream/Scripts/Custom/
+          python -m py_compile deployment/servuo/pet_training_mobile_patch.py
+          python deployment/servuo/pet_training_mobile_patch.py upstream --apply
+          python deployment/servuo/pet_training_mobile_patch.py upstream --apply
           git -C upstream -c core.whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol diff --check
       - name: Compile server and scripts (isolated, no live data)
         shell: bash
         run: |
           set -euo pipefail
+          cd upstream
+          dotnet restore ServUO.sln -p:Platform=x64
+          dotnet build ServUO.sln -c Release -p:Platform=x64 --no-restore -p:UseSharedCompilation=false
+          dotnet build Scripts/Scripts.csproj -c Release -p:Platform=x64 -p:UseSharedCompilation=false
+  pet-training-isolated:
+    if: github.ref == 'refs/heads/feat/mobile-pet-training'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate and compile new training changes on clean native source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch pub57 https://github.com/ServUO/ServUO.git upstream
+          mkdir -p upstream/Scripts/Custom
+          cp deployment/servuo/custom/AutoHuntPets.cs upstream/Scripts/Custom/
+          cp deployment/servuo/custom/MobilePetTraining.cs upstream/Scripts/Custom/
+          python deployment/servuo/pet_training_mobile_patch.py upstream --apply
+          python deployment/servuo/pet_training_mobile_patch.py upstream --apply
+          # Other production custom scripts are checked by the integration job.
+          rm upstream/Scripts/Custom/AutoHuntPets.cs
+          git -C upstream -c core.whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol diff --check
           cd upstream
           dotnet restore ServUO.sln -p:Platform=x64
           dotnet build ServUO.sln -c Release -p:Platform=x64 --no-restore -p:UseSharedCompilation=false

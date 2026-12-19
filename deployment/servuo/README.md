@@ -158,3 +158,7 @@ python3 "$AUDIT" /srv/uo-client/Cliloc.enu /srv/uo-client/Cliloc.kor \
 The audit input files must not be copied into the public repository. Updates
 still require the normal source/data backup, graceful stop, compile, health
 check, and rollback flow. This commit does not deploy or restart the live VPS.
+
+## Mobile pet training
+
+Open the Korean companion-training launcher from the automatic hunting settings, or use `[PetTrain`. It lists live owned pets within 8 tiles, their current and maximum control slots, training progress, and available points. The detail button hands off to the native Animal Lore/Training menus (key category and action labels are translated; individual ability names may still come from the client). Start training there, fight eligible wild monsters with your pet, and allocate points after the native training progress fills. Native species slot limits, training costs, taming skill requirements, ability compatibility, save format, and power scroll requirements are retained. The existing +25% progress multiplier is preserved and not compounded. No second kill/idle XP system or reset/refund is introduced. Reject owned/summoned/protected opponents, inactive owners and invalid menu ownership. Existing taming_guard_patch.py continues to reject invalid late confirmations. Client display and live gameplay still require test-shard verification. No expansion configuration or APK files are changed.
