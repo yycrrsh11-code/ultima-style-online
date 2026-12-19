@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 58224)
+Total output lines: 3526
+
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -1211,10 +1214,33 @@ namespace Server.Custom
         private static readonly string[] Labels = { "0.005%", "0.02%", "0.05%", "0.1%" };
         private static readonly Type[][] Pools =
         {
-            new Type[] { typeof(CavortingClub), typeof(OrcishVisage), typeof(GlovesOfThePugilist), typeof(PolarBearMask) },
-            new Type[] { typeof(AlchemistsBauble), typeof(BurglarsBandana), typeof(GwennosHarp), typeof(IolosLute), typeof(NightsKiss) },
-            new Type[] { typeof(ArcticDeathDealer), typeof(BlazeOfDeath), typeof(EnchantedTitanLegBone), typeof(VioletCourage), typeof(NoxRangersHeavyCrossbow) },
-            new Type[] { typeof(BowOfTheJukaKing), typeof(HeartOfTheLion), typeof(LunaLance), typeof(StaffOfPower), typeof(ShieldOfInvulnerability) },
+            new Type[]
+            {
+                typeof(CavortingClub), typeof(OrcishVisage), typeof(GlovesOfThePugilist), typeof(PolarBearMask),
+                typeof(LuckyNecklace), typeof(PhoenixTicket), typeof(ArtsGlasses), typeof(TradeGlasses),
+                typeof(TreasureTrinketGlasses), typeof(WizardsGlasses)
+            },
+            new Type[]
+            {
+                typeof(AlchemistsBauble), typeof(BurglarsBandana), typeof(GwennosHarp), typeof(IolosLute), typeof(NightsKiss),
+                typeof(PetrifiedMatriarchsTongue), typeof(ShadowCloakOfRejuvenation), typeof(RangersCloakOfAugmentation),
+                typeof(ObiDiEnse), typeof(ConjureresGarb), typeof(ConjureresGarbHarbringer),
+                typeof(CloakOfDeath), typeof(CloakOfLife), typeof(CloakOfPower), typeof(CloakOfSilence)
+            },
+            new Type[]
+            {
+                typeof(ArcticDeathDealer), typeof(BlazeOfDeath), typeof(EnchantedTitanLegBone), typeof(VioletCourage), typeof(NoxRangersHeavyCrossbow),
+                typeof(JadeSnakeHead), typeof(FrostguardTalisman), typeof(TheRedeemer), typeof(EarringBoxSet),
+                typeof(WardedDemonboneBracers), typeof(MyrmidonBascinet), typeof(LeafweaveChest),
+                typeof(InitiationSuitBag), typeof(AloronsShorts)
+            },
+            new Type[]
+            {
+                typeof(BowOfTheJukaKing), typeof(HeartOfTheLion), typeof(LunaLance), typeof(StaffOfPower), typeof(ShieldOfInvulnerability),
+                typeof(ConjurersGrimoire), typeof(OssianGrimoire), typeof(ScrappersCompendium),
+                typeof(TomeOfLostKnowledge), typeof(TomeOfEnlightenment), typeof(ClaininsSpellbook),
+                typeof(HallowedSpellbook), typeof(FallenMysticsSpellbook)
+            },
         };
         internal static bool TryTier(Type type, out int tier) { return Tiers.TryGetValue(type, out tier); }
         internal static string Chance(Type type)
@@ -1707,511 +1733,39 @@ namespace Server.Custom
             var opts = PetCare.Get(_owner);
             if (id == 10) opts.Heal = !opts.Heal;
             if (id == 11) opts.Resurrect = !opts.Resurrect;
-            _owner.SendGump(new PetCareGump(_owner, _index + (id == 1 ? -1 : id == 2 ? 1 : 0),
-                id == 1 || id == 2 ? 0 : _skillPage + (id == 3 ? -1 : id == 4 ? 1 : 0)));
-        }
-    }
-
-
-    // Convenience services, deliberately scoped to existing native transactions.
-    internal static class Convenience
-    {
-        internal sealed class Session
-        {
-            internal NetState Connection;
-            internal Container SellBag, UnravelBag;
-            internal bool Sell, Unravel, Repair;
-            internal long Gold, Gear, Artifacts, Sold, Unraveled, Repairs;
-        }
-        private static readonly Dictionary<Serial, Session> Sessions = new Dictionary<Serial, Session>();
-        internal static Session Get(PlayerMobile owner)
-        {
-            if (!Sessions.TryGetValue(owner.Serial, out Session result) || result.Connection != owner.NetState)
-            {
-                result = new Session { Connection = owner.NetState };
-                Sessions[owner.Serial] = result;
+            _owner.SendGump(new PetCareGump(_owner, _index + (i…8224 tokens truncated…8, 260, 63, "각 몬스터 등급 풀에서 동일 확률로 1종 추첨");
+                AddButton(18, 300, 4005, 4007, 3, GumpButtonType.Reply, 0);
+                AddLabel(53, 300, 1153, "마법서 8종 보기");
+                AddButton(18, 340, 4014, 4016, 4, GumpButtonType.Reply, 0);
+                AddLabel(53, 340, 1153, "확률 요약");
             }
-            return result;
-        }
-        internal static void RecordLoot(PlayerMobile owner, long gold, bool gear)
-        {
-            if (owner == null || owner.NetState == null) return;
-            Session session = Get(owner);
-            session.Gold += Math.Max(0, gold);
-            if (gear) session.Gear++;
-        }
-        internal static void RecordArtifact(PlayerMobile owner)
-        {
-            if (owner != null && owner.NetState != null) Get(owner).Artifacts++;
-        }
-        internal static void Register()
-        {
-            Timer.DelayCall(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5), Tick);
-        }
-        // The native vendor-search safe-zone rules are also used for remote services.
-        internal static bool Safe(PlayerMobile owner)
-        {
-            return owner != null && !owner.Deleted && owner.Alive && !owner.Hidden &&
-                owner.NetState != null && owner.Map == Map.Trammel && owner.Region != null &&
-                owner.Combatant == null && !owner.Warmode && !owner.HasTrade && owner.Holding == null &&
-                owner.Target == null && owner.Spell == null && owner.Backpack != null &&
-                Server.Engines.VendorSearching.VendorSearch.CanSearch(owner);
-        }
-        internal static bool ValidBag(PlayerMobile owner, Container bag)
-        {
-            return bag != null && !bag.Deleted && bag.Movable && bag.Parent == owner.Backpack &&
-                bag.LootType == LootType.Regular && !bag.Insured && !bag.QuestItem && bag.BlessedFor == null;
-        }
-        internal static bool Gear(Item item)
-        {
-            return item is BaseWeapon || item is BaseArmor || item is BaseJewel || item is BaseHat;
-        }
-        private static bool Disposable(PlayerMobile owner, Item item)
-        {
-            if (item == null || item.Deleted || !Gear(item) || item.Amount != 1 || !item.Movable ||
-                item.Nontransferable || item.QuestItem || item.Insured || item.BlessedFor != null ||
-                item.LootType != LootType.Regular || item.IsArtifact || !item.IsStandardLoot() ||
-                item.IsLockedDown || item.IsSecure || !String.IsNullOrEmpty(item.Name) ||
-                Server.SkillHandlers.Imbuing.IsSpecialItem(item)) return false;
-            if (item is BaseWeapon w && (w.PlayerConstructed || w.Crafter != null)) return false;
-            if (item is BaseArmor a && (a.PlayerConstructed || a.Crafter != null)) return false;
-            if (AutoHuntPets.KeepUpgrade(owner,item,AutoHuntPets.UsesMagicSupplies(owner))) return false;
-            // Jewelry and hats are kept out of automatic disposal unless manually handled.
-            return item is BaseWeapon || item is BaseArmor;
-        }
-        private static void Tick()
-        {
-            if (World.Saving || World.Loading || Core.Closing) return;
-            var stale = new List<Serial>();
-            foreach (var pair in Sessions)
+            else if (_view == 2)
             {
-                NetState state = pair.Value.Connection;
-                if (state == null || !state.Running || state.IsDisposing || state.Mobile == null || state.Mobile.NetState != state)
-                    stale.Add(pair.Key);
-            }
-            foreach (Serial serial in stale) Sessions.Remove(serial);
-            foreach (Session session in Sessions.Values)
-            {
-                PlayerMobile owner = session.Connection.Mobile as PlayerMobile;
-                if ((!session.Sell && !session.Unravel && !session.Repair) || !Safe(owner)) continue;
-                try
-                {
-                    if (!ValidBag(owner, session.SellBag)) session.Sell = false;
-                    if (!ValidBag(owner, session.UnravelBag)) session.Unravel = false;
-                    if (session.Sell && SellOne(owner, session)) continue;
-                    if (session.Unravel && UnravelOne(owner, session)) continue;
-                    if (session.Repair) RepairOne(owner, session);
-                }
-                catch (Exception ex)
-                {
-                    session.Sell = session.Unravel = session.Repair = false;
-                    Console.WriteLine("Convenience stopped for {0}: {1}", owner.Serial, ex);
-                    owner.SendMessage("편의 자동 기능이 오류로 중지되었습니다.");
-                }
-            }
-        }
-        private static bool SellOne(PlayerMobile owner, Session session)
-        {
-            // Only ordinary unmodified weapons/armor placed in a dedicated bag.
-            foreach (Item item in new List<Item>(session.SellBag.Items))
-            {
-                if (!Disposable(owner,item) || Server.SkillHandlers.Imbuing.GetTotalWeight(item, -1, false, true) > 0) continue;
-                IPooledEnumerable nearby = owner.Map.GetMobilesInRange(owner.Location, 2);
-                try
-                {
-                    foreach (Mobile m in nearby)
-                    {
-                        BaseVendor vendor = m as BaseVendor;
-                        if (vendor == null || vendor.Deleted || !vendor.Alive || !vendor.IsActiveBuyer ||
-                            !owner.CanSee(vendor) || !owner.InLOS(vendor) || !vendor.CheckVendorAccess(owner)) continue;
-                        foreach (IShopSellInfo info in vendor.GetSellInfo())
-                        {
-                            if (!info.IsSellable(item)) continue;
-                            int price = info.GetSellPriceFor(item, vendor);
-                            if (price <= 0 || price > 1000) continue;
-                            if (vendor.OnSellItems(owner, new List<SellItemResponse> { new SellItemResponse(item, 1) }) &&
-                                (item.Deleted || !item.IsChildOf(owner.Backpack)))
-                                session.Sold++;
-                            return true;
-                        }
-                    }
-                }
-                finally { nearby.Free(); }
-            }
-            return false;
-        }
-        private static bool UnravelOne(PlayerMobile owner, Session session)
-        {
-            if (!Server.SkillHandlers.Imbuing.CheckSoulForge(owner, 2, false, false)) return false;
-            foreach (Item item in new List<Item>(session.UnravelBag.Items))
-            {
-                if (!Disposable(owner,item)) continue;
-                int weight = Server.SkillHandlers.Imbuing.GetTotalWeight(item, -1, false, true);
-                // Keep high-value items out of automatic processing.
-                if (weight <= 0 || weight >= 200 ||
-                    !Server.SkillHandlers.Imbuing.CanUnravelItem(owner, item, false)) continue;
-                if (Server.SkillHandlers.Imbuing.UnravelItem(owner, item, false)) session.Unraveled++;
-                return true;
-            }
-            return false;
-        }
-        internal sealed class RepairLine
-        {
-            internal Item Gear;
-            internal int Hp, Max, Price;
-            internal Action<int> Restore;
-
-            internal static RepairLine Quote(PlayerMobile owner, Item item, bool automatic)
-            {
-                if (item == null || item.Deleted || item.Parent != owner || item.QuestItem ||
-                    item.Nontransferable || (automatic && item.IsArtifact) ||
-                    !Server.Engines.Craft.Repair.AllowsRepair(item, null)) return null;
-                int hp, max;
-                Action<int> restore;
-                if (item is BaseWeapon w)
-                { hp = w.HitPoints; max = w.MaxHitPoints; restore = v => w.HitPoints = v; }
-                else if (item is BaseArmor a)
-                { hp = a.HitPoints; max = a.MaxHitPoints; restore = v => a.HitPoints = v; }
-                else if (!automatic && item is BaseClothing c)
-                { hp = c.HitPoints; max = c.MaxHitPoints; restore = v => c.HitPoints = v; }
-                else if (!automatic && item is BaseJewel j)
-                { hp = j.HitPoints; max = j.MaxHitPoints; restore = v => j.HitPoints = v; }
-                else if (!automatic && item is BaseTalisman t)
-                { hp = t.HitPoints; max = t.MaxHitPoints; restore = v => t.HitPoints = v; }
-                else return null;
-                if (hp < 0 || max <= hp || (automatic && (max <= 10 || hp * 100L > max * 30L))) return null;
-                long fee = Math.Max(50L, (max - hp) * 5L);
-                if (fee > Int32.MaxValue) return null;
-                return new RepairLine { Gear = item, Hp = hp, Max = max, Price = (int)fee, Restore = restore };
-            }
-        }
-
-        private static void RepairOne(PlayerMobile owner, Session session)
-        {
-            foreach (Item item in new List<Item>(owner.Items))
-            {
-                var line = RepairLine.Quote(owner, item, true);
-                if (line == null) continue;
-                if (!Banker.Withdraw(owner, line.Price, false))
-                { session.Repair = false; owner.SendMessage("자동 수리: 은행 골드 부족으로 중지."); return; }
-                line.Restore(line.Max);
-                session.Repairs++;
-                owner.SendMessage("장비 자동 수리: {0} 골드, 최대 내구도 유지.", line.Price);
-                return;
-            }
-        }
-        internal static AnimalTrainer FindTrainer(PlayerMobile owner)
-        {
-            // Reuse an existing trainer; never instantiate a vendor or mutate NPC position.
-            foreach (Mobile m in World.Mobiles.Values)
-                if (m is AnimalTrainer trainer && !trainer.Deleted && trainer.Alive &&
-                    trainer.Map == owner.Map && trainer.CheckVendorAccess(owner)) return trainer;
-            return null;
-        }
-        internal static void SelectBag(PlayerMobile owner, bool sale)
-        {
-            owner.SendMessage(sale ? "가방 안의 판매 전용 가방을 선택하세요." : "가방 안의 분해 전용 가방을 선택하세요.");
-            owner.Target = new BagTarget(owner, sale);
-        }
-        private sealed class BagTarget : Server.Targeting.Target
-        {
-            private readonly PlayerMobile _owner;
-            private readonly bool _sale;
-            internal BagTarget(PlayerMobile owner, bool sale) : base(2, false, Server.Targeting.TargetFlags.None)
-            { _owner = owner; _sale = sale; }
-            protected override void OnTarget(Mobile from, object targeted)
-            {
-                if (from != _owner || !(targeted is Container bag) || !ValidBag(_owner, bag)) return;
-                var options = Get(_owner);
-                if (_sale ? bag == options.UnravelBag : bag == options.SellBag)
-                { from.SendMessage("판매와 분해는 서로 다른 가방을 선택하세요."); return; }
-                if (_sale) { options.SellBag = bag; options.Sell = false; }
-                else { options.UnravelBag = bag; options.Unravel = false; }
-                from.SendMessage("전용 가방이 지정되었습니다. 메뉴에서 자동 기능을 켜세요.");
-                from.SendGump(new ConvenienceGump(_owner));
-            }
-        }
-    }
-
-    internal sealed class ConvenienceGump : Gump
-    {
-        private readonly PlayerMobile _owner;
-        public ConvenienceGump(PlayerMobile owner) : base(30, 30)
-        {
-            _owner = owner;
-            var c = Convenience.Get(owner);
-            AddPage(0); AddBackground(0, 0, 380, 474, 5054);
-            AddLabel(18, 12, 1153, "편의 기능 / 접속 중 설정");
-            AddLabel(18, 36, 63, "자동 기능과 원격 서비스: 트라멜 안전 지역");
-            AddButton(18, 64, 4005, 4007, 1, GumpButtonType.Reply, 0);
-            AddLabel(53, 64, 1153, "원격 은행");
-            AddButton(195, 64, 4005, 4007, 2, GumpButtonType.Reply, 0);
-            AddLabel(230, 64, 1153, "원격 마구간");
-            AddButton(18, 94, 4005, 4007, 3, GumpButtonType.Reply, 0);
-            AddLabel(53, 94, 1153, "개인상점 검색");
-            AddButton(18, 130, 4005, 4007, 4, GumpButtonType.Reply, 0);
-            AddLabel(53, 130, 1153, "판매 가방 지정");
-            AddButton(195, 130, 4005, 4007, 5, GumpButtonType.Reply, 0);
-            AddLabel(230, 130, c.Sell ? 63 : 1153, "자동 판매 " + (c.Sell ? "켜짐" : "꺼짐"));
-            AddLabel(18, 154, 1153, "상점 2타일 / 일반 무기·방어구만");
-            AddButton(18, 182, 4005, 4007, 6, GumpButtonType.Reply, 0);
-            AddLabel(53, 182, 1153, "분해 가방 지정");
-            AddButton(195, 182, 4005, 4007, 7, GumpButtonType.Reply, 0);
-            AddLabel(230, 182, c.Unravel ? 63 : 1153, "자동 분해 " + (c.Unravel ? "켜짐" : "꺼짐"));
-            AddLabel(18, 206, 1153, "소울포지 2타일 / 낮은 마법 옵션만");
-            AddButton(18, 234, 4005, 4007, 8, GumpButtonType.Reply, 0);
-            AddLabel(53, 234, c.Repair ? 63 : 1153, "자동 수리 " + (c.Repair ? "켜짐" : "꺼짐"));
-            AddLabel(18, 258, 1153, "내구 30% 이하 / 손상당 5G (최소 50G)");
-            AddLabel(18, 280, 1153, "착용 무기·방어구 / 최대 내구도 유지");
-            AddLabel(18, 315, 63, "접속 중 전리품 / 자동 처리 통계");
-            AddLabel(18, 338, 1153, String.Format("자동 획득 골드 {0:N0} / 장비 {1:N0}", c.Gold, c.Gear));
-            AddLabel(18, 360, 1153, String.Format("일반 아티팩트 {0:N0} / 판매 {1:N0}", c.Artifacts, c.Sold));
-            AddLabel(18, 382, 1153, String.Format("분해 {0:N0} / 수리 {1:N0}", c.Unraveled, c.Repairs));
-            AddButton(18, 426, 4017, 4019, 9, GumpButtonType.Reply, 0);
-            AddLabel(53, 426, 1153, "이동 메뉴");
-            AddButton(210, 426, 4005, 4007, 10, GumpButtonType.Reply, 0);
-            AddLabel(245, 426, 1153, "새로고침");
-        }
-        public override void OnResponse(NetState sender, RelayInfo info)
-        {
-            if (sender.Mobile != _owner || _owner.Deleted || info.ButtonID == 0) return;
-            int id = info.ButtonID;
-            var c = Convenience.Get(_owner);
-            if (id == 9) { _owner.SendGump(new DungeonTravelGump(_owner)); return; }
-            if (id == 1 || id == 2 || id == 3)
-            {
-                if (!Convenience.Safe(_owner)) _owner.SendMessage("트라멜 안전 지역에서 전투를 종료한 후 이용하세요.");
-                else if (id == 1) { _owner.BankBox.Open(); return; }
-                else if (id == 2) { _owner.SendGump(new RemoteStableGump(_owner)); return; }
-                else { new Server.Engines.VendorSearching.SearchVendors(_owner).OnClick(); return; }
-            }
-            if (id == 4 || id == 6) { Convenience.SelectBag(_owner, id == 4); return; }
-            if (id == 5) c.Sell = !c.Sell && Convenience.ValidBag(_owner, c.SellBag);
-            if (id == 7) c.Unravel = !c.Unravel && Convenience.ValidBag(_owner, c.UnravelBag);
-            if (id == 8) c.Repair = !c.Repair;
-            _owner.SendGump(new ConvenienceGump(_owner));
-        }
-    }
-
-    internal sealed class RemoteStableGump : Gump
-    {
-        private readonly PlayerMobile _owner;
-        private readonly List<BaseCreature> _pets;
-        public RemoteStableGump(PlayerMobile owner) : base(30, 30)
-        {
-            _owner = owner; _pets = PetCare.Roster(owner);
-            AddPage(0); AddBackground(0, 0, 380, 400, 5054);
-            AddLabel(18, 12, 1153, "원격 마구간");
-            AddLabel(18, 36, 1153, String.Format("보관 {0}/{1} / 비용 30G", owner.Stabled.Count, AnimalTrainer.GetMaxStabled(owner)));
-            AddLabel(18, 60, 1153, "근처의 살아있는 소유 펫만 보관 가능");
-            for (int i = 0; i < Math.Min(8, _pets.Count); i++)
-            {
-                AddButton(18, 90 + i * 28, 4005, 4007, 100 + i, GumpButtonType.Reply, 0);
-                AddLabel(53, 90 + i * 28, 1153, _pets[i].Name + " 보관");
-            }
-            AddButton(18, 330, 4005, 4007, 1, GumpButtonType.Reply, 0);
-            AddLabel(53, 330, 1153, "보관 펫 모두 꺼내기 (슬롯 한도)");
-            AddButton(18, 365, 4017, 4019, 2, GumpButtonType.Reply, 0);
-            AddLabel(53, 365, 1153, "편의 메뉴");
-        }
-        public override void OnResponse(NetState sender, RelayInfo info)
-        {
-            if (sender.Mobile != _owner || _owner.Deleted || _owner.NetState != sender ||
-                !sender.Running || sender.IsDisposing || World.Saving || World.Loading || Core.Closing ||
-                info.ButtonID == 0) return;
-            if (info.ButtonID == 2) { _owner.SendGump(new ConvenienceGump(_owner)); return; }
-            if (!Convenience.Safe(_owner)) return;
-            AnimalTrainer trainer = Convenience.FindTrainer(_owner);
-            if (trainer == null) { _owner.SendMessage("이용 가능한 마구간 NPC가 없습니다."); return; }
-            if (info.ButtonID == 1)
-            {
-                if (_owner.Map.CanFit(_owner.Location, 16, false, false)) trainer.Claim(_owner);
+                AddLabel(18, 40, 63, "마법·강령술 아티팩트 마법서 8종");
+                AddLabel(18, 74, 1153, "소환사의 그리모어 · 오시안의 그리모어");
+                AddLabel(18, 100, 1153, "스크래퍼의 개론서 · 잃어버린 지식의 서");
+                AddLabel(18, 126, 1153, "계몽의 서 · 클레이닌의 마법서");
+                AddLabel(18, 152, 1153, "할로우드 마법서 · 타락한 신비술사의 마법서");
+                AddLabel(18, 194, 63, "최상급 대상 처치 시 0.1%로 풀 전체 1종");
+                AddLabel(18, 218, 63, "마법서 개별 확률은 최상급 풀 품목 수로 나뉩니다.");
+                AddButton(18, 278, 4005, 4007, 2, GumpButtonType.Reply, 0);
+                AddLabel(53, 278, 1153, "누락 장비 26종 보기");
+                AddButton(18, 318, 4014, 4016, 4, GumpButtonType.Reply, 0);
+                AddLabel(53, 318, 1153, "확률 요약");
             }
             else
             {
-                int index = info.ButtonID - 100;
-                if (index < 0 || index >= Math.Min(8, _pets.Count)) return;
-                BaseCreature pet = _pets[index];
-                if (!PetCare.Owned(_owner, pet) || pet.IsDeadPet || !pet.Alive || pet.Map != _owner.Map ||
-                    !_owner.InRange(pet, 2) || !_owner.InLOS(pet) || pet.Combatant != null ||
-                    (pet.Backpack != null && pet.Backpack.Items.Count > 0)) return;
-                trainer.EndStable(_owner, pet);
+                AddLabel(18, 40, 63, "등급별 풀 전체에서 무작위 1개 / 보스 보상 별도");
+                AddLabel(18, 76, 1153, "초급 0.005% (10종)");
+                AddLabel(18, 102, 1153, "중급 0.02% (15종)");
+                AddLabel(18, 128, 1153, "상급 0.05% (14종)");
+                AddLabel(18, 154, 1153, "최상급 0.1% (13종, 마법서 8종 포함)");
+                AddLabel(18, 196, 63, "소환·길들인 생물·챔피언·파라곤 제외");
+                AddButton(18, 244, 4005, 4007, 2, GumpButtonType.Reply, 0);
+                AddLabel(53, 244, 1153, "누락 장비 26종 보기");
+                AddButton(18, 284, 4005, 4007, 3, GumpButtonType.Reply, 0);
+                AddLabel(53, 284, 1153, "마법서 8종 보기");
             }
-            _owner.SendGump(new RemoteStableGump(_owner));
-        }
-    }
-
-    // Shared reference catalog for every ordinary creature in the six dungeon floor menus.
-    // Source: ServUO pub57 creature constructors / GenerateLoot and SE LootPack tables.
-    // Reference values are not live stats; loot rolls, expansion and server modifiers may vary.
-    internal sealed class DungeonMonsterDrop
-    {
-        internal readonly Type Type;
-        internal readonly string Name, Gold, Loot, Extra, Stats, Taming;
-        private DungeonMonsterDrop(Type type, string gold, string loot, string extra, string hp, string damage, string tame)
-        {
-            Type = type; Name = DungeonFloor.Korean(type.Name); Gold = gold; Loot = loot; Extra = extra;
-            Stats = "HP " + hp + " / 공격 " + damage;
-            Taming = tame.Length == 0 ? "조련 불가 (원본)" : "조련 " + tame + " 이상 (원본)";
-        }
-
-        private static readonly DungeonMonsterDrop[] Catalog =
-        {
-            new DungeonMonsterDrop(typeof(Golem), "0", "철 주괴 13~21 / 기어 25%", "아케인 보석·태엽·크리스탈 확률", "151~210", "13~24", ""),
-            new DungeonMonsterDrop(typeof(GolemController), "240~375", "아케인 보석 70%", "", "76~90", "6~12", ""),
-            new DungeonMonsterDrop(typeof(JukaLord), "348~555", "아케인 보석·화살·붕대", "", "241~300", "10~12", ""),
-            new DungeonMonsterDrop(typeof(JukaMage), "216~360", "아케인 보석·시약 주머니", "중급 주문서 2회·특이 씨앗", "121~180", "4~10", ""),
-            new DungeonMonsterDrop(typeof(JukaWarrior), "152~260", "아케인 보석 확률·보석", "", "151~210", "7~9", ""),
-            new DungeonMonsterDrop(typeof(Brigand), "108~180", "잘린 귀 확률(75%)", "랜덤 장비", "별도 HP 설정 없음", "10~23", ""),
-            new DungeonMonsterDrop(typeof(Lizardman), "44~80", "랜덤 장비", "채취: 가죽 12·고기 1", "58~72", "5~7", ""),
-            new DungeonMonsterDrop(typeof(EarthElemental), "152~260", "광석·보석·맨드레이크", "비옥한 흙 1~4", "76~93", "9~16", ""),
-            new DungeonMonsterDrop(typeof(Ettin), "152~260", "물약", "채취: 고기 4", "82~99", "7~17", ""),
-            new DungeonMonsterDrop(typeof(Cyclops), "348~555", "랜덤 마법 장비", "", "202~231", "7~23", ""),
-            new DungeonMonsterDrop(typeof(OgreLord), "480~750", "곤봉·랜덤 마법 장비", "", "476~552", "20~25", ""),
-            new DungeonMonsterDrop(typeof(ToxicElemental), "348~555", "랜덤 마법 장비", "", "196~213", "9~15", ""),
-            new DungeonMonsterDrop(typeof(Troll), "108~180", "랜덤 장비", "채취: 고기 2", "106~123", "8~14", ""),
-            new DungeonMonsterDrop(typeof(Ghoul), "44~80", "랜덤 무기", "", "46~60", "7~9", ""),
-            new DungeonMonsterDrop(typeof(Mummy), "240~375", "붕대 10·마늘 5·보석", "물약·특이 씨앗(조건)", "208~222", "13~23", ""),
-            new DungeonMonsterDrop(typeof(Shade), "44~80", "일반 시약 10", "", "46~60", "7~11", ""),
-            new DungeonMonsterDrop(typeof(Skeleton), "22~40", "뼈 방어구 5종 중 1개", "", "34~48", "3~7", ""),
-            new DungeonMonsterDrop(typeof(Spectre), "44~80", "일반 시약 10", "", "46~60", "7~11", ""),
-            new DungeonMonsterDrop(typeof(WaterElemental), "152~260", "흑진주 3·물약", "", "76~93", "7~9", ""),
-            new DungeonMonsterDrop(typeof(Zombie), "44~80", "랜덤 장비", "", "28~42", "3~7", ""),
-            new DungeonMonsterDrop(typeof(BoneKnight), "152~260", "판금 방어구 1개", "시미터·나무 방패", "118~150", "8~18", ""),
-            new DungeonMonsterDrop(typeof(BoneMagi), "108~180", "뼈·일반 시약·강령 시약", "저급 주문서·물약", "46~60", "3~7", ""),
-            new DungeonMonsterDrop(typeof(SkeletalKnight), "152~260", "판금 방어구 1개", "시미터·나무 방패", "118~150", "8~18", ""),
-            new DungeonMonsterDrop(typeof(Wraith), "44~80", "일반 시약 10", "", "46~60", "7~11", ""),
-            new DungeonMonsterDrop(typeof(Lich), "240~375", "지팡이·강령 시약", "중급 주문서·강령 주문서 확률", "103~120", "24~26", ""),
-            new DungeonMonsterDrop(typeof(PoisonElemental), "643~1075", "나이트셰이드 4·약한 독 물약", "중급 주문서", "256~309", "12~18", ""),
-            new DungeonMonsterDrop(typeof(FireElemental), "152~260", "유황재 3·보석", "", "76~93", "7~9", ""),
-            new DungeonMonsterDrop(typeof(LichLord), "403~700", "지팡이·강령 시약", "중급 주문서·강령 주문서 확률", "250~303", "11~13", ""),
-            new DungeonMonsterDrop(typeof(SilverSerpent), "108~180", "보석 2회·은빛 뱀 독 10%", "채취: 고기 1", "97~216", "5~21", ""),
-            new DungeonMonsterDrop(typeof(Corpser), "44~80", "목재 또는 통나무 10", "맨드레이크 3", "94~108", "10~23", ""),
-            new DungeonMonsterDrop(typeof(Gazer), "108~180", "나이트셰이드 4·물약", "", "58~75", "5~10", ""),
-            new DungeonMonsterDrop(typeof(GazerLarva), "22~40", "나이트셰이드 2~3", "채취: 고기 1", "36~47", "2~9", ""),
-            new DungeonMonsterDrop(typeof(Harpy), "88~160", "랜덤 장비", "채취: 깃털 50·고기 4", "58~72", "5~7", ""),
-            new DungeonMonsterDrop(typeof(HeadlessOne), "22~40", "랜덤 장비", "채취: 고기 1", "16~30", "5~10", ""),
-            new DungeonMonsterDrop(typeof(StoneHarpy), "216~360", "보석 2회·랜덤 장비", "채취: 깃털 50·고기 1", "178~192", "8~16", ""),
-            new DungeonMonsterDrop(typeof(DreadSpider), "403~700", "거미줄 8·랜덤 장비", "", "118~132", "5~17", "96.0"),
-            new DungeonMonsterDrop(typeof(ElderGazer), "403~700", "랜덤 마법 장비", "", "178~195", "8~19", ""),
-            new DungeonMonsterDrop(typeof(GiantSpider), "22~40", "거미줄 5", "", "46~60", "5~13", "59.1"),
-            new DungeonMonsterDrop(typeof(Slime), "22~40", "보석·랜덤 장비", "", "15~19", "1~5", "23.1"),
-            new DungeonMonsterDrop(typeof(Dragon), "806~1400", "보석 8회·랜덤 마법 장비", "채취: 가죽 20·비늘 7·고기 19", "478~495", "16~22", "93.9"),
-            new DungeonMonsterDrop(typeof(Drake), "240~375", "시약·중급 주문서", "채취: 가죽 20·비늘 2·고기 10", "241~258", "11~17", "84.3"),
-            new DungeonMonsterDrop(typeof(RottingCorpse), "806~1400", "랜덤 마법 장비", "", "1200", "8~10", ""),
-            new DungeonMonsterDrop(typeof(AirElemental), "152~260", "저급·중급 주문서", "강령 주문서 확률", "76~93", "8~10", ""),
-            new DungeonMonsterDrop(typeof(DullCopperElemental), "108~180", "덜코퍼 광석·보석 2회", "", "136~153", "9~16", ""),
-            new DungeonMonsterDrop(typeof(Kraken), "240~375", "밧줄 확률", "", "454~468", "19~33", ""),
-            new DungeonMonsterDrop(typeof(SeaSerpent), "44~80", "유황재 또는 흑진주 4·생선", "채취: 가죽 10·비늘 8", "110~127", "7~13", ""),
-            new DungeonMonsterDrop(typeof(Scorpion), "44~80", "약한 독 물약", "채취: 고기 1", "50~63", "5~10", "47.1"),
-            new DungeonMonsterDrop(typeof(EvilMage), "108~180", "로브·일반 시약·중급 주문서", "강령 주문서 확률·채취 고기 1", "49~63", "5~10", ""),
-            new DungeonMonsterDrop(typeof(EvilMageLord), "152~260", "로브·마법사 모자·시약", "중급/강령 주문서·채취 고기 1", "49~63", "5~10", ""),
-            new DungeonMonsterDrop(typeof(BloodElemental), "643~1075", "랜덤 마법 장비", "", "316~369", "17~27", ""),
-            new DungeonMonsterDrop(typeof(GiantSerpent), "108~180", "뼈", "채취: 가죽 15·고기 4", "112~129", "7~17", ""),
-            new DungeonMonsterDrop(typeof(GreaterDragon), "1612~2800", "보석 8회·랜덤 마법 장비", "채취: 가죽 30·비늘 7·고기 19", "1000~2000", "24~33", "104.7"),
-            new DungeonMonsterDrop(typeof(Wyvern), "152~260", "약한 독 물약·중급 주문서", "채취: 가죽 20·고기 10", "125~141", "8~19", ""),
-            new DungeonMonsterDrop(typeof(Daemon), "456~735", "중급 주문서 2회", "강령 주문서 확률·랜덤 장비", "286~303", "7~14", ""),
-            new DungeonMonsterDrop(typeof(ShadowWyrm), "1209~2100", "보석 5회·랜덤 마법 장비", "채취: 가죽 20·비늘 10·고기 19", "558~599", "29~35", "105.0"),
-            new DungeonMonsterDrop(typeof(AncientWyrm), "1209~2100", "보석 5회·랜덤 마법 장비", "채취: 가죽 40·비늘 12·고기 19", "658~711", "29~35", ""),
-        };
-
-        internal static bool ContainsSpecies(Type type)
-        {
-            foreach (var row in Catalog)
-                if (row.Type == type) return true;
-            return false;
-        }
-
-        internal static DungeonMonsterDrop[] Find(DungeonDestination d)
-        {
-            var result = new List<DungeonMonsterDrop>();
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (DungeonFloor floor in DungeonFloor.Find(d))
-                foreach (string name in floor.Monsters)
-                    if (seen.Add(name))
-                        foreach (DungeonMonsterDrop row in Catalog)
-                            if (String.Equals(row.Type.Name, name, StringComparison.OrdinalIgnoreCase))
-                            { result.Add(row); break; }
-            return result.ToArray();
-        }
-    }
-
-    internal sealed class DungeonMonsterDropGump : Gump
-    {
-        private const int PageSize = 2;
-        private readonly PlayerMobile _player;
-        private readonly DungeonDestination _destination;
-        private readonly int _offset, _index, _page;
-        public DungeonMonsterDropGump(PlayerMobile player, int offset, int index, int page = 0) : base(30, 30)
-        {
-            _player = player; _offset = offset; _index = index;
-            _destination = DungeonTravel.Destinations[index];
-            DungeonMonsterDrop[] rows = DungeonMonsterDrop.Find(_destination);
-            int pages = Math.Max(1, (rows.Length + PageSize - 1) / PageSize);
-            _page = Math.Max(0, Math.Min(page, pages - 1));
-            AddPage(0);
-            AddBackground(0, 0, 380, 414, 5054);
-            AddLabel(18, 12, 1153, DungeonTravelGump.KoreanDungeonName(_destination.Name) + " - 몬스터 드랍");
-            AddLabel(18, 36, 63, "일반 장비 -70% / 마법 장비 -50%");
-            AddLabel(18, 59, 1153, Core.SE ? "보석·주문서·시약·재료 -40% (표는 원본)" : "골드: SE 이후 기준 (현재 설정과 다름)");
-            for (int i = 0; i < PageSize && _page * PageSize + i < rows.Length; i++)
-            {
-                DungeonMonsterDrop row = rows[_page * PageSize + i];
-                int y = 88 + 120 * i;
-                AddLabel(18, y, 1153, row.Name + " / 골드 " + row.Gold);
-                AddLabel(18, y + 18, 1153, row.Stats);
-                AddLabel(18, y + 36, 1153, row.Loot);
-                if (!String.IsNullOrEmpty(row.Extra)) AddLabel(18, y + 54, 1153, row.Extra);
-                AddLabel(18, y + 72, 1153, row.Taming);
-                AddLabel(18, y + 90, 63, "일반 아티팩트: " + OrdinaryArtifactDrops.Chance(row.Type));
-            }
-            AddButton(18, 342, 4005, 4007, 4, GumpButtonType.Reply, 0);
-            AddLabel(53, 342, 1153, "아티팩트 종류 확인");
-            AddButton(18, 370, 4017, 4019, 1, GumpButtonType.Reply, 0);
-            AddLabel(52, 370, 1153, "정보");
-            if (_page > 0) { AddButton(105, 370, 4014, 4016, 2, GumpButtonType.Reply, 0); AddLabel(138, 370, 1153, "이전"); }
-            AddLabel(186, 370, 1153, String.Format("{0}/{1}", _page + 1, pages));
-            if (_page + 1 < pages) { AddButton(243, 370, 4005, 4007, 3, GumpButtonType.Reply, 0); AddLabel(278, 370, 1153, "다음"); }
-        }
-        public override void OnResponse(NetState sender, RelayInfo info)
-        {
-            if (sender.Mobile != _player || _player.Deleted) return;
-            if (_index < 0 || _index >= DungeonTravel.Destinations.Count ||
-                !Object.ReferenceEquals(_destination, DungeonTravel.Destinations[_index]))
-            { _player.SendGump(new DungeonTravelGump(_player, 1, _offset)); return; }
-            if (info.ButtonID == 1) _player.SendGump(new DungeonTravelInfoGump(_player, _offset, _index));
-            else if (info.ButtonID == 4) _player.SendGump(new DungeonArtifactPoolGump(_player, _offset, _index, _page));
-            else if (info.ButtonID == 2 || info.ButtonID == 3)
-                _player.SendGump(new DungeonMonsterDropGump(_player, _offset, _index, _page + (info.ButtonID == 2 ? -1 : 1)));
-        }
-    }
-
-    internal sealed class DungeonArtifactPoolGump : Gump
-    {
-        private readonly PlayerMobile _player;
-        private readonly DungeonDestination _destination;
-        private readonly int _offset, _index, _page;
-        public DungeonArtifactPoolGump(PlayerMobile player, int offset, int index, int page) : base(30, 30)
-        {
-            _player = player; _offset = offset; _index = index; _page = page;
-            _destination = DungeonTravel.Destinations[index];
-            AddPage(0);
-            AddBackground(0, 0, 380, 414, 5054);
-            AddLabel(18, 12, 1153, "일반 사냥 아티팩트 목록");
-            AddLabel(18, 36, 63, "등급별 목록 중 1개 / 기존 보스 보상 별도");
-            AddLabel(18, 66, 1153, "초급 0.005% (4종)");
-            AddLabel(18, 86, 1153, "캐버팅 클럽 · 오크 가면");
-            AddLabel(18, 106, 1153, "격투가의 장갑 · 북극곰 가면");
-            AddLabel(18, 134, 1153, "중급 0.02% (5종)");
-            AddLabel(18, 154, 1153, "연금술사의 장신구 · 도둑의 반다나");
-            AddLabel(18, 174, 1153, "그웬노의 하프 · 이올로의 류트 · 밤의 입맞춤");
-            AddLabel(18, 202, 1153, "상급 0.05% (5종)");
-            AddLabel(18, 222, 1153, "북극의 죽음 · 죽음의 불꽃 · 타이탄 다리뼈");
-            AddLabel(18, 242, 1153, "보랏빛 용기 · 녹스 레인저의 중석궁");
-            AddLabel(18, 270, 1153, "최상급 0.1% (5종)");
-            AddLabel(18, 290, 1153, "주카 왕의 활 · 사자의 심장 · 루나 랜스");
-            AddLabel(18, 310, 1153, "힘의 지팡이 · 불굴의 방패");
-            AddLabel(18, 342, 63, "소환·길들인 생물·챔피언·파라곤 제외");
             AddButton(18, 370, 4017, 4019, 1, GumpButtonType.Reply, 0);
             AddLabel(53, 370, 1153, "몬스터 목록");
         }
@@ -2221,7 +1775,10 @@ namespace Server.Custom
             if (_index < 0 || _index >= DungeonTravel.Destinations.Count ||
                 !Object.ReferenceEquals(_destination, DungeonTravel.Destinations[_index]))
                 _player.SendGump(new DungeonTravelGump(_player, 1, _offset));
-            else _player.SendGump(new DungeonMonsterDropGump(_player, _offset, _index, _page));
+            else if (info.ButtonID == 1) _player.SendGump(new DungeonMonsterDropGump(_player, _offset, _index, _page));
+            else if (info.ButtonID == 2) _player.SendGump(new DungeonArtifactPoolGump(_player, _offset, _index, _page, 1));
+            else if (info.ButtonID == 3) _player.SendGump(new DungeonArtifactPoolGump(_player, _offset, _index, _page, 2));
+            else if (info.ButtonID == 4) _player.SendGump(new DungeonArtifactPoolGump(_player, _offset, _index, _page, 0));
         }
     }
 

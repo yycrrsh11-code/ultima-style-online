@@ -31,6 +31,8 @@ jobs:
         run: |
           set -euo pipefail
           python -m py_compile deployment/servuo/account_shared_bank_patch.py deployment/servuo/autoloot_range_patch.py deployment/servuo/heal_reagent_patch.py deployment/servuo/reliable_tcp_send_patch.py deployment/servuo/graceful_save_patch.py
+          python -m py_compile deployment/servuo/artifact_connection_audit.py
+          python deployment/servuo/artifact_connection_audit.py upstream
           python deployment/servuo/account_shared_bank_patch.py upstream --apply
           python deployment/servuo/autoloot_range_patch.py upstream --apply
           python deployment/servuo/account_shared_bank_patch.py upstream --apply
