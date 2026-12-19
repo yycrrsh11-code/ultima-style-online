@@ -331,7 +331,7 @@ def apply(root):
             s = s.replace(LEGACY_CAPACITY_BANK, new, 1)
         elif s.count(old) == 1:
             s = s.replace(old, new, 1)
-        elif name.endswith("/BankerGump.cs") and "GearView" in s:
+        elif name.endswith("/BankerGump.cs") and ("GearView" in s or "장비 옵션 조회" in s or "장비 최적화" in s):
             # Existing VPS builds may already contain a different bank-menu
             # variant. Reuse its existing button and GearView action instead
             # of requiring one exact upstream layout.
