@@ -3844,6 +3844,11 @@ namespace Server.Mobiles
         // Inspect native item properties rather than localized item names or hues.
         internal static bool AllowAutoLoot(Item item)
         {
+            // Never auto-pick cursed equipment. It can become stuck on the
+            // character until Remove Curse is used, so it must not enter the
+            // normal upgrade/loot pipeline accidentally.
+            if (item != null && item.LootType == LootType.Cursed)
+                return false;
             if (item is Spellbook spellbook)
                 return !spellbook.Attributes.IsEmpty || (int)spellbook.Slayer != 0 || (int)spellbook.Slayer2 != 0;
             if (item is BaseWeapon weapon)
