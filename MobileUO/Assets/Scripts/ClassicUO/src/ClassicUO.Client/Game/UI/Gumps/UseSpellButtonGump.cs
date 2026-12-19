@@ -30,8 +30,9 @@ namespace ClassicUO.Game.UI.Gumps
         private static readonly System.Diagnostics.Stopwatch PressClock = System.Diagnostics.Stopwatch.StartNew();
         private const int DeleteHoldMilliseconds = 1000;
 
-        // Native floating spell icons have no overlapping close button on mobile.
-        protected override bool HasExplicitCloseButton => UnityEngine.Application.isMobilePlatform;
+        // The standard mobile close button must stay visible so a floating spell shortcut
+        // can always be removed without relying on a long-press gesture.
+        protected override bool HasExplicitCloseButton => false;
 
         internal static void ToggleMobileRegistration(World world)
         {

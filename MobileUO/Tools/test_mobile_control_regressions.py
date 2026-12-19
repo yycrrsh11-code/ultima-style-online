@@ -21,6 +21,15 @@ TCP_SOCKET_SOURCE = ROOT / "Assets/Scripts/ClassicUO/src/ClassicUO.Client/Networ
 
 
 class MobileControlRegressionTests(unittest.TestCase):
+    def test_floating_spell_shortcut_has_visible_mobile_close_button(self):
+        source = (
+            ROOT
+            / "Assets/Scripts/ClassicUO/src/ClassicUO.Client/Game/UI/Gumps/UseSpellButtonGump.cs"
+        ).read_text(encoding="utf-8-sig")
+        self.assertIn("protected override bool HasExplicitCloseButton => false;", source)
+        self.assertIn("CanCloseWithRightClick = true;", source)
+        self.assertIn("internal void DeleteMobileShortcut()", source)
+
     def test_clear_preserves_mobile_close_button_child(self):
         source = CONTROL_SOURCE.read_text(encoding="utf-8")
         start = source.index("public virtual void Clear()")
