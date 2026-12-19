@@ -56,6 +56,9 @@ namespace Server.Mobiles
             foreach (Item item in Walk(owner.BankBox))
             {
                 if (!Eligible(item, books) || !SlotNames.ContainsKey(item.Layer)) continue;
+                if (item is BaseWeapon candidate && owner.Weapon is BaseWeapon active &&
+                    active.Parent == owner && candidate.Skill != active.Skill &&
+                    candidate.WeaponAttributes.UseBestSkill <= 0) continue;
                 int score = Score(item, books);
                 if (!result.TryGetValue(item.Layer, out List<Candidate> list))
                     result[item.Layer] = list = new List<Candidate>();
@@ -90,7 +93,8 @@ namespace Server.Mobiles
                 item.Nontransferable || item.QuestItem || item.IsLockedDown || item.IsSecure ||
                 item.Insured || item.BlessedFor != null || item.Layer == Layer.Invalid) return false;
             if (item is Spellbook) return books;
-            return item is BaseWeapon || item is BaseArmor || item is BaseJewel || item is BaseClothing;
+            if (item is BaseWeapon) return !books;
+            return item is BaseArmor || item is BaseJewel || item is BaseClothing;
         }
 
         private static int Read(Item item, string property)
