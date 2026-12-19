@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 73045)
-Total output lines: 5594
-
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -2289,7 +2286,986 @@ namespace Server.Mobiles
                         Server.Movement.Movement.Offset(dir, ref x, ref y);
                         if (x < 0 || y < 0 || x >= h.Map.Width || y >= h.Map.Height ||
                             Math.Abs(x - h.Center.X) > h.Radius || Math.Abs(y - h.Center.Y) > h.Radius ||
-                            !Ser…13045 tokens truncated… if (BandageContext.BeginHeal(p, p, b is EnhancedBandage) != null)
+                            !Server.Movement.Movement.CheckMovement(p, h.Map, from, dir, out int z)) continue;
+                        var next = new Point3D(x, y, z);
+                        if (parent.ContainsKey(next) || (blocked.TryGetValue(next, out long until) && now < until) ||
+                            !h.Contains(next) || h.Avoids(from,next) || Portal(h.Map, next)) continue;
+                        parent.Add(next, from);
+                        bool goal = waypoint.HasValue ? next == waypoint.Value : destination != null && next == destination.Anchor;
+                        if (!waypoint.HasValue && destination == null && !seen.Contains(next))
+                        {
+                            if (p.InRange(next, 5) && Math.Abs(z - p.Z) <= 12 &&
+                                p.InLOS(new Point3D(x, y, z + 10))) seen.Add(next);
+                            else if (h.ServerMode)
+                            {
+                                if (!deadEnds.TryGetValue(next,out long expires) || now >= expires)
+                                {
+                                    int rank = SectorRank(h,next,now);
+                                    if (!fallback.HasValue) fallbackLimit = parent.Count + (relocating ? 1800 : 320);
+                                    if (!fallback.HasValue || rank < fallbackRank)
+                                    { fallback = next; fallbackRank = rank; }
+                                    if (rank == 0) goal = true;
+                                }
+                            }
+                            else goal = true;
+                        }
+                        if (goal) return RouteTo(next);
+                        if (fallback.HasValue && parent.Count >= fallbackLimit)
+                            return RouteTo(fallback.Value);
+                        open.Enqueue(next);
+                    }
+                    if (parent.Count >= SearchLimit) break;
+                }
+                if (open.Count == 0 || parent.Count >= SearchLimit)
+                {
+                    if (fallback.HasValue) return RouteTo(fallback.Value);
+                    relocating = false;
+                    bool exhausted = open.Count == 0;
+                    if (!exhausted && destination == null && !waypoint.HasValue)
+                    {
+                        // Large connected floors: move the search origin instead
+                        // of forgetting every room on reaching the BFS budget.
+                        Point3D edge = open.Dequeue();
+                        for (Point3D at = edge; at != origin; at = parent[at]) route.Push(at);
+                        waypoint = edge;
+                        open.Clear();
+                        parent.Clear();
+                        return true;
+                    }
+                    ResetPath();
+                    if (destination != null) { destination = null; return false; }
+                    if (waypoint.HasValue) { waypoint = null; return false; }
+                    // A temporarily blocked doorway is not the end of a sweep.
+                    foreach (long until in blocked.Values)
+                        if (now < until) { h.NextPatrol = now + 1000; return false; }
+                    blocked.Clear();
+                    if (exhausted) PickArea(p, now);
+                    seen.Clear();
+                    heading = (heading + 2) & 7;
+                    h.NextPatrol = now + (destination == null ? 2000 : 300);
+                }
+                return false;
+            }
+
+            private static readonly int[] Turns = { 0, 2, 6, 4, 1, 7, 3, 5 };
+
+            public void Advance(PlayerMobile p, AutoHuntSession h, long now)
+            {
+                if (now - p.LastMoveTime < HuntIntervalMs) return;
+                if (h.ServerMode && now >= relocateAt && !relocating)
+                {
+                    relocateAt = now + 60000;
+                    relocating = true;
+                    waypoint = null;
+                    destination = null;
+                    ResetPath();
+                    heading = (heading + 2) & 7;
+                    p.SendMessage("60초간 처치 없음: 다른 구역을 탐색합니다.");
+                }
+                if (waypoint.HasValue && waypoint.Value == p.Location)
+                {
+                    seen.Add(p.Location);
+                    waypoint = null;
+                    ResetPath();
+                }
+                if (route.Count > 0 && origin != p.Location) { destination = null; ResetPath(); }
+                if (route.Count == 0 && !Plan(p, h, now)) return;
+                Point3D goal = route.Peek();
+                Direction dir = p.GetDirectionTo(goal);
+                if (h.ServerMode) RememberExit(p,goal,now);
+                var before = p.Location;
+                if (!Step(p, h.Center, h.Radius, dir))
+                {
+                    Avoid(goal, now);
+                    return;
+                }
+                if (p.Location == before)
+                {
+                    // One turn is normal. Repeated turns without a step need a new path.
+                    if (++stationary >= 5) { stationary = 0; Avoid(goal, now); }
+                    return;
+                }
+                stationary = 0;
+                if (p.Location != goal) { destination = null; ResetPath(); return; }
+                reversals = now - lastStep < 3000 && goal == previous ? reversals + 1 : 0;
+                previous = before;
+                lastStep = now;
+                if (reversals >= 3) { reversals = 0; Avoid(before, now); return; }
+                origin = goal;
+                route.Pop();
+                if (route.Count == 0) waypoint = null;
+                if (destination == null) explorationSteps = Math.Min(12, explorationSteps + 1);
+                else if (route.Count == 0) destination = null;
+                seen.Add(goal);
+                heading = (int)dir;
+                if (seen.Count >= 196608) { destination = null; waypoint = null; seen.Clear(); ResetPath(); }
+            }
+        }
+
+        private static bool Portal(Map map, Point3D point)
+        {
+            var items = map.GetItemsInRange(point, 0);
+            try
+            {
+                foreach (Item item in items)
+                    if ((item is Teleporter || item is Moongate || item is PublicMoongate) &&
+                        Math.Abs(item.Z - point.Z) <= 16) return true;
+            }
+            finally { items.Free(); }
+            return false;
+        }
+
+        internal static bool Step(PlayerMobile p, Point3D center, int radius, Direction direction)
+        {
+            if (Core.TickCount - p.LastMoveTime < HuntIntervalMs || p.NetState == null) return false;
+            int x = p.X, y = p.Y, d = (int)direction & 7;
+            if (d >= 1 && d <= 3) x++;
+            if (d >= 5) x--;
+            if (d >= 3 && d <= 5) y++;
+            if (d == 7 || d <= 1) y--;
+            if (Math.Abs(x - center.X) > radius || Math.Abs(y - center.Y) > radius ||
+                !p.CheckMovement(direction, out int z)) return false;
+            AutoHuntSession active;
+            lock (RateLimitLock) Sessions.TryGetValue(p.Serial, out active);
+            var next = new Point3D(x, y, z);
+            if (active != null && active.ServerMode && !active.Mage && !active.Emergency &&
+                active.Lagging == null &&
+                active.Focus != null && !active.Focus.Deleted && active.Focus.Alive &&
+                p.Combatant == active.Focus && p.Weapon is BaseRanged ranged &&
+                p.InRange(active.Focus,ranged.MaxRange) && p.InLOS(active.Focus) &&
+                !CanShootAfterStep(p,Core.TickCount) && active.Recovering.Count == 0 &&
+                !AutoDiscordance.HasPendingPetCare(p)) return true;
+            if (active == null || active.Map != p.Map || !active.Contains(next) || active.Avoids(p.Location,next) || Portal(p.Map, next)) return false;
+            var state = p.NetState;
+            bool conserve = active.ServerMode && LowStamina(p) && !active.Defending && !active.Emergency;
+            Direction stride = p.Stam > 0 && !conserve ? direction | Direction.Running : direction;
+            if (Core.TickCount - p.LastMoveTime < p.ComputeMovementSpeed(stride)) return true;
+            if (!p.Move(stride)) return false;
+            // A server step has no client-predicted position.
+            if (p.NetState == state)
+            {
+                if (state.StygianAbyss) state.Send(new MobileUpdate(p));
+                else state.Send(new MobileUpdateOld(p));
+            }
+            return true;
+        }
+
+        private static int Gap(Point3D a, Point3D b)
+        {
+            return Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
+        }
+
+        // Local search is independent of the long sweep. Only Step moves a player.
+        private sealed class LocalRoute
+        {
+            private readonly Queue<Point3D> queue = new Queue<Point3D>();
+            private readonly Dictionary<Point3D, Point3D> prev = new Dictionary<Point3D, Point3D>();
+            private readonly Stack<Point3D> path = new Stack<Point3D>();
+            private Point3D start, goal, avoid, last;
+            private int reach, loops, idle;
+            private long avoidUntil, retry, lastMove;
+
+            private void Reset()
+            {
+                path.Clear(); queue.Clear(); prev.Clear();
+            }
+
+            private void Block(Point3D tile, long now)
+            {
+                avoid = tile; avoidUntil = now + 4500;
+                idle = loops = 0;
+                Reset();
+            }
+
+            public bool Move(PlayerMobile p, AutoHuntSession h, Point3D target, int range)
+            {
+                long now = Core.TickCount;
+                if (now - p.LastMoveTime < HuntIntervalMs) return true;
+                if (goal != target || start != p.Location || reach != range)
+                {
+                    Reset(); retry = 0;
+                    start = p.Location; goal = target; reach = range;
+                }
+                if (now < retry) return false;
+                if (path.Count == 0 && queue.Count == 0)
+                {
+                    queue.Enqueue(start);
+                    prev[start] = start;
+                }
+                for (int n = 0; path.Count == 0 && queue.Count > 0 && n < 96; ++n)
+                {
+                    if (n > 0 && Core.TickCount - now >= 2) return true;
+                    if (h.NodesLeft <= 0) return true;
+                    --h.NodesLeft;
+                    Point3D from = queue.Dequeue();
+                    int heading = (int)Utility.GetDirection(from, goal);
+                    for (int k = 0; k < 8; ++k)
+                    {
+                        Direction dir = (Direction)((heading + ((k & 1) == 0 ? -k / 2 : (k + 1) / 2)) & 7);
+                        int x = from.X, y = from.Y;
+                        Server.Movement.Movement.Offset(dir, ref x, ref y);
+                        if (x < 0 || y < 0 || x >= h.Map.Width || y >= h.Map.Height ||
+                            Math.Abs(x - start.X) > 24 || Math.Abs(y - start.Y) > 24 ||
+                            !Server.Movement.Movement.CheckMovement(p, h.Map, from, dir, out int z)) continue;
+                        var next = new Point3D(x, y, z);
+                        if (prev.ContainsKey(next) || (now < avoidUntil && next == avoid) ||
+                            !h.Contains(next) || h.Avoids(from,next) || Portal(h.Map, next)) continue;
+                        prev[next] = from;
+                        if (Gap(next, goal) <= range && Math.Abs(z - goal.Z) <= 12 &&
+                            (next == goal || h.Map.LineOfSight(new Point3D(x,y,z+14),
+                                new Point3D(goal.X,goal.Y,goal.Z+10))))
+                        {
+                            for (var at = next; at != start; at = prev[at]) path.Push(at);
+                            queue.Clear(); prev.Clear(); break;
+                        }
+                        queue.Enqueue(next);
+                    }
+                    if (prev.Count > 1200) { Reset(); break; }
+                }
+                if (path.Count == 0)
+                {
+                    if (queue.Count > 0) return true;
+                    Reset(); retry = now + 900; return false;
+                }
+                var tile = path.Peek();
+                if (!Step(p, h.Center, h.Radius, p.GetDirectionTo(tile)))
+                { Block(tile, now); return false; }
+                if (p.Location == start)
+                {
+                    if (++idle >= 4) Block(tile, now);
+                    return true;
+                }
+                idle = 0;
+                if (p.Location != tile) { Reset(); return false; }
+                loops = now - lastMove < 3000 && tile == last ? loops + 1 : 0;
+                last = start; lastMove = now;
+                start = tile; path.Pop();
+                if (loops >= 2) Block(last, now);
+                return true;
+            }
+        }
+
+        private static bool Walk(PlayerMobile p, AutoHuntSession h, Point3D point, int range = 1)
+        {
+            return h.Local.Move(p, h, point, range);
+        }
+
+        private static bool OpenNearbyDoor(PlayerMobile p)
+        {
+            var nearby = p.Map.GetItemsInRange(p.Location, 2);
+            try
+            {
+                foreach (Item item in nearby)
+                {
+                    if (!(item is BaseDoor door) || door.Deleted || door.Open ||
+                        !p.CanSee(door) || !p.InRange(door.GetWorldLocation(),2)) continue;
+                    door.OnDoubleClick(p); // Native lock, key and inside checks remain authoritative.
+                    if (door.Open) return true;
+                }
+            }
+            finally { nearby.Free(); }
+            return false;
+        }
+
+        private static bool SideStep(PlayerMobile p, AutoHuntSession h, BaseCreature target)
+        {
+            int heading = (int)p.GetDirectionTo(target) & 7;
+            int before = Gap(p.Location,target.Location);
+            foreach (int offset in new[] { -1, 1, -2, 2, 3, -3 })
+            {
+                Direction direction = (Direction)((heading + offset) & 7);
+                int x = p.X, y = p.Y;
+                Server.Movement.Movement.Offset(direction,ref x,ref y);
+                var next = new Point3D(x,y,p.Z);
+                if (Gap(next,target.Location) > before + 1 || h.Avoids(p.Location,next)) continue;
+                if (Step(p,h.Center,h.Radius,direction)) return true;
+            }
+            return false;
+        }
+
+        private static bool RecoverStall(PlayerMobile p, AutoHuntSession h, BaseCreature target, long now)
+        {
+            if (h.StallTarget != target.Serial)
+            {
+                h.StallTarget = target.Serial;
+                h.StallCount = 0;
+            }
+            ++h.StallCount;
+            if (OpenNearbyDoor(p))
+            {
+                h.Deadline = now + 5000;
+                Diagnose(h,"문을 열고 경로 재탐색",now);
+                return true;
+            }
+            if (h.StallCount <= 2)
+            {
+                SideStep(p,h,target);
+                h.Deadline = now + 3500;
+                Diagnose(h,"우회 경로 재탐색 " + h.StallCount + "/2",now);
+                return true;
+            }
+            return false;
+        }
+
+        private static bool CrowdStep(PlayerMobile p, AutoHuntSession h, BaseCreature focus, int range, long now)
+        {
+            if ((h.Threats.Count < 3 && h.Dangerous == null) || h.Lagging != null || now < h.NextStride || h.Recovering.Count != 0 ||
+                now - p.LastMoveTime < HuntIntervalMs || now < h.RestUntil) return false;
+            int safest = -1;
+            double max = 0;
+            for (int d = 0; d < 8; d++)
+            {
+                var dir = (Direction)d;
+                int x = p.X, y = p.Y;
+                Server.Movement.Movement.Offset(dir, ref x, ref y);
+                if (!p.CheckMovement(dir, out int z)) continue;
+                var next = new Point3D(x,y,z);
+                if (!h.Contains(next) || h.Avoids(p.Location,next) || Portal(h.Map, next) ||
+                    Gap(next, focus.Location) > Math.Max(range, Gap(p.Location, focus.Location)) ||
+                    !p.Map.LineOfSight(new Point3D(x,y,z+14),new Point3D(focus.X,focus.Y,focus.Z+10))) continue;
+                double score = 0;
+                foreach (var mob in h.Threats)
+                {
+                    int before = Gap(p.Location, mob.Location), after = Gap(next, mob.Location);
+                    score += (after - before) * (before <= 2 ? 4 : 1) * (mob == h.Dangerous ? 3 : 1);
+                    if (after <= 1 && before > 1) score -= 12;
+                }
+                if (score > max) { safest = d; max = score; }
+            }
+            if (safest < 0 || !Step(p,h.Center,h.Radius,(Direction)safest)) return false;
+            h.NextStride = now + 600;
+            if (++h.Evades >= 2) { h.RestUntil = now + 2200; h.Evades = 0; }
+            return true;
+        }
+
+        // Move into reach only. The normal loot timer performs all transfers.
+        private static bool RecoverDrops(PlayerMobile p, AutoHuntSession h, long now)
+        {
+            if (!AutoDiscordance.Profile(p).Loot || p.TotalWeight >= p.MaxWeight ||
+                now >= h.LootUntil || h.Trip.GatherUntil != 0 || h.Defending) return false;
+            if (now < h.NextLootScan)
+            {
+                if (h.WaitLoot && h.Drop != null && !h.Drop.Deleted && h.Drop.Map == p.Map &&
+                    h.Contains(h.Drop.Location) && HasMonsterLootRights(p,h.Drop) &&
+                    !p.InRange(h.Drop.Location, AutoItemRange)) Walk(p,h,h.Drop.Location,AutoItemRange);
+                return h.WaitLoot;
+            }
+            h.NextLootScan = now + 750;
+            h.WaitLoot = false;
+            Corpse closest = null;
+            int distance = QueryRange + 1;
+            var nearby = p.Map.GetItemsInRange(p.Location, QueryRange);
+            try
+            {
+                foreach (Item item in nearby)
+                {
+                    if (!(item is Corpse c) || !h.Contains(c.Location) || !HasMonsterLootRights(p,c) ||
+                        !p.CanSee(c) || !p.InLOS(c) || Gap(p.Location,c.Location) >= distance) continue;
+                    foreach (Item it in c.Items)
+                    {
+                        if (it == null || it.Deleted || !it.Movable || it.Nontransferable || it.QuestItem ||
+                            it.Insured || it.BlessedFor != null || it.IsLockedDown || it.IsSecure ||
+                            !WorthHuntLoot(p,it,h.Mage) || !c.IsChildVisibleTo(p,it) || !c.CanLoot(p,it) ||
+                            !p.Backpack.CheckHold(p,it,false,true)) continue;
+                        closest = c; distance = Gap(p.Location,c.Location); break;
+                    }
+                }
+            }
+            finally { nearby.Free(); }
+            if (closest == null) return false;
+            if (h.Drop == closest && h.DropItemCount == closest.Items.Count &&
+                now >= h.DropProgress && distance >= h.DropDistance)
+            { h.LootUntil = 0; h.Drop = null; return false; }
+            if (h.Drop != closest || h.DropItemCount != closest.Items.Count || distance < h.DropDistance)
+                h.DropProgress = now + 3000;
+            h.Drop = closest;
+            h.DropDistance = distance;
+            h.DropItemCount = closest.Items.Count;
+            h.WaitLoot = true;
+            if (distance > AutoItemRange) Walk(p,h,closest.Location,AutoItemRange);
+            return true;
+        }
+
+        private const int ArrowSpell = 4, Fireball = 17, Lightning = 29, EnergyBolt = 41;
+        private const int Heal = 3, Cure = 10, GreaterHeal = 28, ChainLightning = 48;
+        private const int FlameStrike = 50, MindBlast = 36, Explosion = 42;
+        private const int Bless = 16, Protection = 14, Reflect = 35, ReactiveArmor = 6;
+        private const int EvilOmen = 104, PainSpike = 108, Strangle = 110;
+        private static readonly int[] Offense = { ArrowSpell, Fireball, Lightning, EnergyBolt, FlameStrike, MindBlast, Explosion };
+
+        private static bool Learned(PlayerMobile p, int id)
+        {
+            int bit = id == ArrowSpell ? 0 : id == Fireball ? 1 : id == Lightning ? 2 :
+                id == EnergyBolt ? 3 : id == Cure ? 4 : id == Heal ? 5 : id == GreaterHeal ? 6 :
+                id == FlameStrike ? 13 : id == MindBlast ? 14 : id == Explosion ? 15 :
+                id == Bless ? 16 : id == Protection ? 17 : id == Reflect ? 18 : id == ReactiveArmor ? 19 : -1;
+            if (bit >= 0 && !AutoDiscordance.Profile(p).Allows(bit)) return false;
+            var book = Spellbook.Find(p,id);
+            return book != null && !book.Deleted && book.HasSpell(id) &&
+                (book.Parent == p || book.Parent == p.Backpack);
+        }
+
+        private static Server.Spells.Spell ReadySpell(PlayerMobile p, int id)
+        {
+            if (!Learned(p,id)) return null;
+            var spell = Server.Spells.SpellRegistry.NewSpell(id,p,null);
+            if (spell == null) return null;
+            spell.GetCastSkills(out double min, out double max);
+            if (p.Skills[spell.CastSkill].Value <= min) return null;
+            return spell;
+        }
+
+        internal static bool HasAttackSpell(PlayerMobile p)
+        {
+            foreach (int id in Offense)
+            {
+                var spell = ReadySpell(p,id);
+                if (spell != null && spell.PreviewHuntMana(spell.GetMana()) <= p.ManaMax) return true;
+            }
+            foreach (int id in new int[] { PainSpike, Strangle })
+            {
+                var spell = ReadySpell(p,id);
+                if (spell != null && spell.PreviewHuntMana(spell.GetMana()) <= p.ManaMax) return true;
+            }
+            return false;
+        }
+
+        private static bool AreaEnemy(PlayerMobile p, AutoHuntSession h, BaseCreature mob)
+        {
+            return mob != null && !mob.Deleted && mob.Alive &&
+                (mob == h.Focus || mob.Combatant == p || AttackingPet(p,mob)) &&
+                (!Boss(mob) || AutoDiscordance.Profile(p).EngageBoss) && NextEnemy(p,mob,h);
+        }
+
+        private static bool Cluster(PlayerMobile p, AutoHuntSession h, BaseCreature center)
+        {
+            if (!AreaEnemy(p,h,center)) return false;
+            int count = 0;
+            var nearby = center.GetMobilesInRange(2);
+            try
+            {
+                foreach (Mobile m in nearby)
+                {
+                    if (m == p || !m.Alive) continue;
+                    if (!(m is BaseCreature mob) || !AreaEnemy(p,h,mob)) return false;
+                    ++count;
+                }
+            }
+            finally { nearby.Free(); }
+            return count >= 3;
+        }
+
+        private static bool StartSpell(PlayerMobile p, AutoHuntSession h, Mobile target,
+            Server.Spells.Spell spell, long now)
+        {
+            if (!Server.Multis.DesignContext.Check(p) || p.Spell != null || p.Target != null ||
+                now < p.NextSpellTime || now < h.NextCast || !ActiveOwner(p.NetState,p)) return false;
+            int id = Server.Spells.SpellRegistry.GetRegistryNumber(spell);
+            bool buff = id == Bless || id == Protection || id == Reflect || id == ReactiveArmor;
+            bool heal = id == Heal || id == GreaterHeal || id == Cure;
+            Func<bool> guard = () =>
+            {
+                lock (RateLimitLock)
+                    if (!Sessions.TryGetValue(p.Serial, out var active) || active != h) return false;
+                if (!ActiveOwner(p.NetState,p) || !p.Alive || !p.Warmode || p.Hidden || p.Frozen ||
+                    p.Paralyzed || p.Target != null || p.HasTrade || p.Holding != null || HasPlayerCombat(p) ||
+                    h.Retreating || h.Trip.InTown || p.Map != h.Map || !h.Contains(p.Location) ||
+                    !Learned(p,id)) return false;
+                int cost = spell.PreviewHuntMana(spell.GetMana());
+                if (cost > p.Mana || (!heal && p.Mana - cost < HuntManaReserve(p))) return false;
+                if (buff) return target == p && !h.Emergency && !p.Poisoned &&
+                    p.Hits * 100L > p.HitsMax * (long)AutoDiscordance.Profile(p).Self && BuffMissing(p,id);
+                if (heal)
+                {
+                    if (target == null || target.Deleted || !target.Alive || target.Map != p.Map ||
+                        !p.InRange(target,10) || !p.CanSee(target) || !p.InLOS(target) ||
+                        !p.CanBeBeneficial(target,false,true)) return false;
+                    if (target != p && (!(target is BaseCreature pet) || !pet.Controlled ||
+                        pet.ControlMaster != p || pet.Summoned || pet.IsDeadPet || pet.IsStabled)) return false;
+                    return id == Cure ? target.Poisoned : !target.Poisoned && !MortalStrike.IsWounded(target) &&
+                        target.Hits < target.HitsMax;
+                }
+                if (h.Emergency || h.Trip.GatherUntil != 0 || CanSelfHealNow(p)) return false;
+                return target is BaseCreature enemy && h.Focus == enemy && NextEnemy(p,enemy,h) &&
+                    p.InRange(enemy,10) && (p.Combatant == null || p.Combatant == enemy ||
+                        p.Combatant is BaseCreature fight && !fight.Controlled && !fight.Summoned) &&
+                    (id != ChainLightning || AutoDiscordance.Profile(p).AreaMagic && Cluster(p,h,enemy));
+            };
+            if (!guard()) { Diagnose(h,"시전 조건 불충족",now); return false; }
+            if (h.ServerMode && target is BaseCreature foe && Array.IndexOf(Offense,id)>=0 && AutoDiscordance.Profile(p).Allows(27))
+            {
+                double predicted = EstimateHuntDamage(p,foe,id,spell);
+                spell.HuntDamageObserver = (victim,damage) => ObserveSpell(p,h,foe,id,predicted,victim,damage);
+            }
+            if (spell is Server.Spells.Seventh.ChainLightningSpell chain)
+                chain.HuntFilter = victim =>
+                {
+                    lock (RateLimitLock)
+                        if (!Sessions.TryGetValue(p.Serial,out var active) || active != h) return false;
+                    return ActiveOwner(p.NetState,p) && p.Alive && !h.Retreating && !h.Emergency &&
+                        !h.Trip.InTown && p.Map == h.Map && h.Contains(p.Location) &&
+                        AutoDiscordance.Profile(p).AreaMagic && victim is BaseCreature mob && AreaEnemy(p,h,mob);
+                };
+            h.NextCast = now + 1200;
+            spell.HuntFailureObserver = reason => Diagnose(h,reason,Core.TickCount);
+            spell.HuntCastGuard = () => { bool ok = guard(); if (!ok) Diagnose(h,"시전 취소: 조건 변경",Core.TickCount); return ok; };
+            // Native self-toggle spells have no target cursor. Bless, healing and damage do.
+            spell.InstantTarget = buff && id != Bless ? null : target;
+            bool started = spell.Cast();
+            if (started) h.NextCast = now + HuntIntervalMs;
+            else { spell.HuntCastGuard = null; spell.HuntDamageObserver = null; spell.HuntFailureObserver = null; Diagnose(h,"시전 실패: 주문 조건 확인",now); }
+            return started;
+        }
+
+        private static bool HasCastingSupply(PlayerMobile p, AutoHuntSession h, long now)
+        {
+            if (now < h.ReagentCheck) return true;
+            h.ReagentCheck = now + 2000;
+            if (p.Backpack.GetAmount(Loot.RegTypes) > 0 || p.Backpack.GetAmount(NecroRegTypes) > 0 ||
+                AosAttributes.GetValue(p,AosAttribute.LowerRegCost) > 0) return true;
+            foreach (Item item in p.Items)
+                if (item is IArcaneEquip eq && eq.IsArcane && eq.CurArcaneCharges > 0) return true;
+            EndHunt(p,h,"시약이 없습니다. 일반 시약 또는 비전 충전 장비를 준비하세요.");
+            return false;
+        }
+
+        private static bool CanSelfHealNow(PlayerMobile p)
+        {
+            if (!p.Poisoned && (MortalStrike.IsWounded(p) ||
+                p.Hits * 100L > p.HitsMax * (long)AutoDiscordance.Profile(p).Self)) return false;
+            var spell = p.Poisoned ? ReadySpell(p,Cure) : ReadySpell(p,Heal) ?? ReadySpell(p,GreaterHeal);
+            return spell != null && p.Mana >= spell.PreviewHuntMana(spell.GetMana());
+        }
+
+        private static int HuntManaReserve(PlayerMobile p)
+        {
+            var cure = ReadySpell(p,Cure);
+            var heal = ReadySpell(p,GreaterHeal) ?? ReadySpell(p,Heal);
+            int c = cure == null ? 0 : cure.PreviewHuntMana(cure.GetMana());
+            int h = heal == null ? 0 : heal.PreviewHuntMana(heal.GetMana());
+            // Keep enough for both emergency casts, with a sensible ceiling for low-int builds.
+            return Math.Min(Math.Max(0,p.ManaMax - 1),Math.Max(0,c) + Math.Max(0,h));
+        }
+
+        internal static int HealUrgency(Mobile patient)
+        {
+            if (patient == null || patient.HitsMax <= 0) return -1;
+            int hp = (int)(patient.Hits * 100L / patient.HitsMax);
+            return (hp <= 20 ? 1200 : hp <= 40 ? 500 : 0) + 100 - hp +
+                (patient.Poisoned ? 120 : 0) + (BleedAttack.IsBleeding(patient) ? 100 : 0);
+        }
+
+        private static bool MageCare(PlayerMobile p, AutoHuntSession h, long now)
+        {
+            if (now < h.NextHeal || h.Retreating || h.Trip.InTown || HasPlayerCombat(p) || p.Spell != null ||
+                p.Target != null || BandageContext.GetContext(p) != null || p.Frozen || p.Paralyzed || p.Hidden) return false;
+            Mobile patient = p.Poisoned || p.Hits * 100L <= p.HitsMax *
+                (long)AutoDiscordance.Profile(p).Self ? p : null;
+            if (patient != null && !patient.Poisoned && MortalStrike.IsWounded(patient)) patient = null;
+            if (AutoDiscordance.TreatPets(p))
+            {
+                foreach (Mobile m in p.AllFollowers)
+                {
+                    if (!(m is BaseCreature pet) || pet.Deleted || !pet.Alive || pet.IsDeadPet ||
+                        pet.IsStabled || !pet.Controlled || pet.Summoned || pet.ControlMaster != p ||
+                        (pet is IMount mount && mount.Rider != null) || pet.Map != p.Map ||
+                        !p.InRange(pet,10) || !p.CanSee(pet) || !p.InLOS(pet) ||
+                        !p.CanBeBeneficial(pet,false,true) || (!pet.Poisoned && MortalStrike.IsWounded(pet)) ||
+                        (!pet.Poisoned && !Low(pet,AutoDiscordance.Profile(p).Pet))) continue;
+                    // Let available veterinary care handle nonurgent pet injuries.
+                    if (!Low(pet,40) && p.Skills[SkillName.Veterinary].Base >= 60 &&
+                        p.Backpack != null && p.Backpack.GetAmount(typeof(Bandage)) > 0) continue;
+                    if (patient == null || HealUrgency(pet) > HealUrgency(patient)) patient = pet;
+                }
+            }
+            if (patient == null) return false;
+            int id = patient.Poisoned ? Cure : patient.HitsMax - patient.Hits >= 25 ? GreaterHeal : Heal;
+            var spell = ReadySpell(p,id);
+            if (id != Cure && (spell == null || spell.PreviewHuntMana(spell.GetMana()) > p.Mana ||
+                (id == GreaterHeal && p.Skills[SkillName.Magery].Value < 45 && Learned(p,Heal))))
+            {
+                id = id == GreaterHeal ? Heal : GreaterHeal;
+                spell = ReadySpell(p,id);
+            }
+            if (spell == null || spell.PreviewHuntMana(spell.GetMana()) > p.Mana) return false;
+            if (now < h.NextCast || now < p.NextSpellTime) return true;
+            if (!StartSpell(p,h,patient,spell,now)) return false;
+            h.NextHeal = now + (id == Cure ? 2000 : 3000);
+            return true;
+        }
+
+        private static bool BuffMissing(PlayerMobile p,int id)
+        {
+            if (id == Bless) return !Server.Spells.Third.BlessSpell.IsBlessed(p);
+            if (id == Protection) return !Server.Spells.Second.ProtectionSpell.HasProtection(p) &&
+                !Server.Spells.Second.ProtectionSpell.Registry.ContainsKey(p);
+            if (id == Reflect) return !Server.Spells.Fifth.MagicReflectSpell.HasReflect(p) &&
+                !Server.Spells.First.ReactiveArmorSpell.HasArmor(p);
+            if (id == ReactiveArmor) return !Server.Spells.First.ReactiveArmorSpell.HasArmor(p) &&
+                !Server.Spells.Fifth.MagicReflectSpell.HasReflect(p);
+            return false;
+        }
+
+        private static bool TryDefenseBuff(PlayerMobile p,AutoHuntSession h,BaseCreature foe,long now,int reserve)
+        {
+            if (!Core.AOS || h.Emergency || h.Trip.GatherUntil != 0 || p.Poisoned ||
+                p.Hits * 100L <= p.HitsMax * (long)AutoDiscordance.Profile(p).Self ||
+                now < h.NextDefenseBuff || p.Mana * 100L < p.ManaMax * 55L) return false;
+            h.NextDefenseBuff = now + 3500;
+            bool mageEnemy = foe.Skills[SkillName.Magery].Value >= 60;
+            // Reflect and reactive armor trade resistances. Never automatically toggle
+            // off manually cast armor; use the appropriate one if neither is active.
+            int armor = mageEnemy ? Reflect : ReactiveArmor;
+            int[] buffs = h.Threats.Count >= 2 ? new[] { Protection, armor, Bless } : new[] { armor, Bless };
+            foreach (int id in buffs)
+            {
+                if (!BuffMissing(p,id)) continue;
+                var spell = ReadySpell(p,id);
+                if (spell != null && p.Mana - spell.PreviewHuntMana(spell.GetMana()) >= reserve &&
+                    StartSpell(p,h,p,spell,now)) return true;
+            }
+            return false;
+        }
+
+        private static double EstimateHuntDamage(PlayerMobile p, BaseCreature foe,int id,Server.Spells.Spell spell)
+        {
+            int resist = id == MindBlast ? foe.ColdResistance :
+                id == ArrowSpell || id == Fireball || id == FlameStrike || id == Explosion ?
+                foe.FireResistance : foe.EnergyResistance;
+            double damage;
+            if (id == MindBlast)
+                damage = Math.Min(60,(p.Skills[SkillName.Magery].Value + Math.Min(200,p.Int))/5 + 4) + 2;
+            else
+            {
+                double avg = id == ArrowSpell ? 12.5 : id == Fireball ? 22 : id == Lightning ? 25.5 :
+                    id == FlameStrike ? 51 : 43;
+                double eval = (30 + 9 * spell.GetDamageFixed(p) / 100) / 100.0;
+                int inscribe = spell.GetInscribeFixed(p);
+                int scribe = inscribe >= 1000 ? 10 : inscribe/200;
+                int bonus = scribe + p.Int/10 + Server.Spells.SpellHelper.GetSpellDamageBonus(p,foe,SkillName.Magery,false);
+                damage = avg * eval * Math.Max(0,100+bonus)/100.0;
+            }
+            // The existing PvE patch doubles direct damage. This is an estimate,
+            // not a second damage multiplier or a random damage roll.
+            return Math.Max(1,damage * 2 * (100 - Math.Max(-25,Math.Min(100,resist))) / 100.0);
+        }
+
+        private static bool TrySummonNecroFamiliar(PlayerMobile p, AutoHuntSession h, long now, int reserve)
+        {
+            if (p.Skills[SkillName.Necromancy].Value < 30 ||
+                p.Skills[SkillName.SpiritSpeak].Value < 30 || p.Spell != null ||
+                p.Target != null || p.Mana < 17 || p.Mana - 17 < reserve ||
+                now < h.NextNecro)
+                return false;
+
+            foreach (Mobile follower in p.AllFollowers)
+                if (follower is BaseCreature existing && existing.Summoned && existing.SummonMaster == p &&
+                    !existing.Deleted && existing.Alive)
+                    return false;
+
+            var spell = new Server.Spells.Necromancy.SummonFamiliarSpell(p, null);
+            if (!spell.CheckCast())
+                return false;
+
+            // The native spell normally opens a selection gump. Automatic hunt
+            // chooses the strongest familiar the character can legally use.
+            Server.Spells.Necromancy.SummonFamiliarEntry selected = null;
+            foreach (var entry in Server.Spells.Necromancy.SummonFamiliarSpell.Entries)
+                if (p.Skills[SkillName.Necromancy].Value >= entry.ReqNecromancy &&
+                    p.Skills[SkillName.SpiritSpeak].Value >= entry.ReqSpiritSpeak)
+                    selected = entry;
+            if (selected == null)
+                return false;
+
+            p.Spell = spell;
+            spell.State = Server.Spells.SpellState.Sequencing;
+            if (!spell.CheckSequence())
+            {
+                spell.FinishSequence();
+                return false;
+            }
+
+            try
+            {
+                var familiar = Activator.CreateInstance(selected.Type) as BaseCreature;
+                if (familiar == null || !BaseCreature.Summon(familiar, p, p.Location, -1, TimeSpan.FromDays(1.0)))
+                {
+                    familiar?.Delete();
+                    spell.FinishSequence();
+                    return false;
+                }
+                Server.Spells.Necromancy.SummonFamiliarSpell.Table[p] = familiar;
+                spell.FinishSequence();
+                h.NextNecro = now + 6000;
+                Diagnose(h, "강령술 소환수 생성: " + familiar.Name, now);
+                return true;
+            }
+            catch
+            {
+                spell.FinishSequence();
+                return false;
+            }
+        }
+
+        private static bool TryNecroAttack(PlayerMobile p, AutoHuntSession h, BaseCreature enemy, long now, int reserve)
+        {
+            if (p.Skills[SkillName.Necromancy].Value < 20 ||
+                p.Skills[SkillName.SpiritSpeak].Value <= 0 || !NextEnemy(p,enemy,h) ||
+                !p.InRange(enemy,10) || CanSelfHealNow(p)) return false;
+
+            if (TrySummonNecroFamiliar(p, h, now, reserve))
+                return true;
+
+            if (h.NecroCombo != enemy.Serial || now >= h.NecroComboUntil)
+            {
+                h.NecroCombo = Serial.Zero;
+                h.NecroComboUntil = 0;
+            }
+            // Evil Omen is consumed by the next harmful event. Hold ordinary
+            // Magery for this short window so Strangle receives the amplification.
+            if (now < h.NextNecro)
+                return h.NecroCombo == enemy.Serial &&
+                    Server.Spells.Necromancy.EvilOmenSpell.UnderEffects(enemy);
+
+            Server.Spells.Spell spell = null;
+            // Apply Evil Omen -> Strangle once to a durable target. Native effect
+            // tables prevent duplicate curses; untargeted necro area spells remain disabled.
+            if (enemy.Hits > 100 && p.Skills[SkillName.Necromancy].Value >= 65 &&
+                !Server.Spells.Necromancy.StrangleSpell.UnderEffects(enemy))
+            {
+                if (Server.Spells.Necromancy.EvilOmenSpell.UnderEffects(enemy))
+                    spell = NecroReagents(p,Strangle) ? ReadySpell(p,Strangle) : null;
+                else if (NecroReagents(p,EvilOmen))
+                    spell = ReadySpell(p,EvilOmen);
+                if (spell == null && NecroReagents(p,Strangle)) spell = ReadySpell(p,Strangle);
+            }
+            // Pain Spike returns part of its damage after ten seconds, so reserve it
+            // for a likely finishing hit instead of repeatedly casting it.
+            if (spell == null && enemy.Hits <= 40 && NecroReagents(p,PainSpike))
+                spell = ReadySpell(p,PainSpike);
+            if (spell == null) return false;
+
+            int cost = spell.PreviewHuntMana(spell.GetMana());
+            if (cost > p.Mana || p.Mana - cost < reserve)
+            {
+                h.NextNecro = now + 1200;
+                Diagnose(h,"강령술 마나 대기",now);
+                return false;
+            }
+            if (!StartSpell(p,h,enemy,spell,now))
+            {
+                h.NextNecro = now + 1500;
+                return false;
+            }
+            if (spell is Server.Spells.Necromancy.EvilOmenSpell)
+            {
+                h.NecroCombo = enemy.Serial;
+                h.NecroComboUntil = now + 6000;
+                h.NextNecro = now + 1600;
+            }
+            else
+            {
+                h.NecroCombo = Serial.Zero;
+                h.NecroComboUntil = 0;
+                h.NextNecro = now + (spell is Server.Spells.Necromancy.StrangleSpell ? 8000 : 12000);
+            }
+            return true;
+        }
+
+        private static bool NecroReagents(PlayerMobile p, int id)
+        {
+            if (AosAttributes.GetValue(p,AosAttribute.LowerRegCost) > 0) return true;
+            var pack = p.Backpack;
+            if (pack == null) return false;
+            if (id == EvilOmen)
+                return pack.GetAmount(typeof(BatWing)) > 0 && pack.GetAmount(typeof(NoxCrystal)) > 0;
+            if (id == Strangle)
+                return pack.GetAmount(typeof(DaemonBlood)) > 0 && pack.GetAmount(typeof(NoxCrystal)) > 0;
+            if (id == PainSpike)
+                return pack.GetAmount(typeof(GraveDust)) > 0 && pack.GetAmount(typeof(PigIron)) > 0;
+            return true;
+        }
+
+        private static void MageAttack(PlayerMobile p, AutoHuntSession h, BaseCreature enemy, long now)
+        {
+            if (now < h.NextCast || now < p.NextSpellTime || h.Retreating) return;
+            if (!NextEnemy(p,enemy,h) || !p.InRange(enemy,10)) return;
+            if (CanSelfHealNow(p)) return;
+            double skill = p.Skills[SkillName.Magery].Value;
+            int reserve = HuntManaReserve(p);
+            if (h.ServerMode && TryDefenseBuff(p,h,enemy,now,reserve)) return;
+            if (h.ServerMode && TryNecroAttack(p,h,enemy,now,reserve)) return;
+            Server.Spells.Spell chosen = null;
+            int choice = -1;
+            double score = double.MinValue;
+            bool capable = false, reserveBlocked = false;
+            foreach (int id in Offense)
+            {
+                var spell = ReadySpell(p,id);
+                if (spell == null) continue;
+                int cost = spell.PreviewHuntMana(spell.GetMana());
+                if (cost + reserve > p.ManaMax) continue;
+                capable = true;
+                if (cost > p.Mana || p.Mana - cost < reserve)
+                { reserveBlocked = true; continue; }
+                if (id == Explosion && (now < h.NextExplosion || enemy.Hits <= 20)) continue;
+                spell.GetCastSkills(out double minSkill,out double maxSkill);
+                double success = Math.Max(0.05,Math.Min(1,(skill-minSkill)/Math.Max(1,maxSkill-minSkill)));
+                double expected = EstimateHuntDamage(p,enemy,id,spell);
+                if (h.ServerMode && AutoDiscordance.Profile(p).Allows(27))
+                {
+                    double direct=LearnedScale(h,enemy,id,now);
+                    // Prefer the exact spell's evidence. Element evidence becomes
+                    // the fallback until that spell has enough casts of its own.
+                    expected *= direct != 1 ? direct : LearnedElementScale(h,enemy,id,now);
+                }
+                double secs = Math.Max(.25,spell.GetCastDelay().TotalSeconds + spell.GetCastRecovery().TotalSeconds);
+                if (id == Explosion) secs += 2.5;
+                double effective = Math.Min(enemy.Hits,expected);
+                double rank = effective * success / secs;
+                if (expected >= enemy.Hits) rank += 12 * success;
+                // Under 35% mana, prefer efficient low-circle spells while keeping
+                // the heal/cure reserve untouched.
+                rank -= cost * (p.Mana * 100L < p.ManaMax * 35L ? 1.4 :
+                    p.Mana * 2L < p.ManaMax ? .8 : .25);
+                if (rank > score) { chosen=spell; choice=id; score=rank; }
+            }
+            if (!capable) { EndHunt(p,h,"공격 주문·마법서 또는 치유 마나를 포함한 최대 마나를 확인하세요."); return; }
+            if (chosen == null)
+            {
+                Diagnose(h,reserveBlocked ? "마나 부족: 치유 우선" : "주문 재사용 대기",now);
+                h.NextCast = now + 900;
+                h.Deadline = Math.Max(h.Deadline,now + StallMs);
+                if (now >= h.ManaNotice)
+                {
+                    h.ManaNotice = now + 15000;
+                    p.SendMessage(reserveBlocked ? "치유·해독 마나를 확보할 때까지 회복합니다." : "공격 주문 재사용 대기 중입니다.");
+                }
+                return;
+            }
+            if (!Boss(enemy) && AutoDiscordance.Profile(p).AreaMagic && skill >= 85 && now >= h.NextArea &&
+                enemy.Hits > 12 && Cluster(p,h,enemy))
+            {
+                var area = ReadySpell(p,ChainLightning);
+                if (area != null && p.Mana >= area.PreviewHuntMana(area.GetMana()) + Math.Max(11,reserve))
+                { chosen=area; choice=ChainLightning; }
+            }
+            if (StartSpell(p,h,enemy,chosen,now))
+            {
+                if (choice == ChainLightning) h.NextArea = now + 8000;
+                if (choice == Explosion) h.NextExplosion = now + 5000;
+            }
+        }
+
+        // Resolve only the current native swing. Never leave an AI ability queued
+        // for the player's next target or the second strike of Double Strike.
+        internal static WeaponAbility PrepareMelee(PlayerMobile p, BaseCreature foe, BaseWeapon weapon)
+        {
+            if (!Core.AOS || p == null || foe == null || weapon.Parent != p ||
+                p.Weapon != weapon || p.Combatant != foe || !p.Alive || !p.Warmode || p.Hidden ||
+                p.Spell != null || p.Target != null || p.Holding != null || p.HasTrade ||
+                !ActiveOwner(p.NetState,p) || HasPlayerCombat(p)) return null;
+            AutoHuntSession h;
+            lock (RateLimitLock) Sessions.TryGetValue(p.Serial, out h);
+            long now = Core.TickCount;
+            if (h == null || !h.ServerMode || h.Mage || h.Focus != foe || h.Emergency || h.Retreating ||
+                h.Trip.InTown || h.Trip.GatherUntil != 0 || now < h.NextMelee || h.Map != p.Map ||
+                !h.Contains(p.Location) || !p.InRange(foe,weapon.MaxRange) || !NextEnemy(p,foe,h) ||
+                !AutoDiscordance.Profile(p).Melee || BandageContext.GetContext(p) != null ||
+                WeaponAbility.Table[p] != null || Server.Spells.SpecialMove.GetCurrentMove(p) != null ||
+                SkillMasterySpell.HasSpell<ShieldBashSpell>(p)) return null;
+
+            var first = weapon.PrimaryAbility;
+            var second = weapon.SecondaryAbility;
+            bool surrounded = false;
+            if (first == WeaponAbility.WhirlwindAttack || second == WeaponAbility.WhirlwindAttack)
+            {
+                var nearby = p.GetMobilesInRange(1);
+                try
+                {
+                    foreach (Mobile m in nearby)
+                    {
+                        if (m == p || m == foe || !m.Alive) continue;
+                        // Do not start extra fights, hit players, or draw an idle boss.
+                        if (!(m is BaseCreature mob) || !NextEnemy(p,mob,h) ||
+                            (mob.Combatant != p && !AttackingPet(p,mob)))
+                        { surrounded = false; break; }
+                        surrounded = true;
+                    }
+                }
+                finally { nearby.Free(); }
+            }
+            bool defend = h.Threats.Count >= 2 || p.Hits * 100L <= p.HitsMax * 50L;
+            int a = AutoDiscordance.Profile(p).Allows(11) ? MeleeRank(p,weapon,foe,first,surrounded,defend) : 0;
+            int b = AutoDiscordance.Profile(p).Allows(12) ? MeleeRank(p,weapon,foe,second,surrounded,defend) : 0;
+            if (a == 0 && b == 0) return null;
+            var choice = b > a ? second : first;
+            h.NextMelee = now + 3200;
+            if (!WeaponAbility.SetCurrentAbility(p,choice)) return null;
+            if (choice.OnBeforeSwing(p,foe)) return choice;
+            WeaponAbility.ClearCurrentAbility(p);
+            return null;
+        }
+
+        private static int MeleeRank(PlayerMobile p, BaseWeapon weapon, BaseCreature foe,
+            WeaponAbility ability, bool surrounded, bool defend)
+        {
+            if (ability == null || (ability.RequiresSE && !p.NetState.SupportsExpansion(Expansion.SE))) return 0;
+            int rank;
+            if (ability == WeaponAbility.WhirlwindAttack) rank = surrounded ? 95 : 0;
+            else if (ability == WeaponAbility.Block || ability == WeaponAbility.Feint ||
+                ability == WeaponAbility.DefenseMastery) rank = defend ? 100 : 0;
+            else if (foe.Hits <= 10) return 0;
+            else if (ability == WeaponAbility.ArmorIgnore) rank = 85;
+            else if (ability == WeaponAbility.DoubleStrike) rank = 80;
+            else if (ability == WeaponAbility.CrushingBlow) rank = 75;
+            else if (ability == WeaponAbility.BleedAttack) rank = BleedAttack.IsBleeding(foe) || foe.BleedImmune ? 0 : 65;
+            else if (ability == WeaponAbility.ConcussionBlow || ability == WeaponAbility.MortalStrike ||
+                     ability == WeaponAbility.ParalyzingBlow) rank = 55;
+            else return 0;
+            if (rank == 0 || p.Mana < ability.CalculateMana(p) + Math.Max(10,HuntManaReserve(p))) return 0;
+            double required = ability.GetRequiredSkill(p);
+            if (p.Skills[weapon.Skill].Base < required && (weapon.WeaponAttributes.UseBestSkill <= 0 ||
+                (p.Skills[SkillName.Swords].Base < required && p.Skills[SkillName.Macing].Base < required &&
+                 p.Skills[SkillName.Fencing].Base < required))) return 0;
+            if (Core.ML && p.Skills[Core.TOL ? ability.GetSecondarySkill(p) : SkillName.Tactics].Base <
+                ability.GetRequiredSecondarySkill(p)) return 0;
+            return rank;
+        }
+
+        private static void RunHunt(PlayerMobile p, AutoHuntSession h, BaseWeapon weapon)
+        {
+            var current = p.Combatant as Mobile;
+            if (HasPlayerCombat(p) || p.Combatant != null && current == null) return;
+            if (current != null && current.Alive && !current.Deleted &&
+                (!(current is BaseCreature wild) || wild.Controlled || wild.Summoned ||
+                wild is BaseVendor || wild is BaseFactionGuard)) return;
+            long now = Core.TickCount;
+            if (h.ServerMode && FinishPursuitReturn(p,h,now)) return;
+            if (h.ServerMode && h.Mage && h.Trip.GatherUntil == 0 && !HasCastingSupply(p,h,now)) return;
+            bool avoided = false;
+            if (now >= h.NextPetStep && AutoDiscordance.ApproachPet(p, h.Center, h.Radius))
+            {
+                if (++h.PetSteps >= 8) { h.PetSteps = 0; h.NextPetStep = now + 4000; }
+                return;
+            }
+            // Once a bandage has started, allow stationary weapon attacks without
+            // restarting the treatment or walking the healer away from the patient.
+            bool treating = BandageContext.GetContext(p) != null;
+            bool melee = h.ServerMode && !h.Mage && !(weapon is BaseRanged);
+            bool selfBandage = treating && melee && BandageContext.GetContext(p).Patient == p;
+            if (treating ? h.Mage : AutoDiscordance.HasPendingPetCare(p)) return;
+            if (!treating && h.ServerMode && p.HitsMax > 0 && (p.Poisoned ||
+                p.Hits * 100L <= p.HitsMax * (long)AutoDiscordance.Profile(p).Self))
+            {
+                if (h.Mage && MageCare(p,h,now)) return;
+                if (AutoDiscordance.Profile(p).Allows(7) && now >= h.NextBandage && p.Skills[SkillName.Healing].Value > 0)
+                {
+                    h.NextBandage = now + 5000;
+                    foreach (var b in p.Backpack.FindItemsByType<Bandage>())
+                    {
+                        if (b.Deleted || b.Amount <= 0 || !b.IsChildOf(p.Backpack)) continue;
+                        if (BandageContext.BeginHeal(p, p, b is EnhancedBandage) != null)
                         { b.Consume(); return; }
                         break;
                     }
