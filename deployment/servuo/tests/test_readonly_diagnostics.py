@@ -24,13 +24,13 @@ class ReadOnlyDiagnosticsTests(unittest.TestCase):
 
             write(
                 "Config/PlayerCaps.cfg",
-                "SkillCap=1000\nTotalSkillCap=12000\nTotalStatCap=225\n"
+                "SkillCap=1000\nTotalSkillCap=70000\nTotalStatCap=225\n"
                 "StrCap=125\nDexCap=125\nIntCap=125\n",
             )
             write("Config/Expansion.cfg", "CurrentExpansion=EJ\n")
             write("Config/ChampionSpawns.xml", "<spawns />\n")
             write("Config/Champions.cfg", "Enabled=True\n")
-            write('Server/Mobile.cs', 'm_Skills.Cap = Config.Get("PlayerCaps.TotalSkillCap", 12000)')
+            write('Server/Mobile.cs', 'm_Skills.Cap = Config.Get("PlayerCaps.TotalSkillCap", 70000)')
             write("Scripts/Items/Consumables/PowerScroll.cs", "this.Value > 120.0")
             write(
                 "Scripts/Services/Pet Training/PetTrainingHelper.cs",
@@ -78,7 +78,7 @@ class ReadOnlyDiagnosticsTests(unittest.TestCase):
             )
 
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("TotalSkillCap=12000 [OK]", result.stdout)
+            self.assertIn("TotalSkillCap=70000 [OK]", result.stdout)
             self.assertIn("Pet training implementation/gate: present", result.stdout)
             self.assertIn("Live in-memory NPC, creature, champion and spawner counts: NOT OBSERVABLE", result.stdout)
             after = {

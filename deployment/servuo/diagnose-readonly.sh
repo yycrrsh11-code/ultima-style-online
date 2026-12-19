@@ -88,12 +88,12 @@ fi
 section 'Configured growth caps (disk config; runtime effect is separate)'
 CAPS="$SERVUO_DIR/Config/PlayerCaps.cfg"
 check_value "$CAPS" SkillCap 1000
-check_value "$CAPS" TotalSkillCap 12000
+check_value "$CAPS" TotalSkillCap 70000
 check_value "$CAPS" TotalStatCap 225
 check_value "$CAPS" StrCap 125
 check_value "$CAPS" DexCap 125
 check_value "$CAPS" IntCap 125
-if grep -F -q 'm_Skills.Cap = Config.Get("PlayerCaps.TotalSkillCap", 12000)' "$SERVUO_DIR/Server/Mobile.cs" 2>/dev/null; then
+if grep -F -q 'm_Skills.Cap = Config.Get("PlayerCaps.TotalSkillCap", 70000)' "$SERVUO_DIR/Server/Mobile.cs" 2>/dev/null; then
   say 'Existing-character load migration: present'
 else
   say 'Existing-character load migration: missing'

@@ -135,7 +135,10 @@ def set_player_caps():
     text = read_text(p)
     values = {
         'SkillCap': '1000',
-        'TotalSkillCap': '12000',
+        # 70,000 fixed points = 7,000.0 total skill. This is enough for every
+        # current ServUO skill at its 120.0 individual cap, so it behaves as
+        # an unlimited total cap while keeping the native integer format.
+        'TotalSkillCap': '70000',
         'TotalStatCap': '225',
         'StrCap': '125',
         'DexCap': '125',
@@ -300,7 +303,7 @@ def set_existing_character_caps():
                             m_IntCap = Math.Max(m_IntCap, Config.Get("PlayerCaps.IntCap", 125));
                             if (m_Skills != null)
                             {
-                                m_Skills.Cap = Config.Get("PlayerCaps.TotalSkillCap", 12000);
+                                m_Skills.Cap = Config.Get("PlayerCaps.TotalSkillCap", 70000);
                                 int basicSkillCap = Config.Get("PlayerCaps.SkillCap", 1000);
                                 foreach (Skill skill in m_Skills)
                                 {
@@ -311,9 +314,17 @@ def set_existing_character_caps():
                                 }
                             }
                         }'''
+    previous_block = new_block.replace(
+        'Config.Get("PlayerCaps.TotalSkillCap", 70000)',
+        'Config.Get("PlayerCaps.TotalSkillCap", 12000)',
+    )
     old_text = normalize_newlines(old_block, text)
+    previous_text = normalize_newlines(previous_block, text)
     new_text = normalize_newlines(new_block, text)
     if new_text in text:
+        return
+    if previous_text in text:
+        write_text(path, text.replace(previous_text, new_text, 1))
         return
     if old_text in text:
         write_text(path, text.replace(old_text, new_text, 1))

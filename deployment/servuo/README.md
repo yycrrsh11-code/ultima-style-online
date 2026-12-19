@@ -30,9 +30,10 @@ tested separately.
 
 ### Character skill and stat caps
 
-The Linux patch sets `SkillCap=1000`, `TotalSkillCap=12000`, `TotalStatCap=225`,
+The Linux patch sets `SkillCap=1000`, `TotalSkillCap=70000`, `TotalStatCap=225`,
 and base `StrCap`, `DexCap`, and `IntCap` to 125 in `Config/PlayerCaps.cfg`.
-The fixed-point total skill cap is 12000 (1200.0 skill points). On player
+The fixed-point total skill cap is 70000 (7000.0 skill points), enough for every
+current skill at the 120.0 individual ceiling. On player
 character load, saved caps below the configured baseline are raised without
 changing base skill or stat values. Existing individual skill caps below 100
 rise to 100; power-scroll caps above 120 are bounded to 120. Existing stat-cap

@@ -10,7 +10,7 @@ class PlayerCapsPatchChecks(unittest.TestCase):
     def test_config_uses_requested_fixed_point_caps(self):
         for setting in (
             "'SkillCap': '1000'",
-            "'TotalSkillCap': '12000'",
+            "'TotalSkillCap': '70000'",
             "'TotalStatCap': '225'",
             "'StrCap': '125'",
             "'DexCap': '125'",
@@ -20,7 +20,8 @@ class PlayerCapsPatchChecks(unittest.TestCase):
             self.assertIn(setting, SOURCE)
 
     def test_existing_character_migration_changes_caps_not_base_values(self):
-        self.assertIn("m_Skills.Cap = Config.Get(\"PlayerCaps.TotalSkillCap\", 12000);", SOURCE)
+        self.assertIn("m_Skills.Cap = Config.Get(\"PlayerCaps.TotalSkillCap\", 70000);", SOURCE)
+        self.assertIn("if previous_text in text:", SOURCE)
         self.assertIn("m_StatCap = Math.Max(m_StatCap, Config.Get(\"PlayerCaps.TotalStatCap\", 225));", SOURCE)
         self.assertIn("m_StrCap = Math.Max(m_StrCap, Config.Get(\"PlayerCaps.StrCap\", 125));", SOURCE)
         self.assertIn("m_DexCap = Math.Max(m_DexCap, Config.Get(\"PlayerCaps.DexCap\", 125));", SOURCE)
