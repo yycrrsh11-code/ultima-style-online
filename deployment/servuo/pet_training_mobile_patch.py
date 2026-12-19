@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Install the mobile pet-training entry point without altering saved pet data."""
 import argparse
+import re
 from pathlib import Path
 
 
@@ -11,13 +12,21 @@ def apply(root):
         p = root / path
         if p not in pending:
             raw = p.read_bytes()
-            pending[p] = (raw, raw.decode("utf-8-sig").replace("\r\n", "\n"))
+            pending[p] = (raw, raw.decode("utf-8-sig"))
         raw, src = pending[p]
-        if src.count(new) == 1:
+        normalized = src.replace("\r\n", "\n")
+        if normalized.count(new) == 1:
             return
-        if src.count(old) != 1:
+        if normalized.count(old) != 1:
             raise RuntimeError("Unexpected or ambiguous pet training source: " + path)
-        pending[p] = (raw, src.replace(old, new, 1))
+        # Preserve untouched lines byte-for-byte, even on upstream files with
+        # mixed CRLF/LF. Changing one anchor must not rewrite the whole file.
+        pattern = r"\r?\n".join(re.escape(line) for line in old.split("\n"))
+        match = re.search(pattern, src)
+        if match is None:
+            raise RuntimeError("Unable to map pet training source anchor: " + path)
+        newline = "\r\n" if "\r\n" in match.group() else "\n"
+        pending[p] = (raw, src[:match.start()] + new.replace("\n", newline) + src[match.end():])
 
     profile = "Scripts/Services/Pet Training/TrainingProfile.cs"
     edit(profile,
@@ -118,8 +127,7 @@ def apply(root):
 
     # Verify all anchors before changing any file.
     for p, (raw, src) in pending.items():
-        newline = "\r\n" if b"\r\n" in raw else "\n"
-        data = src.replace("\n", newline).encode("utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8")
+        data = src.encode("utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8")
         if data != raw:
             p.write_bytes(data)
     print("Mobile pet training: entry point, labels and combat validation installed.")

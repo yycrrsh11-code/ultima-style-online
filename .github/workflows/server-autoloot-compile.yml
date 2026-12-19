@@ -64,6 +64,28 @@ jobs:
           python deployment/servuo/combat_guard_patch.py upstream --apply
           python deployment/servuo/merchant_sell_patch.py upstream
           python deployment/servuo/merchant_sell_patch.py upstream
+          # CI must install the same native trade and spell hooks as the live updater.
+          python deployment/servuo/mobile_shop_patch.py upstream
+          python - <<'PY'
+          from pathlib import Path
+          path = Path("upstream/Scripts/Spells/Seventh/ChainLightning.cs")
+          raw = path.read_bytes()
+          source = raw.decode("utf-8-sig")
+          edits = [
+              ("        public void Target(IPoint3D p)", "        internal Func<IDamageable, bool> HuntFilter { get; set; }\n\n        public void Target(IPoint3D p)"),
+              ("            if (!Caster.CanSee(p))", "            if (HuntFilter != null && (!(p is IDamageable center) || !HuntFilter(center)))\n            {\n                FinishSequence();\n                return;\n            }\n            if (!Caster.CanSee(p))"),
+              ("var targets = AcquireIndirectTargets(p, 2).ToList();", "var targets = AcquireIndirectTargets(p, 2).Where(victim => HuntFilter == null || HuntFilter(victim)).ToList();"),
+          ]
+          newline = "\r\n" if "\r\n" in source else "\n"
+          for old, new in edits:
+              old, new = old.replace("\n", newline), new.replace("\n", newline)
+              if source.count(new) == 1:
+                  continue
+              if source.count(old) != 1:
+                  raise RuntimeError("Native chain lightning hook anchor changed")
+              source = source.replace(old, new, 1)
+          path.write_bytes(source.encode("utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8"))
+          PY
           mkdir -p upstream/Scripts/Custom
           cp deployment/servuo/custom/*.cs upstream/Scripts/Custom/
           python -m py_compile deployment/servuo/pet_training_mobile_patch.py
