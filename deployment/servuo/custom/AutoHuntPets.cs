@@ -1202,7 +1202,8 @@ namespace Server.Mobiles
             BaseCreature worst = null;
             h.Lagging = null;
             h.Recovering.RemoveWhere(pet => pet.Deleted || pet.ControlMaster != p ||
-                pet.IsStabled || pet.IsDeadPet || !Low(pet, AutoDiscordance.Profile(p).Pet));
+                pet.IsStabled || pet.IsDeadPet ||
+                (!Low(pet, 70) && !(BandageContext.GetContext(p) is BandageContext care && care.Patient == pet)));
             // Bonded ghosts stay in AllFollowers and skip the ordinary death event.
             foreach (Mobile m in p.AllFollowers)
             {
@@ -1223,6 +1224,21 @@ namespace Server.Mobiles
                 if (pet.Map != p.Map || !h.Contains(pet.Location) || (!p.InRange(pet, QueryRange) && !h.Companions.Contains(pet))) continue;
                 h.Companions.Add(pet);
                 if (Low(pet, 40)) h.Recovering.Add(pet);
+                // A pet is pulled back with Come while it is being treated. Once
+                // treatment is finished and it is safely above the recovery
+                // threshold, explicitly resume the current hunt target instead
+                // of leaving it following the owner indefinitely.
+                if (h.Recovering.Contains(pet) && !Low(pet, 70) &&
+                    !(BandageContext.GetContext(p) is BandageContext activeCare && activeCare.Patient == pet))
+                {
+                    h.Recovering.Remove(pet);
+                    if (!h.Emergency && h.Focus is BaseCreature resumed && resumed.Alive &&
+                        !resumed.Deleted && NextEnemy(p, resumed, h))
+                    {
+                        TryApplyPetOrder(p, 1, unchecked((uint)(int)pet.Serial),
+                            unchecked((uint)(int)resumed.Serial));
+                    }
+                }
                 if (Low(pet, 40) && (worst == null || pet.Hits * (long)worst.HitsMax < worst.Hits * (long)pet.HitsMax))
                     worst = pet;
                 bool following = pet.ControlOrder == OrderType.Follow && pet.ControlTarget == p;
@@ -3456,7 +3472,7 @@ namespace Server.Mobiles
             }
             if (!treating && h.ServerMode && h.Trip.GatherUntil == 0 && !h.Defending && now >= h.NextOrder)
             {
-                h.NextOrder = now + 1000;
+                h.NextOrder = now + 600;
                 int delay = 0;
                 bool oneFront = RolePet(p,h,h.Tank) && (h.Threats.Count >= 3 || Boss(best));
                 if (RolePet(p,h,h.Tank) && h.Tank.Combatant != best && h.Tank.ControlTarget != best)
