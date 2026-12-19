@@ -6,6 +6,310 @@ EDITS = [["Scripts/Gumps/BankerGump.cs","    public class BankerGump : Gump\n   
 LEGACY_BANK = "    // UltimaStyle: explicit ordinary bank and secure-account transfers.\n    public class BankerGump : Gump\n    {\n        private const int Limit = 60000;\n        private readonly DateTime _expires = DateTime.UtcNow.AddMinutes(2);\n        private bool _handled;\n        public PlayerMobile User { get; set; }\n\n        public BankerGump(PlayerMobile pm) : base(150, 150)\n        {\n            User = pm;\n            AddGumpLayout();\n        }\n\n        public void AddGumpLayout()\n        {\n            AddBackground(0, 0, 420, 344, 9300);\n            var acct = User.Account as Account;\n            AddLabel(20, 15, 1153, \"계정 공용 은행\");\n            AddLabel(20, 43, 1153, \"은행 출금 가능 골드: \" + Banker.GetBalance(User).ToString(\"N0\"));\n            AddLabel(20, 65, 1153, \"가방 골드: \" + (User.Backpack == null ? 0 : User.Backpack.TotalGold).ToString(\"N0\"));\n            AddLabel(20, 87, 1153, \"보안 계좌: \" + (acct == null ? 0 : acct.GetSecureAccountAmount(User)).ToString(\"N0\"));\n            AddLabel(20, 115, 1153, \"거래 금액 (최대 60,000)\");\n            AddBackground(205, 110, 175, 29, 3000);\n            AddTextEntry(214, 113, 158, 22, 0, 1, \"1000\");\n            AddButton(20, 155, 4005, 4006, 1, GumpButtonType.Reply, 0);\n            AddLabel(55, 155, 1153, \"일반 입금\");\n            AddButton(215, 155, 4005, 4006, 2, GumpButtonType.Reply, 0);\n            AddLabel(250, 155, 1153, \"전액 입금\");\n            AddButton(20, 190, 4005, 4006, 3, GumpButtonType.Reply, 0);\n            AddLabel(55, 190, 1153, \"일반 인출\");\n            AddButton(215, 190, 4005, 4006, 4, GumpButtonType.Reply, 0);\n            AddLabel(250, 190, 1153, \"전액 인출\");\n            AddButton(20, 242, 4005, 4006, 5, GumpButtonType.Reply, 0);\n            AddLabel(55, 242, 1153, \"보안 계좌 입금\");\n            AddButton(215, 242, 4005, 4006, 6, GumpButtonType.Reply, 0);\n            AddLabel(250, 242, 1153, \"보안 계좌 인출\");\n            AddLabel(20, 278, 1153, \"전액 거래도 1회 최대 60,000 골드\");\n            AddButton(20, 310, 4017, 4018, 0, GumpButtonType.Reply, 0);\n            AddLabel(55, 310, 1153, \"닫기\");\n        }\n\n        private bool CanTrade(NetState state)\n        {\n            if (state == null || state.Mobile != User || User.Deleted || !User.Alive ||\n                User.Criminal || User.Map == null || User.Map == Map.Internal ||\n                World.Saving || World.Loading || DateTime.UtcNow > _expires)\n                return false;\n            var bankers = User.GetMobilesInRange(12);\n            try\n            {\n                foreach (Mobile m in bankers)\n                    if (m is Banker banker && !banker.Deleted && banker.Alive &&\n                        User.CanSee(banker) && User.InLOS(banker) &&\n                        (User.Map.Rules == MapRules.FeluccaRules || banker.CheckVendorAccess(User)))\n                        return true;\n            }\n            finally { bankers.Free(); }\n            return false;\n        }\n\n        public override void OnResponse(NetState state, RelayInfo info)\n        {\n            if (_handled || info.ButtonID == 0) return;\n            _handled = true;\n            if (!CanTrade(state))\n            {\n                if (state != null && state.Mobile == User)\n                    User.SendMessage(\"은행원 가까이에서 은행을 다시 열어 주세요.\");\n                return;\n            }\n            var account = User.Account as Account;\n            var pack = User.Backpack;\n            if (account == null || pack == null || pack.Deleted) return;\n            bool member = false;\n            for (int i = 0; i < account.Length; i++)\n                if (ReferenceEquals(account[i], User)) member = true;\n            if (!member) return;\n\n            int button = info.ButtonID;\n            if (button < 1 || button > 6) return;\n            int amount;\n            if (button == 2) amount = Math.Min(Limit, pack.TotalGold);\n            else if (button == 4) amount = Math.Min(Limit, Banker.GetBalance(User));\n            else\n            {\n                var entry = info.GetTextEntry(1);\n                if (entry == null || !Int32.TryParse(entry.Text, NumberStyles.Integer | NumberStyles.AllowThousands,\n                    CultureInfo.InvariantCulture, out amount)) amount = 0;\n            }\n\n            if (amount <= 0 || amount > Limit)\n            {\n                User.SendMessage(\"거래 금액은 1~60,000 골드로 입력해 주세요.\");\n                Refresh();\n                return;\n            }\n\n            bool success = false;\n            if (button == 1 || button == 2)\n            {\n                if (pack.ConsumeTotal(typeof(Server.Items.Gold), amount))\n                {\n                    success = Banker.Deposit(User, amount);\n                    if (!success) pack.DropItem(new Server.Items.Gold(amount));\n                }\n            }\n            else if (button == 3 || button == 4)\n            {\n                if (Banker.GetBalance(User) >= amount)\n                {\n                    var gold = new Server.Items.Gold(amount);\n                    if (!pack.CheckHold(User, gold, false, true) ||\n                        Mobile.BodyWeight + (long)User.TotalWeight + gold.PileWeight > User.MaxWeight)\n                    {\n                        gold.Delete();\n                        User.SendMessage(\"가방의 무게 또는 아이템 공간이 부족합니다.\");\n                        Refresh();\n                        return;\n                    }\n                    success = Banker.Withdraw(User, amount);\n                    if (success) pack.DropItem(gold);\n                    else gold.Delete();\n                }\n            }\n            else if (button == 5)\n            {\n                if (amount <= Account.MaxSecureAmount - account.GetSecureAccountAmount(User) &&\n                    Banker.Withdraw(User, amount))\n                {\n                    success = account.DepositToSecure(User, amount);\n                    if (!success) Banker.Deposit(User, amount);\n                }\n            }\n            else if (button == 6)\n            {\n                if (account.WithdrawFromSecure(User, amount))\n                {\n                    success = Banker.Deposit(User, amount);\n                    if (!success) account.DepositToSecure(User, amount);\n                }\n            }\n\n            User.SendMessage(success ? \"은행 거래 완료: {0:N0} 골드\" : \"은행 거래 실패: 잔액 또는 저장 공간을 확인해 주세요. ({0:N0} 골드)\", amount);\n            Refresh();\n        }\n\n        public void Refresh(bool recompile = true)\n        {\n            User.CloseGump(typeof(BankerGump));\n            User.SendGump(new BankerGump(User));\n        }\n    }\n\n"
 LEGACY_TIER_BANK = "    using Server.Items;\n    using Server.SkillHandlers;\n    using System.Collections.Generic;\n\n    // UltimaStyle: explicit ordinary bank and secure-account transfers.\n    public class BankerGump : Gump\n    {\n        private const int Limit = 60000;\n        private readonly DateTime _expires = DateTime.UtcNow.AddMinutes(2);\n        private bool _handled;\n        public PlayerMobile User { get; set; }\n\n        public BankerGump(PlayerMobile pm) : base(150, 150)\n        {\n            User = pm;\n            AddGumpLayout();\n        }\n\n        public void AddGumpLayout()\n        {\n            AddBackground(0, 0, 420, 430, 9300);\n            var acct = User.Account as Account;\n            AddLabel(20, 15, 1153, \"계정 공용 은행\");\n            AddLabel(20, 43, 1153, \"은행 출금 가능 골드: \" + Banker.GetBalance(User).ToString(\"N0\"));\n            AddLabel(20, 65, 1153, \"가방 골드: \" + (User.Backpack == null ? 0 : User.Backpack.TotalGold).ToString(\"N0\"));\n            AddLabel(20, 87, 1153, \"보안 계좌: \" + (acct == null ? 0 : acct.GetSecureAccountAmount(User)).ToString(\"N0\"));\n            AddLabel(20, 115, 1153, \"거래 금액 (최대 60,000)\");\n            AddBackground(205, 110, 175, 29, 3000);\n            AddTextEntry(214, 113, 158, 22, 0, 1, \"1000\");\n            AddButton(20, 155, 4005, 4006, 1, GumpButtonType.Reply, 0);\n            AddLabel(55, 155, 1153, \"일반 입금\");\n            AddButton(215, 155, 4005, 4006, 2, GumpButtonType.Reply, 0);\n            AddLabel(250, 155, 1153, \"전액 입금\");\n            AddButton(20, 190, 4005, 4006, 3, GumpButtonType.Reply, 0);\n            AddLabel(55, 190, 1153, \"일반 인출\");\n            AddButton(215, 190, 4005, 4006, 4, GumpButtonType.Reply, 0);\n            AddLabel(250, 190, 1153, \"전액 인출\");\n            AddButton(20, 242, 4005, 4006, 5, GumpButtonType.Reply, 0);\n            AddLabel(55, 242, 1153, \"보안 계좌 입금\");\n            AddButton(215, 242, 4005, 4006, 6, GumpButtonType.Reply, 0);\n            AddLabel(250, 242, 1153, \"보안 계좌 인출\");\n            AddLabel(20, 278, 1153, \"전액 거래도 1회 최대 60,000 골드\");\n            AddLabel(20, 305, 1153, \"마법 장비 등급별 일괄 입고 (가방 → 은행)\");\n            AddButton(20, 330, 4005, 4006, 8, GumpButtonType.Reply, 0);\n            AddLabel(55, 330, 1153, \"하급 입고\");\n            AddButton(215, 330, 4005, 4006, 9, GumpButtonType.Reply, 0);\n            AddLabel(250, 330, 1153, \"중급 입고\");\n            AddButton(20, 365, 4005, 4006, 10, GumpButtonType.Reply, 0);\n            AddLabel(55, 365, 1153, \"상급 입고\");\n            AddButton(215, 365, 4005, 4006, 11, GumpButtonType.Reply, 0);\n            AddLabel(250, 365, 1153, \"전체 입고\");\n            AddButton(20, 400, 4017, 4018, 0, GumpButtonType.Reply, 0);\n            AddLabel(55, 400, 1153, \"닫기\");\n        }\n\n        private bool CanTrade(NetState state)\n        {\n            if (state == null || state.Mobile != User || User.Deleted || !User.Alive ||\n                User.Criminal || User.Map == null || User.Map == Map.Internal ||\n                World.Saving || World.Loading || DateTime.UtcNow > _expires)\n                return false;\n            var bankers = User.GetMobilesInRange(12);\n            try\n            {\n                foreach (Mobile m in bankers)\n                    if (m is Banker banker && !banker.Deleted && banker.Alive &&\n                        User.CanSee(banker) && User.InLOS(banker) &&\n                        (User.Map.Rules == MapRules.FeluccaRules || banker.CheckVendorAccess(User)))\n                        return true;\n            }\n            finally { bankers.Free(); }\n            return false;\n        }\n\n        public override void OnResponse(NetState state, RelayInfo info)\n        {\n            if (_handled || info.ButtonID == 0) return;\n            _handled = true;\n            if (!CanTrade(state))\n            {\n                if (state != null && state.Mobile == User)\n                    User.SendMessage(\"은행원 가까이에서 은행을 다시 열어 주세요.\");\n                return;\n            }\n            var account = User.Account as Account;\n            var pack = User.Backpack;\n            if (account == null || pack == null || pack.Deleted) return;\n            bool member = false;\n            for (int i = 0; i < account.Length; i++)\n                if (ReferenceEquals(account[i], User)) member = true;\n            if (!member) return;\n\n            int button = info.ButtonID;\n            if (button >= 8 && button <= 11)\n            {\n                BankMagicStorage.Deposit(User, button == 11 ? -1 : button - 8);\n                Refresh();\n                return;\n            }\n            if (button < 1 || button > 6) return;\n            int amount;\n            if (button == 2) amount = Math.Min(Limit, pack.TotalGold);\n            else if (button == 4) amount = Math.Min(Limit, Banker.GetBalance(User));\n            else\n            {\n                var entry = info.GetTextEntry(1);\n                if (entry == null || !Int32.TryParse(entry.Text, NumberStyles.Integer | NumberStyles.AllowThousands,\n                    CultureInfo.InvariantCulture, out amount)) amount = 0;\n            }\n\n            if (amount <= 0 || amount > Limit)\n            {\n                User.SendMessage(\"거래 금액은 1~60,000 골드로 입력해 주세요.\");\n                Refresh();\n                return;\n            }\n\n            bool success = false;\n            if (button == 1 || button == 2)\n            {\n                if (pack.ConsumeTotal(typeof(Server.Items.Gold), amount))\n                {\n                    success = Banker.Deposit(User, amount);\n                    if (!success) pack.DropItem(new Server.Items.Gold(amount));\n                }\n            }\n            else if (button == 3 || button == 4)\n            {\n                if (Banker.GetBalance(User) >= amount)\n                {\n                    var gold = new Server.Items.Gold(amount);\n                    if (!pack.CheckHold(User, gold, false, true) ||\n                        Mobile.BodyWeight + (long)User.TotalWeight + gold.PileWeight > User.MaxWeight)\n                    {\n                        gold.Delete();\n                        User.SendMessage(\"가방의 무게 또는 아이템 공간이 부족합니다.\");\n                        Refresh();\n                        return;\n                    }\n                    success = Banker.Withdraw(User, amount);\n                    if (success) pack.DropItem(gold);\n                    else gold.Delete();\n                }\n            }\n            else if (button == 5)\n            {\n                if (amount <= Account.MaxSecureAmount - account.GetSecureAccountAmount(User) &&\n                    Banker.Withdraw(User, amount))\n                {\n                    success = account.DepositToSecure(User, amount);\n                    if (!success) Banker.Deposit(User, amount);\n                }\n            }\n            else if (button == 6)\n            {\n                if (account.WithdrawFromSecure(User, amount))\n                {\n                    success = Banker.Deposit(User, amount);\n                    if (!success) account.DepositToSecure(User, amount);\n                }\n            }\n\n            User.SendMessage(success ? \"은행 거래 완료: {0:N0} 골드\" : \"은행 거래 실패: 잔액 또는 저장 공간을 확인해 주세요. ({0:N0} 골드)\", amount);\n            Refresh();\n        }\n\n        public void Refresh(bool recompile = true)\n        {\n            User.CloseGump(typeof(BankerGump));\n            User.SendGump(new BankerGump(User));\n        }\n    }\n\n    // Persistent ordinary bags; account-bank migration moves them with their contents.\n    public sealed class MagicTierBankBag : Bag\n    {\n        public int Tier { get; private set; }\n        public MagicTierBankBag(int tier)\n        {\n            Tier = tier;\n            Name = BankMagicStorage.Label(tier) + \" 마법 장비\";\n            Hue = tier == 0 ? 0x59 : tier == 1 ? 0x555 : 0x489;\n        }\n        public MagicTierBankBag(Serial serial) : base(serial) { }\n        public override void Serialize(GenericWriter w) { base.Serialize(w); w.Write(0); w.Write(Tier); }\n        public override void Deserialize(GenericReader r) { base.Deserialize(r); r.ReadInt(); Tier = r.ReadInt(); }\n    }\n\n    internal static class BankMagicStorage\n    {\n        internal static string Label(int tier) { return tier == 0 ? \"하급\" : tier == 1 ? \"중급\" : \"상급\"; }\n        internal static int Grade(Item item)\n        {\n            if (item == null || item.Deleted || !item.Movable || item.Nontransferable ||\n                item.QuestItem || item.Insured || item.BlessedFor != null ||\n                item.LootType != LootType.Regular || item.IsArtifact || item.IsLockedDown || item.IsSecure ||\n                !(item is BaseWeapon || item is BaseArmor || item is BaseJewel || item is BaseHat))\n                return -1;\n            int weight = Imbuing.GetTotalWeight(item, -1, false, true);\n            return weight <= 0 ? -1 : weight <= 200 ? 0 : weight < 480 ? 1 : 2;\n        }\n        private static void Collect(Container root, List<Item> items)\n        {\n            foreach (Item item in root.Items)\n            {\n                if (item == null || item.Deleted) continue;\n                if (item is Container child)\n                {\n                    if (child.Movable && !child.IsLockedDown && !child.IsSecure &&\n                        !child.QuestItem && !child.Nontransferable &&\n                        (!(child is LockableContainer locked) || !locked.Locked))\n                        Collect(child, items);\n                }\n                else if (Grade(item) >= 0) items.Add(item);\n            }\n        }\n        private static BankBox GetBank(PlayerMobile user)\n        {\n            if (user == null || user.Deleted || !user.Alive || user.NetState == null ||\n                World.Loading || World.Saving || Core.Closing) return null;\n            BankBox bank = user.BankBox;\n            return bank != null && !bank.Deleted && bank.Owner == user &&\n                ReferenceEquals(user.FindBankNoCreate(), bank) ? bank : null;\n        }\n        internal static void Deposit(PlayerMobile user, int tier)\n        {\n            BankBox bank = GetBank(user);\n            Container pack = user.Backpack;\n            if (bank == null || pack == null || pack.Deleted || tier < -1 || tier > 2) return;\n            var items = new List<Item>();\n            Collect(pack, items);\n            var bags = new MagicTierBankBag[3];\n            foreach (Item item in bank.Items)\n                if (item is MagicTierBankBag bag && !bag.Deleted && bag.Tier >= 0 && bag.Tier <= 2 && bags[bag.Tier] == null)\n                    bags[bag.Tier] = bag;\n            int[] moved = new int[3];\n            int failed = 0;\n            foreach (Item item in items)\n            {\n                int grade = Grade(item);\n                if (grade < 0 || (tier >= 0 && grade != tier) || !item.IsChildOf(pack)) continue;\n                if (bags[grade] == null)\n                {\n                    var bag = new MagicTierBankBag(grade);\n                    if (!bank.TryDropItem(user, bag, false))\n                    { bag.Delete(); failed++; continue; }\n                    bags[grade] = bag;\n                }\n                if (bags[grade].Parent != bank || !bags[grade].TryDropItem(user, item, false)) failed++;\n                else moved[grade]++;\n            }\n            user.SendMessage(\"장비 입고: 하급 {0} / 중급 {1} / 상급 {2} / 공간 부족 등 미입고 {3}\", moved[0], moved[1], moved[2], failed);\n        }\n        internal static void OpenUnravel(PlayerMobile user, int tier)\n        {\n            if (tier < 0 || tier > 2) return;\n            BankBox bank = GetBank(user);\n            if (bank == null || !Imbuing.CheckSoulForge(user, 2)) return;\n            var all = new List<Item>();\n            var selected = new List<Item>();\n            Collect(bank, all);\n            foreach (Item item in all)\n                if (Grade(item) == tier && Imbuing.CanUnravelItem(user, item, false, bank))\n                    selected.Add(item);\n            if (selected.Count == 0) { user.SendMessage(\"해당 등급의 분해 가능한 은행 장비가 없습니다.\"); return; }\n            user.CloseGump(typeof(TierUnravelGump));\n            user.SendGump(new TierUnravelGump(user, bank, tier, selected));\n        }\n        private sealed class TierUnravelGump : Gump\n        {\n            private readonly PlayerMobile _user;\n            private readonly BankBox _bank;\n            private readonly int _tier;\n            private readonly List<Item> _items;\n            private readonly DateTime _expires = DateTime.UtcNow.AddSeconds(30);\n            private bool _handled;\n            internal TierUnravelGump(PlayerMobile user, BankBox bank, int tier, List<Item> items) : base(25, 50)\n            {\n                _user = user; _bank = bank; _tier = tier; _items = items;\n                AddPage(0); AddBackground(0, 0, 390, 195, 5054);\n                AddLabel(20, 20, 1153, Label(tier) + \" 마법 장비 분해 확인\");\n                AddLabel(20, 55, 1153, \"대상 \" + items.Count + \"개 / 성공 시 영구 삭제\");\n                AddLabel(20, 80, 1153, \"실패한 장비는 은행에 남습니다.\");\n                AddButton(20, 125, 4005, 4007, 1, GumpButtonType.Reply, 0);\n                AddLabel(55, 125, 1153, \"분해 실행\");\n                AddButton(200, 125, 4017, 4019, 0, GumpButtonType.Reply, 0);\n                AddLabel(235, 125, 1153, \"취소\");\n            }\n            public override void OnResponse(NetState state, RelayInfo info)\n            {\n                if (_handled) return; _handled = true;\n                if (info.ButtonID != 1 || state == null || state.Mobile != _user || _user.NetState != state ||\n                    DateTime.UtcNow > _expires || GetBank(_user) != _bank || !Imbuing.CheckSoulForge(_user, 2)) return;\n                int count = 0;\n                foreach (Item item in _items)\n                    if (Grade(item) == _tier && Imbuing.CanUnravelItem(_user, item, false, _bank) &&\n                        Imbuing.UnravelItem(_user, item, true, _bank)) count++;\n                _user.SendMessage(\"{0} 분해: 성공 {1} / 미분해 {2}. 재료는 가방을 확인하세요.\", Label(_tier), count, _items.Count - count);\n                if (count > 0) _user.PlaySound(0x1EB);\n            }\n        }\n    }\n\n"
 LEGACY_CAPACITY_BANK = "    using Server.Items;\n    using Server.SkillHandlers;\n    using System.Collections.Generic;\n\n    // UltimaStyle: explicit ordinary bank and secure-account transfers.\n    public class BankerGump : Gump\n    {\n        private const int Limit = 60000;\n        private readonly DateTime _expires = DateTime.UtcNow.AddMinutes(2);\n        private bool _handled;\n        public PlayerMobile User { get; set; }\n\n        public BankerGump(PlayerMobile pm) : base(150, 150)\n        {\n            User = pm;\n            AddGumpLayout();\n        }\n\n        public void AddGumpLayout()\n        {\n            AddBackground(0, 0, 420, 430, 9300);\n            var acct = User.Account as Account;\n            AddLabel(20, 15, 1153, \"계정 공용 은행\");\n            AddLabel(20, 43, 1153, \"은행 출금 가능 골드: \" + Banker.GetBalance(User).ToString(\"N0\"));\n            AddLabel(20, 65, 1153, \"가방 골드: \" + (User.Backpack == null ? 0 : User.Backpack.TotalGold).ToString(\"N0\"));\n            AddLabel(20, 87, 1153, \"보안 계좌: \" + (acct == null ? 0 : acct.GetSecureAccountAmount(User)).ToString(\"N0\"));\n            AddLabel(20, 115, 1153, \"거래 금액 (최대 60,000)\");\n            AddBackground(205, 110, 175, 29, 3000);\n            AddTextEntry(214, 113, 158, 22, 0, 1, \"1000\");\n            AddButton(20, 155, 4005, 4006, 1, GumpButtonType.Reply, 0);\n            AddLabel(55, 155, 1153, \"일반 입금\");\n            AddButton(215, 155, 4005, 4006, 2, GumpButtonType.Reply, 0);\n            AddLabel(250, 155, 1153, \"전액 입금\");\n            AddButton(20, 190, 4005, 4006, 3, GumpButtonType.Reply, 0);\n            AddLabel(55, 190, 1153, \"일반 인출\");\n            AddButton(215, 190, 4005, 4006, 4, GumpButtonType.Reply, 0);\n            AddLabel(250, 190, 1153, \"전액 인출\");\n            AddButton(20, 242, 4005, 4006, 5, GumpButtonType.Reply, 0);\n            AddLabel(55, 242, 1153, \"보안 계좌 입금\");\n            AddButton(215, 242, 4005, 4006, 6, GumpButtonType.Reply, 0);\n            AddLabel(250, 242, 1153, \"보안 계좌 인출\");\n            AddLabel(20, 278, 1153, \"전액 거래도 1회 최대 60,000 골드\");\n            AddLabel(20, 305, 1153, \"마법 장비 등급별 일괄 입고 (가방 → 은행)\");\n            AddButton(20, 330, 4005, 4006, 8, GumpButtonType.Reply, 0);\n            AddLabel(55, 330, 1153, \"하급 입고\");\n            AddButton(215, 330, 4005, 4006, 9, GumpButtonType.Reply, 0);\n            AddLabel(250, 330, 1153, \"중급 입고\");\n            AddButton(20, 365, 4005, 4006, 10, GumpButtonType.Reply, 0);\n            AddLabel(55, 365, 1153, \"상급 입고\");\n            AddButton(215, 365, 4005, 4006, 11, GumpButtonType.Reply, 0);\n            AddLabel(250, 365, 1153, \"전체 입고\");\n            AddButton(20, 400, 4017, 4018, 0, GumpButtonType.Reply, 0);\n            AddLabel(55, 400, 1153, \"닫기\");\n        }\n\n        private bool CanTrade(NetState state)\n        {\n            if (state == null || state.Mobile != User || User.Deleted || !User.Alive ||\n                User.Criminal || User.Map == null || User.Map == Map.Internal ||\n                World.Saving || World.Loading || DateTime.UtcNow > _expires)\n                return false;\n            var bankers = User.GetMobilesInRange(12);\n            try\n            {\n                foreach (Mobile m in bankers)\n                    if (m is Banker banker && !banker.Deleted && banker.Alive &&\n                        User.CanSee(banker) && User.InLOS(banker) &&\n                        (User.Map.Rules == MapRules.FeluccaRules || banker.CheckVendorAccess(User)))\n                        return true;\n            }\n            finally { bankers.Free(); }\n            return false;\n        }\n\n        public override void OnResponse(NetState state, RelayInfo info)\n        {\n            if (_handled || info.ButtonID == 0) return;\n            _handled = true;\n            if (!CanTrade(state))\n            {\n                if (state != null && state.Mobile == User)\n                    User.SendMessage(\"은행원 가까이에서 은행을 다시 열어 주세요.\");\n                return;\n            }\n            var account = User.Account as Account;\n            var pack = User.Backpack;\n            if (account == null || pack == null || pack.Deleted) return;\n            bool member = false;\n            for (int i = 0; i < account.Length; i++)\n                if (ReferenceEquals(account[i], User)) member = true;\n            if (!member) return;\n\n            int button = info.ButtonID;\n            if (button >= 8 && button <= 11)\n            {\n                BankMagicStorage.Deposit(User, button == 11 ? -1 : button - 8);\n                Refresh();\n                return;\n            }\n            if (button < 1 || button > 6) return;\n            int amount;\n            if (button == 2) amount = Math.Min(Limit, pack.TotalGold);\n            else if (button == 4) amount = Math.Min(Limit, Banker.GetBalance(User));\n            else\n            {\n                var entry = info.GetTextEntry(1);\n                if (entry == null || !Int32.TryParse(entry.Text, NumberStyles.Integer | NumberStyles.AllowThousands,\n                    CultureInfo.InvariantCulture, out amount)) amount = 0;\n            }\n\n            if (amount <= 0 || amount > Limit)\n            {\n                User.SendMessage(\"거래 금액은 1~60,000 골드로 입력해 주세요.\");\n                Refresh();\n                return;\n            }\n\n            bool success = false;\n            if (button == 1 || button == 2)\n            {\n                if (pack.ConsumeTotal(typeof(Server.Items.Gold), amount))\n                {\n                    success = Banker.Deposit(User, amount);\n                    if (!success) pack.DropItem(new Server.Items.Gold(amount));\n                }\n            }\n            else if (button == 3 || button == 4)\n            {\n                if (Banker.GetBalance(User) >= amount)\n                {\n                    var gold = new Server.Items.Gold(amount);\n                    if (!pack.CheckHold(User, gold, false, true) ||\n                        Mobile.BodyWeight + (long)User.TotalWeight + gold.PileWeight > User.MaxWeight)\n                    {\n                        gold.Delete();\n                        User.SendMessage(\"가방의 무게 또는 아이템 공간이 부족합니다.\");\n                        Refresh();\n                        return;\n                    }\n                    success = Banker.Withdraw(User, amount);\n                    if (success) pack.DropItem(gold);\n                    else gold.Delete();\n                }\n            }\n            else if (button == 5)\n            {\n                if (amount <= Account.MaxSecureAmount - account.GetSecureAccountAmount(User) &&\n                    Banker.Withdraw(User, amount))\n                {\n                    success = account.DepositToSecure(User, amount);\n                    if (!success) Banker.Deposit(User, amount);\n                }\n            }\n            else if (button == 6)\n            {\n                if (account.WithdrawFromSecure(User, amount))\n                {\n                    success = Banker.Deposit(User, amount);\n                    if (!success) account.DepositToSecure(User, amount);\n                }\n            }\n\n            User.SendMessage(success ? \"은행 거래 완료: {0:N0} 골드\" : \"은행 거래 실패: 잔액 또는 저장 공간을 확인해 주세요. ({0:N0} 골드)\", amount);\n            Refresh();\n        }\n\n        public void Refresh(bool recompile = true)\n        {\n            User.CloseGump(typeof(BankerGump));\n            User.SendGump(new BankerGump(User));\n        }\n    }\n\n    // Persistent ordinary bags; account-bank migration moves them with their contents.\n    public sealed class MagicTierBankBag : Bag\n    {\n        public override int DefaultMaxItems { get { return 1000; } }\n        public int Tier { get; private set; }\n        public MagicTierBankBag(int tier)\n        {\n            Tier = tier;\n            Name = BankMagicStorage.Label(tier) + \" 마법 장비\";\n            Hue = tier == 0 ? 0x59 : tier == 1 ? 0x555 : 0x489;\n        }\n        public MagicTierBankBag(Serial serial) : base(serial) { }\n        public override void Serialize(GenericWriter w) { base.Serialize(w); w.Write(0); w.Write(Tier); }\n        public override void Deserialize(GenericReader r) { base.Deserialize(r); r.ReadInt(); Tier = r.ReadInt(); }\n    }\n\n    internal static class BankMagicStorage\n    {\n        internal static string Label(int tier) { return tier == 0 ? \"하급\" : tier == 1 ? \"중급\" : \"상급\"; }\n        internal static int Grade(Item item)\n        {\n            if (item == null || item.Deleted || !item.Movable || item.Nontransferable ||\n                item.QuestItem || item.Insured || item.BlessedFor != null ||\n                item.LootType != LootType.Regular || item.IsArtifact || item.IsLockedDown || item.IsSecure ||\n                !(item is BaseWeapon || item is BaseArmor || item is BaseJewel || item is BaseHat))\n                return -1;\n            int weight = Imbuing.GetTotalWeight(item, -1, false, true);\n            return weight <= 0 ? -1 : weight <= 200 ? 0 : weight < 480 ? 1 : 2;\n        }\n        private static void Collect(Container root, List<Item> items)\n        {\n            foreach (Item item in root.Items)\n            {\n                if (item == null || item.Deleted) continue;\n                if (item is Container child)\n                {\n                    if (child.Movable && !child.IsLockedDown && !child.IsSecure &&\n                        !child.QuestItem && !child.Nontransferable &&\n                        (!(child is LockableContainer locked) || !locked.Locked))\n                        Collect(child, items);\n                }\n                else if (Grade(item) >= 0) items.Add(item);\n            }\n        }\n        private static BankBox GetBank(PlayerMobile user)\n        {\n            if (user == null || user.Deleted || !user.Alive || user.NetState == null ||\n                World.Loading || World.Saving || Core.Closing) return null;\n            BankBox bank = user.BankBox;\n            return bank != null && !bank.Deleted && bank.Owner == user &&\n                ReferenceEquals(user.FindBankNoCreate(), bank) ? bank : null;\n        }\n        internal static void Deposit(PlayerMobile user, int tier)\n        {\n            BankBox bank = GetBank(user);\n            Container pack = user.Backpack;\n            if (bank == null || pack == null || pack.Deleted || tier < -1 || tier > 2) return;\n            var items = new List<Item>();\n            Collect(pack, items);\n            var bags = new MagicTierBankBag[3];\n            foreach (Item item in bank.Items)\n                if (item is MagicTierBankBag bag && !bag.Deleted && bag.Tier >= 0 && bag.Tier <= 2 && bags[bag.Tier] == null)\n                    bags[bag.Tier] = bag;\n            int[] moved = new int[3];\n            int failed = 0;\n            foreach (Item item in items)\n            {\n                int grade = Grade(item);\n                if (grade < 0 || (tier >= 0 && grade != tier) || !item.IsChildOf(pack)) continue;\n                if (bags[grade] == null)\n                {\n                    var bag = new MagicTierBankBag(grade);\n                    if (!bank.TryDropItem(user, bag, false))\n                    { bag.Delete(); failed++; continue; }\n                    bags[grade] = bag;\n                }\n                if (bags[grade].Parent != bank || !bags[grade].TryDropItem(user, item, false)) failed++;\n                else moved[grade]++;\n            }\n            user.SendMessage(\"장비 입고: 하급 {0} / 중급 {1} / 상급 {2} / 공간 부족 등 미입고 {3}\", moved[0], moved[1], moved[2], failed);\n        }\n        internal static void OpenUnravel(PlayerMobile user, int tier)\n        {\n            if (tier < 0 || tier > 2) return;\n            BankBox bank = GetBank(user);\n            if (bank == null || !Imbuing.CheckSoulForge(user, 2)) return;\n            var all = new List<Item>();\n            var selected = new List<Item>();\n            Collect(bank, all);\n            foreach (Item item in all)\n                if (Grade(item) == tier && Imbuing.CanUnravelItem(user, item, false, bank))\n                    selected.Add(item);\n            if (selected.Count == 0) { user.SendMessage(\"해당 등급의 분해 가능한 은행 장비가 없습니다.\"); return; }\n            user.CloseGump(typeof(TierUnravelGump));\n            user.SendGump(new TierUnravelGump(user, bank, tier, selected));\n        }\n        private sealed class TierUnravelGump : Gump\n        {\n            private readonly PlayerMobile _user;\n            private readonly BankBox _bank;\n            private readonly int _tier;\n            private readonly List<Item> _items;\n            private readonly DateTime _expires = DateTime.UtcNow.AddSeconds(30);\n            private bool _handled;\n            internal TierUnravelGump(PlayerMobile user, BankBox bank, int tier, List<Item> items) : base(25, 50)\n            {\n                _user = user; _bank = bank; _tier = tier; _items = items;\n                AddPage(0); AddBackground(0, 0, 390, 195, 5054);\n                AddLabel(20, 20, 1153, Label(tier) + \" 마법 장비 분해 확인\");\n                AddLabel(20, 55, 1153, \"대상 \" + items.Count + \"개 / 성공 시 영구 삭제\");\n                AddLabel(20, 80, 1153, \"실패한 장비는 은행에 남습니다.\");\n                AddButton(20, 125, 4005, 4007, 1, GumpButtonType.Reply, 0);\n                AddLabel(55, 125, 1153, \"분해 실행\");\n                AddButton(200, 125, 4017, 4019, 0, GumpButtonType.Reply, 0);\n                AddLabel(235, 125, 1153, \"취소\");\n            }\n            public override void OnResponse(NetState state, RelayInfo info)\n            {\n                if (_handled) return; _handled = true;\n                if (info.ButtonID != 1 || state == null || state.Mobile != _user || _user.NetState != state ||\n                    DateTime.UtcNow > _expires || GetBank(_user) != _bank || !Imbuing.CheckSoulForge(_user, 2)) return;\n                int count = 0;\n                foreach (Item item in _items)\n                    if (Grade(item) == _tier && Imbuing.CanUnravelItem(_user, item, false, _bank) &&\n                        Imbuing.UnravelItem(_user, item, true, _bank)) count++;\n                _user.SendMessage(\"{0} 분해: 성공 {1} / 미분해 {2}. 재료는 가방을 확인하세요.\", Label(_tier), count, _items.Count - count);\n                if (count > 0) _user.PlaySound(0x1EB);\n            }\n        }\n    }\n\n"
+
+# Retain the exact previous menu to support in-place upgrades.
+LEGACY_BROWSER_BANK = EDITS[0][2]
+GEAR_VIEW = r"""
+        private readonly Dictionary<Item,int> _gearTiers = new Dictionary<Item,int>();
+        private sealed class GearView : Gump
+        {
+            private const int Size = 6, Lines = 9;
+            private readonly BankerGump _menu;
+            private readonly BankBox _bank;
+            private readonly int _tab, _page, _section;
+            private readonly List<Item> _rows = new List<Item>();
+            private readonly Item _detail;
+            private bool _handled;
+            private static readonly string[] Tabs = { "하급", "중급", "상급", "유물", "일반" };
+            private static readonly int[] Hues = { 1153, 88, 63, 53, 1153 };
+            private static readonly Dictionary<string,string> Names = new Dictionary<string,string>
+            {
+                { "RegenHits", "체력재생" },
+                { "RegenStam", "기력재생" },
+                { "RegenMana", "마나재생" },
+                { "DefendChance", "방어확률%" },
+                { "AttackChance", "명중률%" },
+                { "BonusStr", "힘" },
+                { "BonusDex", "민첩" },
+                { "BonusInt", "지능" },
+                { "BonusHits", "최대체력" },
+                { "BonusStam", "최대기력" },
+                { "BonusMana", "최대마나" },
+                { "WeaponDamage", "무기피해%" },
+                { "WeaponSpeed", "공격속도%" },
+                { "SpellDamage", "주문피해%" },
+                { "CastRecovery", "시전회복" },
+                { "CastSpeed", "시전속도" },
+                { "LowerManaCost", "마나소모감소%" },
+                { "LowerRegCost", "시약소모감소%" },
+                { "ReflectPhysical", "물리반사%" },
+                { "EnhancePotions", "물약강화%" },
+                { "Luck", "행운" },
+                { "SpellChanneling", "주문전달" },
+                { "NightSight", "야간시야" },
+                { "IncreasedKarmaLoss", "카르마손실%" },
+                { "Brittle", "취약" },
+                { "LowerAmmoCost", "탄약절약%" },
+                { "BalancedWeapon", "균형무기" },
+                { "LowerStatReq", "요구능력감소%" },
+                { "SelfRepair", "자가수리" },
+                { "HitLeechHits", "체력흡수%" },
+                { "HitLeechStam", "기력흡수%" },
+                { "HitLeechMana", "마나흡수%" },
+                { "HitLowerAttack", "명중저하%" },
+                { "HitLowerDefend", "방어저하%" },
+                { "HitMagicArrow", "마법화살%" },
+                { "HitHarm", "해악%" },
+                { "HitFireball", "화염구%" },
+                { "HitLightning", "번개%" },
+                { "HitDispel", "해제%" },
+                { "HitColdArea", "냉기범위%" },
+                { "HitFireArea", "화염범위%" },
+                { "HitPoisonArea", "독범위%" },
+                { "HitEnergyArea", "에너지범위%" },
+                { "HitPhysicalArea", "물리범위%" },
+                { "ResistPhysicalBonus", "물리저항보너스%" },
+                { "ResistFireBonus", "화염저항보너스%" },
+                { "ResistColdBonus", "냉기저항보너스%" },
+                { "ResistPoisonBonus", "독저항보너스%" },
+                { "ResistEnergyBonus", "에너지저항보너스%" },
+                { "UseBestSkill", "최고기술사용" },
+                { "MageWeapon", "마법무기" },
+                { "DurabilityBonus", "내구도보너스%" },
+                { "BloodDrinker", "흡혈" },
+                { "BattleLust", "전투열광" },
+                { "HitCurse", "저주%" },
+                { "HitFatigue", "피로%" },
+                { "HitManaDrain", "마나고갈%" },
+                { "SplinteringWeapon", "파편공격%" },
+                { "ReactiveParalyze", "반응마비" },
+                { "MageArmor", "마법방어구" },
+                { "SoulCharge", "영혼충전" },
+                { "EaterFire", "화염흡수%" },
+                { "EaterCold", "냉기흡수%" },
+                { "EaterPoison", "독흡수%" },
+                { "EaterEnergy", "에너지흡수%" },
+                { "EaterKinetic", "물리흡수%" },
+                { "EaterDamage", "피해흡수%" },
+                { "ResonanceFire", "화염공명" },
+                { "ResonanceCold", "냉기공명" },
+                { "ResonancePoison", "독공명" },
+                { "ResonanceEnergy", "에너지공명" },
+                { "ResonanceKinetic", "물리공명" },
+                { "SoulChargeFire", "화염충전" },
+                { "SoulChargeCold", "냉기충전" },
+                { "SoulChargePoison", "독충전" },
+                { "SoulChargeEnergy", "에너지충전" },
+                { "SoulChargeKinetic", "물리충전" },
+                { "CastingFocus", "시전집중%" },
+                { "BoneBreaker", "뼈분쇄" },
+                { "HitSwarm", "벌떼공격" },
+                { "HitSparks", "불꽃공격" },
+                { "Bane", "파멸" },
+                { "MysticWeapon", "신비무기" },
+                { "AssassinHoned", "암살자연마" },
+                { "Focus", "집중" },
+                { "HitExplosion", "폭발공격%" },
+                { "Prized", "귀중" },
+                { "Massive", "육중" },
+                { "Unwieldly", "둔중" },
+                { "Antique", "골동품" },
+                { "NoRepair", "수리불가" },
+            };
+
+            private static void Append<T>(List<string> lines, Func<T,int> read) where T : struct
+            {
+                foreach (T key in Enum.GetValues(typeof(T)))
+                {
+                    int value = read(key);
+                    if (value == 0) continue;
+                    string name = key.ToString();
+                    if (Names.TryGetValue(name,out string ko)) name = ko;
+                    lines.Add(name.TrimEnd('%') + "  " + value + (name.EndsWith("%") ? "%" : ""));
+                }
+            }
+
+            private static List<string> Options(Item item)
+            {
+                var lines = new List<string>();
+                var common = RunicReforging.GetAosAttributes(item);
+                var weapon = RunicReforging.GetAosWeaponAttributes(item);
+                var armor = RunicReforging.GetAosArmorAttributes(item);
+                var extra = RunicReforging.GetExtendedWeaponAttributes(item);
+                var absorb = RunicReforging.GetSAAbsorptionAttributes(item);
+                var negative = RunicReforging.GetNegativeAttributes(item);
+                var skills = RunicReforging.GetAosSkillBonuses(item);
+                if (common != null) Append<AosAttribute>(lines,k => common[k]);
+                if (weapon != null) Append<AosWeaponAttribute>(lines,k => weapon[k]);
+                if (armor != null) Append<AosArmorAttribute>(lines,k => armor[k]);
+                if (extra != null) Append<ExtendedWeaponAttribute>(lines,k => extra[k]);
+                if (absorb != null) Append<SAAbsorptionAttribute>(lines,k => absorb[k]);
+                if (negative != null) Append<NegativeAttribute>(lines,k => negative[k]);
+                if (skills != null)
+                    for (int i=0; i<5; i++)
+                        if (skills.GetValues(i,out SkillName skill,out double bonus))
+                            lines.Add("기술  " + skill + "  " + bonus.ToString("+0.#;-0.#;0"));
+                if (item is BaseWeapon w)
+                {
+                    if ((int)w.Slayer != 0) lines.Add("슬레이어  " + w.Slayer);
+                    if ((int)w.Slayer2 != 0) lines.Add("슬레이어  " + w.Slayer2);
+                    if ((int)w.Slayer3 != 0) lines.Add("슬레이어  " + w.Slayer3);
+                    lines.Add("내구도  " + w.HitPoints + " / " + w.MaxHitPoints);
+                }
+                if (item is BaseArmor a) lines.Add("내구도  " + a.HitPoints + " / " + a.MaxHitPoints);
+                if (item.PhysicalResistance != 0 || item.FireResistance != 0 || item.ColdResistance != 0 ||
+                    item.PoisonResistance != 0 || item.EnergyResistance != 0)
+                {
+                    lines.Add("물리 " + item.PhysicalResistance + "%   화염 " + item.FireResistance + "%   냉기 " + item.ColdResistance + "%");
+                    lines.Add("독 " + item.PoisonResistance + "%   에너지 " + item.EnergyResistance + "%");
+                }
+                if (lines.Count == 0) lines.Add("표시할 기본 옵션이 없습니다.");
+                return lines;
+            }
+
+            private static void Scan(Container bag, List<Item>[] groups, Dictionary<Item,int> tiers)
+            {
+                foreach (Item item in bag.Items)
+                {
+                    if (item == null || item.Deleted || !item.Visible) continue;
+                    if (item is Container child)
+                    {
+                        if (!(child is LockableContainer locked && locked.Locked) && !child.IsSecure && !child.IsLockedDown)
+                            Scan(child,groups,tiers);
+                        continue;
+                    }
+                    int rarity;
+                    if (item is BaseWeapon w) rarity = w.ArtifactRarity;
+                    else if (item is BaseArmor a) rarity = a.ArtifactRarity;
+                    else if (item is BaseJewel j) rarity = j.ArtifactRarity;
+                    else if (item is BaseClothing c) rarity = c.ArtifactRarity;
+                    else if (item is BaseTalisman) rarity = 0;
+                    else continue;
+                    int tier = 3;
+                    if (!item.IsArtifact && rarity <= 0 && !tiers.TryGetValue(item,out tier))
+                    {
+                        int weight = Imbuing.GetTotalWeight(item,-1,false,true);
+                        tier = weight <= 0 ? 4 : weight <= 200 ? 0 : weight < 480 ? 1 : 2;
+                        tiers[item] = tier;
+                    }
+                    groups[tier].Add(item);
+                }
+            }
+
+            private void Link(int x,int y,int id,string label,int hue = 1153)
+            {
+                AddButton(x,y,4005,4007,id,GumpButtonType.Reply,0);
+                AddLabel(x+34,y,hue,label);
+            }
+
+            private void Title(Item item, int x, int y)
+            {
+                string title = String.IsNullOrWhiteSpace(item.Name) ? item.GetType().Name : item.Name;
+                AddLabel(x,y,Hues[_tab],title.Length > 19 ? title.Substring(0,18)+"…" : title);
+                AddItemProperty(item);
+            }
+
+            internal GearView(BankerGump menu, BankBox bank, int tab=-1, int page=0, Item detail=null, int section=0)
+                : base(12,12)
+            {
+                _menu=menu; _bank=bank;
+                var groups = new List<Item>[5];
+                for (int i=0;i<5;i++) groups[i]=new List<Item>();
+                Scan(bank,groups,menu._gearTiers);
+                if (tab < 0)
+                    foreach (int preferred in new[] { 2,3,1,0,4 })
+                        if (groups[preferred].Count > 0) { tab=preferred; break; }
+                _tab = tab < 0 ? 2 : tab;
+                List<Item> items = groups[_tab];
+                int last = Math.Max(0,(items.Count-1)/Size);
+                _page = Math.Max(0,Math.Min(page,last));
+                AddPage(0);
+                AddBackground(0,0,392,424,5054);
+                AddLabel(16,12,63,"은행 장비  /  " + Tabs[_tab] + " " + items.Count + "개");
+                Link(260,12,1,"은행 메뉴");
+                if (detail != null && items.Contains(detail))
+                {
+                    _detail=detail;
+                    Title(detail,18,51);
+                    detail.SendPropertiesTo(menu.User);
+                    var lines=Options(detail);
+                    int end=(lines.Count-1)/Lines;
+                    _section=Math.Min(end,Math.Max(0,section));
+                    for (int i=0;i<Lines && _section*Lines+i<lines.Count;i++)
+                        AddLabel(20,88+i*27,1153,lines[_section*Lines+i]);
+                    AddLabel(18,337,88,"옵션 " + (_section+1) + "/" + (end+1) + "   ·   장비 번호 " + detail.Serial);
+                    if (_section>0) Link(16,379,4,"이전");
+                    Link(137,379,6,"목록으로");
+                    if (_section<end) Link(270,379,5,"다음");
+                    return;
+                }
+                for (int i=0;i<5;i++)
+                    Link(15+i%3*124,49+i/3*35,10+i,Tabs[i]+" "+groups[i].Count,i==_tab?63:1153);
+                Link(263,84,6,"새로고침");
+                for (int i=0;i<Size && _page*Size+i<items.Count;i++)
+                {
+                    Item item=items[_page*Size+i];
+                    _rows.Add(item);
+                    int y=127+i*40;
+                    AddButton(16,y,4005,4007,20+i,GumpButtonType.Reply,0);
+                    Title(item,52,y);
+                    AddLabel(283,y,88,"#"+((int)item.Serial & 0xFFFFFF).ToString("X6"));
+                }
+                if (items.Count==0) AddLabel(35,175,1153,"이 등급에 보관된 장비가 없습니다.");
+                if (_page>0) Link(16,379,2,"이전");
+                AddLabel(165,379,1153,(_page+1)+" / "+(last+1));
+                if (_page<last) Link(270,379,3,"다음");
+            }
+
+            public override void OnResponse(NetState state, RelayInfo info)
+            {
+                if (_handled || info.ButtonID==0) return;
+                _handled=true;
+                PlayerMobile p=_menu.User;
+                if (state==null || state.Mobile!=p || p.NetState!=state) return;
+                if (!_menu.CanTrade(state) || p.Account==null || _bank.Deleted || _bank.Owner!=p ||
+                    !ReferenceEquals(p.FindBankNoCreate(),_bank))
+                { p.SendMessage("은행원 근처에서 은행을 다시 열어 주세요."); return; }
+                int id=info.ButtonID;
+                if (id==1) { _menu.Refresh(); return; }
+                int tab=_tab, page=_page, section=0;
+                Item item=null;
+                if (id>=10 && id<15) { tab=id-10; page=0; }
+                else if (id>=20 && id<20+_rows.Count) item=_rows[id-20];
+                else if (id==2 || id==3) page += id==2 ? -1 : 1;
+                else if ((id==4 || id==5) && _detail!=null)
+                { item=_detail; section=_section+(id==4 ? -1 : 1); }
+                else if (id!=6) return;
+                if (id==6 && _detail==null) _menu._gearTiers.Clear();
+                p.SendGump(new GearView(_menu,_bank,tab,page,item,section));
+            }
+        }
+
+"""
+def gear_menu(src):
+    def insert(before, addition):
+        nonlocal src
+        if src.count(before) != 1:
+            raise RuntimeError("Bank menu insertion point changed")
+        src = src.replace(before, addition + before, 1)
+    insert('            AddButton(20, 400,', """            AddButton(215, 400, 4005, 4007, 12, GumpButtonType.Reply, 0);
+            AddLabel(250, 400, 63, "장비 옵션 조회");
+""")
+    insert('            if (button >= 8', """            if (button == 12)
+            {
+                BankBox bank = User.BankBox;
+                if (bank == null || bank.Deleted || bank.Owner != User ||
+                    !ReferenceEquals(User.FindBankNoCreate(), bank)) return;
+                User.CloseGump(typeof(GearView));
+                User.SendGump(new GearView(this,bank));
+                return;
+            }
+""")
+    insert('        public void Refresh(bool recompile', GEAR_VIEW)
+    return src
+
+EDITS[0][2] = gear_menu(LEGACY_BROWSER_BANK)
+
 def apply(root):
     pending = {}
     for name, old, new in EDITS:
@@ -16,7 +320,9 @@ def apply(root):
         raw, s = pending[p]
         if s.count(new) == 1:
             continue
-        if name.endswith("/BankerGump.cs") and s.count(LEGACY_BANK) == 1:
+        if name.endswith("/BankerGump.cs") and s.count(LEGACY_BROWSER_BANK) == 1:
+            s = s.replace(LEGACY_BROWSER_BANK, new, 1)
+        elif name.endswith("/BankerGump.cs") and s.count(LEGACY_BANK) == 1:
             s = s.replace(LEGACY_BANK, new, 1)
         elif name.endswith("/BankerGump.cs") and s.count(LEGACY_TIER_BANK) == 1:
             s = s.replace(LEGACY_TIER_BANK, new, 1)
