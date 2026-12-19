@@ -3093,13 +3093,11 @@ namespace Server.Mobiles
             if (AosAttributes.GetValue(p,AosAttribute.LowerRegCost) > 0) return true;
             var pack = p.Backpack;
             if (pack == null) return false;
-            if (id == EvilOmen)
-                return pack.GetAmount(typeof(BatWing)) > 0 && pack.GetAmount(typeof(NoxCrystal)) > 0;
-            if (id == Strangle)
-                return pack.GetAmount(typeof(DaemonBlood)) > 0 && pack.GetAmount(typeof(NoxCrystal)) > 0;
-            if (id == PainSpike)
-                return pack.GetAmount(typeof(GraveDust)) > 0 && pack.GetAmount(typeof(PigIron)) > 0;
-            return true;
+            // Spell.cs applies the same pooled-necromancy rule at cast time:
+            // one reagent from the necromancy pool is enough for every necro
+            // spell. Keep the auto-hunt precheck identical so it never refuses
+            // a cast merely because the native spell's old pair is missing.
+            return pack.GetAmount(NecroRegTypes) > 0;
         }
 
         private static void MageAttack(PlayerMobile p, AutoHuntSession h, BaseCreature enemy, long now)
