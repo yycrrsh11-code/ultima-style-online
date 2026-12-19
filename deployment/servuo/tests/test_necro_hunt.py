@@ -13,8 +13,9 @@ class NecroHuntTests(unittest.TestCase):
 
     def test_uses_native_single_target_necromancy_between_magery_casts(self):
         for required in (
-            "private const int PainSpike = 108, Strangle = 110;",
+            "private const int EvilOmen = 104, PainSpike = 108, Strangle = 110;",
             "private static bool TryNecroAttack(",
+            "EvilOmenSpell.UnderEffects(enemy)",
             "StrangleSpell.UnderEffects(enemy)",
             "enemy.Hits <= 40",
             "p.Skills[spell.CastSkill].Value",
@@ -31,6 +32,27 @@ class NecroHuntTests(unittest.TestCase):
         self.assertNotIn("PoisonStrikeSpell", method)
         self.assertIn("CanSelfHealNow(p)", method)
         self.assertIn("p.Mana - cost < reserve", method)
+
+    def test_hunt_improvements_one_through_six_are_wired(self):
+        for required in (
+            "OpenNearbyDoor(p)",
+            "RecoverStall(p,h,best,now)",
+            "candidate.Combatant == p ? 700 : 0",
+            "h.Threats.Count >= 4",
+            "private static readonly Type[] NecroRegTypes",
+            "p.Backpack.GetAmount(NecroRegTypes)",
+            "bool oneFront = RolePet(p,h,h.Tank)",
+            "private static bool WorthHuntLoot(",
+            "candidate >= current + 5",
+        ):
+            self.assertIn(required, self.source)
+
+    def test_loot_pressure_never_deletes_carried_items(self):
+        method = self.source.split("private static bool WorthHuntLoot(", 1)[1].split(
+            "private static void TryCollectGold(", 1
+        )[0]
+        self.assertNotIn(".Delete()", method)
+        self.assertIn("EssentialHuntLoot(item)", method)
 
 
 if __name__ == "__main__":

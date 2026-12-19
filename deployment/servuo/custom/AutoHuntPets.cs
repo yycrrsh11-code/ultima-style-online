@@ -707,17 +707,25 @@ namespace Server.Mobiles
             public readonly HashSet<Serial> Looted = new HashSet<Serial>();
         }
 
+        private static readonly Type[] NecroRegTypes =
+        {
+            typeof(BatWing), typeof(GraveDust), typeof(DaemonBlood), typeof(NoxCrystal), typeof(PigIron)
+        };
+
         private sealed class OrderList
         {
             public int Arrows, Bolts, Bandages, Garlic, Lutes;
+            public int BatWing, GraveDust, DaemonBlood, NoxCrystal, PigIron;
             public bool Heavy;
-            public int Cost { get { return 2 * (Arrows + Bolts) + 5 * Bandages + 3 * Garlic + 21 * Lutes; } }
+            public int Cost { get { return 2 * (Arrows + Bolts) + 5 * Bandages + 3 *
+                (Garlic + BatWing + GraveDust + DaemonBlood + NoxCrystal + PigIron) + 21 * Lutes; } }
             public string Needed
             {
                 get
                 {
                     return (Arrows > 0 ? "화살 " : "") + (Bolts > 0 ? "볼트 " : "") +
                         (Bandages > 0 ? "붕대 " : "") + (Garlic > 0 ? "시약 " : "") +
+                        (BatWing + GraveDust + DaemonBlood + NoxCrystal + PigIron > 0 ? "강령 시약 " : "") +
                         (Lutes > 0 ? "악기 " : "") + (Heavy ? "무게 90% " : "");
                 }
             }
@@ -751,6 +759,19 @@ namespace Server.Mobiles
             {
                 int count = pack.GetAmount(Loot.RegTypes);
                 if (count <= 50) list.Garlic = 500 - count;
+                if (p.Skills[SkillName.Necromancy].Value >= 20)
+                {
+                    int amount = pack.GetAmount(typeof(BatWing));
+                    if (amount <= 10) list.BatWing = 100 - amount;
+                    amount = pack.GetAmount(typeof(GraveDust));
+                    if (amount <= 10) list.GraveDust = 100 - amount;
+                    amount = pack.GetAmount(typeof(DaemonBlood));
+                    if (amount <= 10) list.DaemonBlood = 100 - amount;
+                    amount = pack.GetAmount(typeof(NoxCrystal));
+                    if (amount <= 10) list.NoxCrystal = 100 - amount;
+                    amount = pack.GetAmount(typeof(PigIron));
+                    if (amount <= 10) list.PigIron = 100 - amount;
+                }
             }
             if (NeedsMusic(p))
             {
@@ -794,7 +815,8 @@ namespace Server.Mobiles
                 if (item == null || item.Deleted || item.Parent != p.Backpack || !item.Movable ||
                     item.QuestItem || item.Insured || item.Nontransferable || item.BlessedFor != null ||
                     item is Gold || item is Container || item is BaseInstrument || item is Bandage ||
-                    item is Arrow || item is Bolt || Array.IndexOf(Loot.RegTypes, item.GetType()) >= 0) continue;
+                    item is Arrow || item is Bolt || Array.IndexOf(Loot.RegTypes, item.GetType()) >= 0 ||
+                    Array.IndexOf(NecroRegTypes, item.GetType()) >= 0) continue;
                 if (!bank.TryDropItem(p, item, false)) return false;
                 stored++;
             }
@@ -821,6 +843,11 @@ namespace Server.Mobiles
                 Stock(order, typeof(Bolt), list.Bolts);
                 Stock(order, typeof(Bandage), list.Bandages);
                 Stock(order, typeof(Garlic), list.Garlic);
+                Stock(order, typeof(BatWing), list.BatWing);
+                Stock(order, typeof(GraveDust), list.GraveDust);
+                Stock(order, typeof(DaemonBlood), list.DaemonBlood);
+                Stock(order, typeof(NoxCrystal), list.NoxCrystal);
+                Stock(order, typeof(PigIron), list.PigIron);
                 for (int i = 0; i < list.Lutes; ++i) Stock(order, typeof(Lute), 1);
                 int weight = 0, slots = 0;
                 foreach (Item item in order)
@@ -854,7 +881,9 @@ namespace Server.Mobiles
                 }
                 order.Clear();
                 if (cost > 0) p.SendMessage("대량 보급 " + cost + "골드: 화살 " + list.Arrows +
-                    " / 볼트 " + list.Bolts + " / 붕대 " + list.Bandages + " / 마늘 " + list.Garlic + " / 류트 " + list.Lutes);
+                    " / 볼트 " + list.Bolts + " / 붕대 " + list.Bandages + " / 마늘 " + list.Garlic +
+                    " / 강령 시약 " + (list.BatWing + list.GraveDust + list.DaemonBlood + list.NoxCrystal + list.PigIron) +
+                    " / 류트 " + list.Lutes);
                 return null;
             }
             finally
@@ -2343,6 +2372,63 @@ namespace Server.Mobiles
             return h.Local.Move(p, h, point, range);
         }
 
+        private static bool OpenNearbyDoor(PlayerMobile p)
+        {
+            var nearby = p.Map.GetItemsInRange(p.Location, 2);
+            try
+            {
+                foreach (Item item in nearby)
+                {
+                    if (!(item is BaseDoor door) || door.Deleted || door.Open ||
+                        !p.CanSee(door) || !p.InRange(door.GetWorldLocation(),2)) continue;
+                    door.OnDoubleClick(p); // Native lock, key and inside checks remain authoritative.
+                    if (door.Open) return true;
+                }
+            }
+            finally { nearby.Free(); }
+            return false;
+        }
+
+        private static bool SideStep(PlayerMobile p, AutoHuntSession h, BaseCreature target)
+        {
+            int heading = (int)p.GetDirectionTo(target) & 7;
+            int before = Gap(p.Location,target.Location);
+            foreach (int offset in new[] { -1, 1, -2, 2, 3, -3 })
+            {
+                Direction direction = (Direction)((heading + offset) & 7);
+                int x = p.X, y = p.Y;
+                Server.Movement.Movement.Offset(direction,ref x,ref y);
+                var next = new Point3D(x,y,p.Z);
+                if (Gap(next,target.Location) > before + 1 || h.Avoids(p.Location,next)) continue;
+                if (Step(p,h.Center,h.Radius,direction)) return true;
+            }
+            return false;
+        }
+
+        private static bool RecoverStall(PlayerMobile p, AutoHuntSession h, BaseCreature target, long now)
+        {
+            if (h.StallTarget != target.Serial)
+            {
+                h.StallTarget = target.Serial;
+                h.StallCount = 0;
+            }
+            ++h.StallCount;
+            if (OpenNearbyDoor(p))
+            {
+                h.Deadline = now + 5000;
+                Diagnose(h,"문을 열고 경로 재탐색",now);
+                return true;
+            }
+            if (h.StallCount <= 2)
+            {
+                SideStep(p,h,target);
+                h.Deadline = now + 3500;
+                Diagnose(h,"우회 경로 재탐색 " + h.StallCount + "/2",now);
+                return true;
+            }
+            return false;
+        }
+
         private static bool CrowdStep(PlayerMobile p, AutoHuntSession h, BaseCreature focus, int range, long now)
         {
             if ((h.Threats.Count < 3 && h.Dangerous == null) || h.Lagging != null || now < h.NextStride || h.Recovering.Count != 0 ||
@@ -2401,7 +2487,7 @@ namespace Server.Mobiles
                     {
                         if (it == null || it.Deleted || !it.Movable || it.Nontransferable || it.QuestItem ||
                             it.Insured || it.BlessedFor != null || it.IsLockedDown || it.IsSecure ||
-                            !AllowAutoLoot(it) || !c.IsChildVisibleTo(p,it) || !c.CanLoot(p,it) ||
+                            !WorthHuntLoot(p,it,h.Mage) || !c.IsChildVisibleTo(p,it) || !c.CanLoot(p,it) ||
                             !p.Backpack.CheckHold(p,it,false,true)) continue;
                         closest = c; distance = Gap(p.Location,c.Location); break;
                     }
@@ -2426,7 +2512,7 @@ namespace Server.Mobiles
         private const int Heal = 3, Cure = 10, GreaterHeal = 28, ChainLightning = 48;
         private const int FlameStrike = 50, MindBlast = 36, Explosion = 42;
         private const int Bless = 16, Protection = 14, Reflect = 35, ReactiveArmor = 6;
-        private const int PainSpike = 108, Strangle = 110;
+        private const int EvilOmen = 104, PainSpike = 108, Strangle = 110;
         private static readonly int[] Offense = { ArrowSpell, Fireball, Lightning, EnergyBolt, FlameStrike, MindBlast, Explosion };
 
         private static bool Learned(PlayerMobile p, int id)
@@ -2557,7 +2643,7 @@ namespace Server.Mobiles
         {
             if (now < h.ReagentCheck) return true;
             h.ReagentCheck = now + 2000;
-            if (p.Backpack.GetAmount(Loot.RegTypes) > 0 ||
+            if (p.Backpack.GetAmount(Loot.RegTypes) > 0 || p.Backpack.GetAmount(NecroRegTypes) > 0 ||
                 AosAttributes.GetValue(p,AosAttribute.LowerRegCost) > 0) return true;
             foreach (Item item in p.Items)
                 if (item is IArcaneEquip eq && eq.IsArcane && eq.CurArcaneCharges > 0) return true;
@@ -2688,19 +2774,36 @@ namespace Server.Mobiles
 
         private static bool TryNecroAttack(PlayerMobile p, AutoHuntSession h, BaseCreature enemy, long now, int reserve)
         {
-            if (now < h.NextNecro || p.Skills[SkillName.Necromancy].Value < 20 ||
+            if (p.Skills[SkillName.Necromancy].Value < 20 ||
                 p.Skills[SkillName.SpiritSpeak].Value <= 0 || !NextEnemy(p,enemy,h) ||
                 !p.InRange(enemy,10) || CanSelfHealNow(p)) return false;
 
+            if (h.NecroCombo != enemy.Serial || now >= h.NecroComboUntil)
+            {
+                h.NecroCombo = Serial.Zero;
+                h.NecroComboUntil = 0;
+            }
+            // Evil Omen is consumed by the next harmful event. Hold ordinary
+            // Magery for this short window so Strangle receives the amplification.
+            if (now < h.NextNecro)
+                return h.NecroCombo == enemy.Serial &&
+                    Server.Spells.Necromancy.EvilOmenSpell.UnderEffects(enemy);
+
             Server.Spells.Spell spell = null;
-            // Apply one native damage-over-time curse to a durable target, then
-            // continue normal Magery attacks. Never use untargeted necro area spells.
-            if (enemy.Hits > 80 && p.Skills[SkillName.Necromancy].Value >= 65 &&
+            // Apply Evil Omen -> Strangle once to a durable target. Native effect
+            // tables prevent duplicate curses; untargeted necro area spells remain disabled.
+            if (enemy.Hits > 100 && p.Skills[SkillName.Necromancy].Value >= 65 &&
                 !Server.Spells.Necromancy.StrangleSpell.UnderEffects(enemy))
-                spell = ReadySpell(p,Strangle);
+            {
+                if (Server.Spells.Necromancy.EvilOmenSpell.UnderEffects(enemy))
+                    spell = NecroReagents(p,Strangle) ? ReadySpell(p,Strangle) : null;
+                else if (NecroReagents(p,EvilOmen))
+                    spell = ReadySpell(p,EvilOmen);
+                if (spell == null && NecroReagents(p,Strangle)) spell = ReadySpell(p,Strangle);
+            }
             // Pain Spike returns part of its damage after ten seconds, so reserve it
             // for a likely finishing hit instead of repeatedly casting it.
-            if (spell == null && enemy.Hits <= 40)
+            if (spell == null && enemy.Hits <= 40 && NecroReagents(p,PainSpike))
                 spell = ReadySpell(p,PainSpike);
             if (spell == null) return false;
 
@@ -2716,7 +2819,32 @@ namespace Server.Mobiles
                 h.NextNecro = now + 1500;
                 return false;
             }
-            h.NextNecro = now + (spell is Server.Spells.Necromancy.StrangleSpell ? 8000 : 12000);
+            if (spell is Server.Spells.Necromancy.EvilOmenSpell)
+            {
+                h.NecroCombo = enemy.Serial;
+                h.NecroComboUntil = now + 6000;
+                h.NextNecro = now + 1600;
+            }
+            else
+            {
+                h.NecroCombo = Serial.Zero;
+                h.NecroComboUntil = 0;
+                h.NextNecro = now + (spell is Server.Spells.Necromancy.StrangleSpell ? 8000 : 12000);
+            }
+            return true;
+        }
+
+        private static bool NecroReagents(PlayerMobile p, int id)
+        {
+            if (AosAttributes.GetValue(p,AosAttribute.LowerRegCost) > 0) return true;
+            var pack = p.Backpack;
+            if (pack == null) return false;
+            if (id == EvilOmen)
+                return pack.GetAmount(typeof(BatWing)) > 0 && pack.GetAmount(typeof(NoxCrystal)) > 0;
+            if (id == Strangle)
+                return pack.GetAmount(typeof(DaemonBlood)) > 0 && pack.GetAmount(typeof(NoxCrystal)) > 0;
+            if (id == PainSpike)
+                return pack.GetAmount(typeof(GraveDust)) > 0 && pack.GetAmount(typeof(PigIron)) > 0;
             return true;
         }
 
@@ -2753,7 +2881,10 @@ namespace Server.Mobiles
                 double effective = Math.Min(enemy.Hits,expected);
                 double rank = effective * success / secs;
                 if (expected >= enemy.Hits) rank += 12 * success;
-                rank -= cost * (p.Mana * 2L < p.ManaMax ? .8 : .25);
+                // Under 35% mana, prefer efficient low-circle spells while keeping
+                // the heal/cure reserve untouched.
+                rank -= cost * (p.Mana * 100L < p.ManaMax * 35L ? 1.4 :
+                    p.Mana * 2L < p.ManaMax ? .8 : .25);
                 if (rank > score) { chosen=spell; choice=id; score=rank; }
             }
             if (!capable) { EndHunt(p,h,"공격 주문·마법서 또는 치유 마나를 포함한 최대 마나를 확인하세요."); return; }
@@ -2942,6 +3073,7 @@ namespace Server.Mobiles
                     bool discord = Discordance.UnderEffects(candidate) || Discordance.UnderPVPEffects(candidate);
                     double rank = p.GetDistanceToSqrt(candidate) +
                         (candidate.HitsMax > 0 ? 45.0 * candidate.Hits / candidate.HitsMax : 0) -
+                        (candidate.Combatant == p ? 700 : 0) -
                         (AttackingPet(p, candidate) ? 500 : 0) - (Low(candidate, 25) ? 180 : 0) -
                         (discord ? 90 : 0) - (assist ? 30 : 0) -
                         (candidate == h.Focus ? 12 : candidate == current ? 6 : 0);
@@ -2965,10 +3097,12 @@ namespace Server.Mobiles
                 (now >= h.NextWait || now < h.WaitUntil)) best = null;
             if (h.Threats.Count >= 3)
             {
-                // Finish one nearby attacker before switching targets.
+                // All entries are attacking the owner. Finish the weakest one to
+                // reduce incoming attacks quickly instead of spreading damage.
                 best = h.Threats[0];
                 foreach (var threat in h.Threats)
-                    if (threat == h.Focus || (best != h.Focus && threat.Hits < best.Hits)) best = threat;
+                    if (threat.HitsMax > 0 && best.HitsMax > 0 &&
+                        threat.Hits * (long)best.HitsMax < best.Hits * (long)threat.HitsMax) best = threat;
             }
             if (h.Dangerous != null && h.Trip.GatherUntil == 0 && p.Hits * 2L <= p.HitsMax) best = h.Dangerous;
             else if (best != null && finish != null && !h.Emergency && !h.Critical && (!h.Defending || finish.Combatant == p)) best = finish;
@@ -3038,7 +3172,12 @@ namespace Server.Mobiles
             h.NextPatrol = now + 500;
             h.LastVisible = best.Location;
             h.PursueUntil = now + 4000;
-            if (h.Focus != best || h.LastHits != best.Hits) h.NoDamageUntil = now + 60000;
+            if (h.Focus != best || h.LastHits != best.Hits)
+            {
+                h.NoDamageUntil = now + 60000;
+                h.StallTarget = best.Serial;
+                h.StallCount = 0;
+            }
             if (h.Focus != best || h.LastHits != best.Hits ||
                 (!h.Mage && p.Combatant == best && p.NextCombatTime > h.Swing && p.InRange(best, weapon.MaxRange)))
             {
@@ -3061,9 +3200,10 @@ namespace Server.Mobiles
             if (now >= h.Deadline || (h.ServerMode && now >= h.NoDamageUntil &&
                 best.Combatant != p && !AttackingPet(p,best)))
             {
+                if (h.ServerMode && RecoverStall(p,h,best,now)) return;
                 if (p.Combatant == best) p.Combatant = null;
                 if (h.Ignored.Count >= 64) h.Ignored.Clear();
-                h.Ignored[best.Serial] = now + 8000; h.Focus = null;
+                h.Ignored[best.Serial] = now + 15000; h.Focus = null;
                 Diagnose(h,!p.InLOS(best) ? "시야 막힘" : !p.InRange(best,h.Mage ? 10 : weapon.MaxRange) ? "접근 실패" : "공격 진행 없음",now);
                 p.SendMessage("공격 진행이 없어 다른 대상을 찾습니다.");
                 return;
@@ -3072,29 +3212,56 @@ namespace Server.Mobiles
             {
                 h.NextOrder = now + 1000;
                 int delay = 0;
+                bool oneFront = RolePet(p,h,h.Tank) && (h.Threats.Count >= 3 || Boss(best));
                 if (RolePet(p,h,h.Tank) && h.Tank.Combatant != best && h.Tank.ControlTarget != best)
                 { SendHuntOrder(p,h,h.Tank,best); delay = 75; }
                 var pets = p.GetMobilesInRange(14);
                 try
                 {
                     foreach (Mobile m in pets)
-                        if (m is BaseCreature pet && pet != h.Tank && !RearSupport(p,h,pet) && pet.Controlled && pet.ControlMaster == p &&
-                            !pet.IsStabled && !pet.IsDeadPet && h.Contains(pet.Location) &&
-                            (pet.ControlOrder == OrderType.Guard || pet.ControlOrder == OrderType.Attack ||
-                             (pet.ControlOrder == OrderType.Follow && pet.ControlTarget == p)) &&
+                    {
+                        if (!(m is BaseCreature pet) || pet == h.Tank || RearSupport(p,h,pet) ||
+                            !pet.Controlled || pet.ControlMaster != p || pet.IsStabled || pet.IsDeadPet ||
+                            !h.Contains(pet.Location)) continue;
+                        if (oneFront)
+                        {
+                            // A boss or a large pack gets one durable frontliner.
+                            // Pull extra pets off the same tile to reduce area-damage losses.
+                            if (pet.Combatant == best || pet.ControlTarget == best)
+                            {
+                                BaseCreature rear = pet;
+                                int wait = delay;
+                                Timer.DelayCall(TimeSpan.FromMilliseconds(wait), () =>
+                                {
+                                    if (rear.Alive && rear.Controlled && rear.ControlMaster == p)
+                                    {
+                                        rear.Combatant = null;
+                                        TryApplyPetOrder(p,6,unchecked((uint)(int)rear.Serial),0);
+                                    }
+                                });
+                                delay += 75;
+                            }
+                            continue;
+                        }
+                        if ((pet.ControlOrder == OrderType.Guard || pet.ControlOrder == OrderType.Attack ||
+                            (pet.ControlOrder == OrderType.Follow && pet.ControlTarget == p)) &&
                             pet.Combatant != best && pet.ControlTarget != best)
                         {
                             // Owner-wide order throttle is 50 ms, including different pets.
                             BaseCreature follower = pet;
-                            if (delay == 0) SendHuntOrder(p, h, follower, best);
-                            else Timer.DelayCall(TimeSpan.FromMilliseconds(delay), () => SendHuntOrder(p, h, follower, best));
+                            int wait = delay;
+                            if (wait == 0) SendHuntOrder(p,h,follower,best);
+                            else Timer.DelayCall(TimeSpan.FromMilliseconds(wait), () => SendHuntOrder(p,h,follower,best));
                             delay += 75;
                         }
+                    }
                 }
                 finally { pets.Free(); }
             }
             if (!treating && WaitForPet(p,h,best,now)) return;
             int attackRange = h.Mage ? 10 : weapon.MaxRange;
+            if (!treating && h.ServerMode && h.Threats.Count >= 4 &&
+                p.Hits * 100L <= p.HitsMax * 65L && CrowdStep(p,h,best,attackRange,now)) return;
             if (!p.InRange(best, attackRange))
             {
                 if (!treating || selfBandage)
@@ -3416,10 +3583,77 @@ namespace Server.Mobiles
             return true;
         }
 
+        private static AosAttributes GearAttributes(Item item)
+        {
+            if (item is BaseWeapon weapon) return weapon.Attributes;
+            if (item is BaseArmor armor) return armor.Attributes;
+            if (item is BaseJewel jewel) return jewel.Attributes;
+            if (item is BaseClothing clothing) return clothing.Attributes;
+            return null;
+        }
+
+        private static bool RareHuntGear(Item item)
+        {
+            if (item is BaseWeapon weapon)
+                return weapon.ArtifactRarity > 0 || weapon.IsSetItem || weapon.IsImbued ||
+                    (int)weapon.Slayer != 0 || (int)weapon.Slayer2 != 0 || (int)weapon.Slayer3 != 0;
+            if (item is BaseArmor armor) return armor.ArtifactRarity > 0 || armor.IsImbued;
+            if (item is BaseJewel jewel) return jewel.ArtifactRarity > 0;
+            if (item is BaseClothing clothing) return clothing.ArtifactRarity > 0;
+            return false;
+        }
+
+        private static int HuntGearScore(Item item, bool mage)
+        {
+            AosAttributes a = GearAttributes(item);
+            if (a == null) return Int32.MinValue;
+            int score = a.DefendChance * 2 + a.LowerManaCost * 3 + a.RegenHits * 2 +
+                a.BonusHits + a.BonusStam + a.RegenStam;
+            if (mage)
+                score += a.SpellDamage * 3 + a.CastSpeed * 18 + a.CastRecovery * 10 +
+                    a.LowerRegCost + a.RegenMana * 8 + a.BonusMana * 2 + a.BonusInt;
+            else
+                score += a.WeaponDamage * 2 + a.WeaponSpeed * 2 + a.AttackChance * 2 +
+                    a.BonusStr + a.BonusDex;
+            if (item is BaseWeapon weapon && ((int)weapon.Slayer != 0 ||
+                (int)weapon.Slayer2 != 0 || (int)weapon.Slayer3 != 0)) score += 1000;
+            return score;
+        }
+
+        private static bool EssentialHuntLoot(Item item)
+        {
+            Type type = item.GetType();
+            return item is Gold || item is Bandage || item is Arrow || item is Bolt ||
+                item is SpellScroll || item is BaseInstrument ||
+                Array.IndexOf(Loot.RegTypes,type) >= 0 || Array.IndexOf(NecroRegTypes,type) >= 0;
+        }
+
+        private static bool WorthHuntLoot(PlayerMobile p, Item item, bool mage)
+        {
+            if (!AllowAutoLoot(item)) return false;
+            bool gear = item is BaseWeapon || item is BaseArmor || item is BaseJewel || item is BaseClothing;
+            if (gear)
+            {
+                if (RareHuntGear(item)) return true;
+                int candidate = HuntGearScore(item,mage);
+                if (candidate < 8) return false;
+                Item equipped = item is BaseWeapon ? p.Weapon as Item :
+                    item.Layer == Layer.Invalid ? null : p.FindItemOnLayer(item.Layer);
+                int current = equipped == null ? 0 : HuntGearScore(equipped,mage);
+                return candidate >= current + 5;
+            }
+            // Never delete carried items. Near the weight limit simply stop taking
+            // low-priority loot; the existing supply trip banks the kept drops.
+            return !Heavy(p,item.PileWeight) || EssentialHuntLoot(item);
+        }
+
         private static void TryCollectGold(Mobile owner)
         {
             // Keep the actual backpack and carry limits, not an artificial 90% cutoff.
             if (owner.Backpack == null || owner.TotalWeight >= owner.MaxWeight) return;
+            PlayerMobile playerOwner = owner as PlayerMobile;
+            if (playerOwner == null) return;
+            bool mageLoot = UsesMagicSupplies(playerOwner);
             Item candidate = null;
             IPooledEnumerable nearby = owner.Map.GetItemsInRange(owner.Location, AutoGoldRange);
             try
@@ -3436,7 +3670,7 @@ namespace Server.Mobiles
                             content.QuestItem || content.Insured || content.BlessedFor != null ||
                             content.IsLockedDown || content.IsSecure) continue;
                         bool gold = content is Gold;
-                        if (!gold && (!near || !AllowAutoLoot(content))) continue;
+                        if (!gold && (!near || !WorthHuntLoot(playerOwner,content,mageLoot))) continue;
                         if (owner.TotalWeight + content.TotalWeight + content.PileWeight > owner.MaxWeight) continue;
                         if (!owner.CanSee(content) || !owner.InLOS(content) ||
                             !corpse.IsChildVisibleTo(owner, content) || !corpse.CanLoot(owner, content) ||
@@ -3456,7 +3690,8 @@ namespace Server.Mobiles
             Corpse source = candidate.Parent as Corpse;
             bool isGold = candidate is Gold;
             if (!CanReachLoot(owner, source, isGold ? AutoGoldRange : AutoItemRange) ||
-                !HasMonsterLootRights(owner, source) || !source.CanLoot(owner, candidate) || !AllowAutoLoot(candidate)) return;
+                !HasMonsterLootRights(owner, source) || !source.CanLoot(owner, candidate) ||
+                !WorthHuntLoot(playerOwner,candidate,mageLoot)) return;
             // Only server-owned corpse pickup receives the scoped range extension.
             // Native loot, visibility, transfer and backpack checks remain intact.
             try
@@ -3469,11 +3704,10 @@ namespace Server.Mobiles
                     int before = owner.Backpack.GetAmount(typeof(Gold));
                     bool gear = Server.Custom.Convenience.Gear(candidate) || candidate is BaseClothing;
                     owner.Drop(owner.Backpack, new Point3D(-1, -1, 0));
-                    if (owner is PlayerMobile looter)
-                        TrackDrop(looter, candidate, owner.Backpack.GetAmount(typeof(Gold)) - before);
-                    if (owner is PlayerMobile player)
-                        Server.Custom.Convenience.RecordLoot(player, (long)owner.Backpack.GetAmount(typeof(Gold)) - before,
-                            gear && !candidate.Deleted && candidate.IsChildOf(owner.Backpack));
+                    TrackDrop(playerOwner,candidate,owner.Backpack.GetAmount(typeof(Gold)) - before);
+                    Server.Custom.Convenience.RecordLoot(playerOwner,
+                        (long)owner.Backpack.GetAmount(typeof(Gold)) - before,
+                        gear && !candidate.Deleted && candidate.IsChildOf(owner.Backpack));
                 }
             }
             finally { ReleaseBatchHolding(owner); }
@@ -3505,7 +3739,8 @@ namespace Server.Mobiles
                 !IsSessionCorpse(owner, session, item.Parent as Corpse)) return false;
             Corpse source = (Corpse)item.Parent;
             if (source.Owner != owner && owner is PlayerMobile looter && !AutoDiscordance.Profile(looter).Loot) return false;
-            if ((source.Owner != owner && (!HasMonsterLootRights(owner, source) || !AllowAutoLoot(item))) ||
+            if ((source.Owner != owner && (!HasMonsterLootRights(owner, source) ||
+                !(owner is PlayerMobile hunter) || !WorthHuntLoot(hunter,item,session.Mage))) ||
                 !source.CanLoot(owner, item) || !source.IsChildVisibleTo(owner, item) ||
                 !owner.CanSee(item) || !item.Movable) return false;
             try
@@ -3992,7 +4227,8 @@ namespace Server.Mobiles
             public bool Mage;
             public int Mode;
             public BaseWeapon LastWeapon;
-            public long NextStyle, RestStart, RestRetry, NextNecro;
+            public long NextStyle, RestStart, RestRetry, NextNecro, NecroComboUntil;
+            public Serial NecroCombo;
             public long MeditationUntil, MeditationRetry, NextRole, NextSupport, NextSlayer, DiagnosticUntil;
             public string Diagnostic;
             public BaseCreature Tank, Support, LearnedTarget;
@@ -4034,7 +4270,8 @@ namespace Server.Mobiles
             public readonly HashSet<BaseCreature> Recovering = new HashSet<BaseCreature>();
             public readonly HashSet<BaseCreature> Companions = new HashSet<BaseCreature>();
             public readonly Dictionary<Serial, long> Ignored = new Dictionary<Serial, long>();
-            public int PetSteps, LastHits;
+            public int PetSteps, LastHits, StallCount;
+            public Serial StallTarget;
             public double BestDistance;
             public Corpse Drop;
             public long DropProgress;
