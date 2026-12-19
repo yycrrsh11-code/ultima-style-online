@@ -489,4 +489,8 @@ test -s "$PATCH_TMP/MobilePureMage.cs"
 python3 "$PATCH_TMP/pure_mage_patch.py" "$SERVUO_DIR" --apply
 install -m 0644 "$PATCH_TMP/MobilePureMage.cs" "$SERVUO_DIR/Scripts/Custom/MobilePureMage.cs"
 
+# Hunter AI: guarded late spell dispatch, side-effect-free mana estimates and ranged native swing hook.
+curl --connect-timeout 15 --max-time 120 -fsSL "$PATCH_BASE/hunter_ai_patch.py" -o "$PATCH_TMP/hunter_ai_patch.py"
+python3 "$PATCH_TMP/hunter_ai_patch.py" "$SERVUO_DIR" --apply
+
 echo "ServUO Linux compatibility patch applied to $SERVUO_DIR"

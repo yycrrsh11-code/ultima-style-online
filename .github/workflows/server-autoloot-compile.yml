@@ -1,7 +1,7 @@
 name: Server automatic loot compile check
 on:
   push:
-    branches: [servuo-production, server-autoloot-improvements, fix/server-always-on-autoloot, feat/mobile-pet-training, feat/mobile-mastery, feat/pure-mage]
+    branches: [servuo-production, server-autoloot-improvements, fix/server-always-on-autoloot, feat/mobile-pet-training, feat/mobile-mastery, feat/pure-mage, feat/hunter-ai-v2]
     paths:
       - deployment/servuo/**
       - .github/workflows/server-autoloot-compile.yml
@@ -97,6 +97,9 @@ jobs:
           python -m py_compile deployment/servuo/pure_mage_patch.py
           python deployment/servuo/pure_mage_patch.py upstream --apply
           python deployment/servuo/pure_mage_patch.py upstream --apply
+          python -m py_compile deployment/servuo/hunter_ai_patch.py
+          python deployment/servuo/hunter_ai_patch.py upstream --apply
+          python deployment/servuo/hunter_ai_patch.py upstream --apply
           git -C upstream -c core.whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol diff --check
       - name: Compile server and scripts (isolated, no live data)
         shell: bash
