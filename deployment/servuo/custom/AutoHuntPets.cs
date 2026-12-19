@@ -639,6 +639,31 @@ namespace Server.Mobiles
                 return Sessions.TryGetValue(owner.Serial, out var hunt) && hunt.ServerMode && hunt.Mage;
         }
 
+        // During an active mage hunt, ordinary HP recovery is handled by
+        // MageCare for both the owner and controlled pets. Bleeding remains a
+        // bandage-only emergency, so the Discordance care tick must not start a
+        // normal bandage first and steal the spell-heal opportunity.
+        internal static bool MagicCareActive(PlayerMobile owner)
+        {
+            if (owner == null) return false;
+            lock (RateLimitLock)
+                return Sessions.TryGetValue(owner.Serial, out var hunt) && hunt.ServerMode && hunt.Mage;
+        }
+
+        internal static bool MagicCareAvailable(PlayerMobile owner, Mobile patient)
+        {
+            if (!MagicCareActive(owner) || patient == null || patient.Deleted || !patient.Alive)
+                return false;
+            int id = patient.Poisoned ? Cure : patient.HitsMax - patient.Hits >= 25 ? GreaterHeal : Heal;
+            var spell = ReadySpell(owner, id);
+            if (id != Cure && (spell == null || spell.PreviewHuntMana(spell.GetMana()) > owner.Mana))
+            {
+                id = id == GreaterHeal ? Heal : GreaterHeal;
+                spell = ReadySpell(owner, id);
+            }
+            return spell != null && spell.PreviewHuntMana(spell.GetMana()) <= owner.Mana;
+        }
+
         internal static bool NeedsHuntBandages(PlayerMobile p)
         {
             return (AutoDiscordance.Profile(p).Allows(7) && p.Skills[SkillName.Healing].Value > 0)
@@ -5459,6 +5484,8 @@ namespace Server.Mobiles
             // Neither path creates or cancels a client target cursor.
             if (!NeedsCare(player, patient) || bandage.Deleted || bandage.Amount <= 0 ||
                 !bandage.IsChildOf(player.Backpack)) return true;
+            if (!BleedAttack.IsBleeding(patient) && AutoHuntPets.MagicCareAvailable(player, patient))
+                return false;
             CareRetry[player] = DateTime.UtcNow.AddSeconds(1);
             if (!BleedAttack.IsBleeding(patient))
             {
